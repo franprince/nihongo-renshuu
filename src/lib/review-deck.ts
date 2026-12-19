@@ -26,6 +26,32 @@ export const REVIEW_DECK_EVENT = "nihongo-review-deck-updated"
 
 export const reviewDeckKey = (kind: ReviewDeckKind) => `review-deck-${kind}-v1`
 
+export function parseReviewItemSource(value: string | null | undefined): ReviewItemSource | undefined {
+  return value === "saved" || value === "missed" ? value : undefined
+}
+
+export function buildReviewDeckUrl(kind: ReviewDeckKind, source?: ReviewItemSource): string {
+  return source ? `/${kind}?review=1&source=${source}` : `/${kind}?review=1`
+}
+
+export function filterReviewDeckQuestions<Question>(
+  items: readonly { source: ReviewItemSource; question: Question }[],
+  source?: ReviewItemSource,
+): Question[] {
+  const matching = source ? items.filter((item) => item.source === source) : items
+  return matching.map((item) => item.question)
+}
+
+export function getReviewStartedMessageKey(count: number, source?: ReviewItemSource) {
+  if (source === "saved") {
+    return count === 1 ? "reviewDeck.reviewStartedSavedOne" : "reviewDeck.reviewStartedSaved"
+  }
+  if (source === "missed") {
+    return count === 1 ? "reviewDeck.reviewStartedMissedOne" : "reviewDeck.reviewStartedMissed"
+  }
+  return count === 1 ? "reviewDeck.reviewStartedOne" : "reviewDeck.reviewStarted"
+}
+
 export function wordReviewKey(question: WordQuestion): string {
   const word = question.word
   if (!word) return ""

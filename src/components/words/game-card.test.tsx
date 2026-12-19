@@ -213,6 +213,15 @@ describe("Words GameCard", () => {
       )
 
       await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
+      const guessOptions = screen.getAllByTestId("guess-option")
+      guessOptions.forEach((optionBtn, idx) => {
+        expect(optionBtn).toHaveAttribute("aria-keyshortcuts", String(idx + 1))
+        const kbd = optionBtn.querySelector("kbd")
+        expect(kbd).not.toBeNull()
+        expect(kbd).toHaveAttribute("aria-hidden", "true")
+        expect(kbd).toHaveTextContent(String(idx + 1))
+        expect(kbd).toHaveClass("hidden", "sm:inline-flex")
+      })
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "a" }))
       })

@@ -3,8 +3,8 @@ import { kanji, mockWordset } from '../fixtures/practice'
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 
-test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
-    test('/kanji ignores digits outside the card, activates inside, chains consecutive rounds, and blocks behind settings dialog', async ({ kanjiPage, page }) => {
+test.describe('Card-scoped and idle-focus digit shortcuts', () => {
+    test('/kanji ignores digits on outside controls and dialogs, activates on idle body focus and inside card, chains rounds, and renders desktop keycaps', async ({ kanjiPage, page }) => {
         await page.route('**/kanji-n*.json', route =>
             route.fulfill({ json: route.request().url().endsWith('kanji-n5.json') ? kanji : [] }),
         )
@@ -14,15 +14,19 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         const nextBtn = page.getByRole('button', { name: 'Next Kanji', exact: true })
         await expect(options).toHaveCount(3)
 
-        // Out-of-card focus: header home link, document.body, and settings trigger
+        // Desktop keycap badges 1, 2, 3 are visible with aria-keyshortcuts
+        for (let i = 0; i < 3; i++) {
+            const option = options.nth(i)
+            await expect(option).toHaveAttribute('aria-keyshortcuts', String(i + 1))
+            await expect(option.locator('kbd')).toBeVisible()
+            await expect(option.locator('kbd')).toHaveText(String(i + 1))
+        }
+
+        // Out-of-card interactive controls: header home link and settings trigger suppress digits
         await page.locator('header a[href="/"]').focus()
         for (const digit of DIGITS) await page.keyboard.press(digit)
         await expect(card).not.toHaveAttribute('data-feedback', /.+/)
         await expect(nextBtn).toBeHidden()
-
-        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-        for (const digit of ['1', '2', '3']) await page.keyboard.press(digit)
-        await expect(card).not.toHaveAttribute('data-feedback', /.+/)
 
         await page.getByTestId('settings-trigger').focus()
         for (const digit of ['1', '2', '3']) await page.keyboard.press(digit)
@@ -35,11 +39,11 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await page.keyboard.press('1')
         await page.keyboard.press('Escape')
         await expect(dialog).toBeHidden()
+        await expect(page.getByTestId('settings-trigger')).toBeFocused()
         await expect(card).not.toHaveAttribute('data-feedback', /.+/)
 
-        // Click blank area of [data-game-card] -> focuses card and activates digit shortcut
-        await card.click({ position: { x: 10, y: 10 } })
-        await expect(card).toBeFocused()
+        // Idle focus on document.body activates digit shortcut immediately without clicking card
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
         await page.keyboard.press('1')
         await expect(nextBtn).toBeVisible()
         await expect(nextBtn).toBeFocused()
@@ -53,7 +57,7 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await expect(nextBtn).toBeFocused()
     })
 
-    test('/words guess mode ignores digits outside the card, activates inside, chains consecutive rounds, and blocks behind settings dialog', async ({ wordsPage, page }) => {
+    test('/words guess mode ignores digits on outside controls and dialogs, activates on idle body focus and inside card, chains rounds, and renders desktop keycaps', async ({ wordsPage, page }) => {
         await mockWordset(page)
         await wordsPage.goto()
 
@@ -70,15 +74,19 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         const nextBtn = page.getByRole('button', { name: 'Next Word', exact: true })
         await expect(options).toHaveCount(3)
 
-        // Out-of-card focus: header home link, document.body, and settings trigger
+        // Desktop keycap badges 1, 2, 3 are visible with aria-keyshortcuts
+        for (let i = 0; i < 3; i++) {
+            const option = options.nth(i)
+            await expect(option).toHaveAttribute('aria-keyshortcuts', String(i + 1))
+            await expect(option.locator('kbd')).toBeVisible()
+            await expect(option.locator('kbd')).toHaveText(String(i + 1))
+        }
+
+        // Out-of-card interactive controls: header home link and settings trigger suppress digits
         await page.locator('header a[href="/"]').focus()
         for (const digit of DIGITS) await page.keyboard.press(digit)
         await expect(card).not.toHaveAttribute('data-feedback', /.+/)
         await expect(nextBtn).toBeHidden()
-
-        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-        for (const digit of ['1', '2', '3']) await page.keyboard.press(digit)
-        await expect(card).not.toHaveAttribute('data-feedback', /.+/)
 
         await page.getByTestId('settings-trigger').focus()
         for (const digit of ['1', '2', '3']) await page.keyboard.press(digit)
@@ -90,11 +98,11 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await page.keyboard.press('1')
         await page.keyboard.press('Escape')
         await expect(dialog).toBeHidden()
+        await expect(page.getByTestId('settings-trigger')).toBeFocused()
         await expect(card).not.toHaveAttribute('data-feedback', /.+/)
 
-        // Click blank area of [data-game-card] -> focuses card and activates digit shortcut
-        await card.click({ position: { x: 10, y: 10 } })
-        await expect(card).toBeFocused()
+        // Idle focus on document.body activates digit shortcut immediately without clicking card
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
         await page.keyboard.press('1')
         await expect(nextBtn).toBeVisible()
         await expect(nextBtn).toBeFocused()
@@ -108,7 +116,7 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await expect(nextBtn).toBeFocused()
     })
 
-    test('/numbers kanjiToArabic mode ignores digits outside the card, activates inside, chains consecutive rounds, and blocks behind settings dialog', async ({ numbersPage, page }) => {
+    test('/numbers kanjiToArabic mode ignores digits on outside controls and dialogs, activates on idle body focus and inside card, and chains rounds', async ({ numbersPage, page }) => {
         await numbersPage.goto()
 
         // Switch to kanjiToArabic mode
@@ -120,17 +128,12 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await expect(dialog).toBeHidden()
         await expect(page.getByText('Write in Arabic', { exact: true })).toBeVisible()
 
-        const card = page.locator('[data-game-card]')
         const answerGroup = page.getByRole('group', { name: 'Your answer' })
         const nextBtn = page.getByRole('button', { name: 'Next Number', exact: true })
 
-        // Out-of-card focus: header home link, document.body, and settings trigger
+        // Out-of-card interactive controls: header home link and settings trigger suppress digits
         await page.locator('header a[href="/"]').focus()
         for (const digit of DIGITS) await page.keyboard.press(digit)
-        await expect(answerGroup).toContainText('Use the keypad below')
-
-        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-        for (const digit of ['4', '2']) await page.keyboard.press(digit)
         await expect(answerGroup).toContainText('Use the keypad below')
 
         await page.getByTestId('settings-trigger').focus()
@@ -143,11 +146,11 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await page.keyboard.press('5')
         await page.keyboard.press('Escape')
         await expect(dialog).toBeHidden()
+        await expect(page.getByTestId('settings-trigger')).toBeFocused()
         await expect(answerGroup).toContainText('Use the keypad below')
 
-        // Click blank area of [data-game-card] -> focuses card and accepts digits 0-9
-        await card.click({ position: { x: 10, y: 10 } })
-        await expect(card).toBeFocused()
+        // Idle focus on document.body accepts digits 0-9 immediately without clicking card
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
         await page.keyboard.press('4')
         await page.keyboard.press('2')
         await expect(answerGroup).toHaveText('42')
