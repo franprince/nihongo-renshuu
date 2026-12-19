@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { NextRequest } from "next/server"
 import nextConfig from "../../../next.config.mjs"
-import { proxy } from "../../../proxy"
+import { config, proxy } from "../../../proxy"
 import {
     buildContentSecurityPolicy,
     generateCspNonce,
@@ -66,6 +66,19 @@ describe("next.config.mjs security headers", () => {
 })
 
 describe("per-request nonce-based CSP and proxy", () => {
+    it("covers HTML routes independently of prefetch hints and preserves the asset exclusions", () => {
+        expect(config.matcher).toHaveLength(1)
+        const source = config.matcher[0]
+        if (typeof source !== "string") throw new Error("Expected a path-only matcher")
+        const route = new RegExp(`^${source}$`)
+        for (const path of ["/", "/analyzer", "/apiary", "/words"]) {
+            expect(route.test(path)).toBe(true)
+        }
+        for (const path of ["/api/health", "/_next/static/site.js", "/fonts/core.css", "/kanji-n5.json"]) {
+            expect(route.test(path)).toBe(false)
+        }
+    })
+
     it("generates distinct base64 nonces on consecutive calls", () => {
         const first = generateCspNonce()
         const second = generateCspNonce()

@@ -145,7 +145,11 @@ async function startTempServer(rootDir: string): Promise<{ baseUrl: string; stop
       throw new Error(`Temporary Next.js server exited early with code ${child.exitCode}`)
     }
     try {
-      const res = await fetch(`${baseUrl}/api/health`)
+      const res = await fetch(`${baseUrl}/api/health`, {
+        signal: AbortSignal.timeout(Math.max(1, Math.min(2000, deadline - Date.now()))),
+        redirect: "error",
+      })
+      await res.body?.cancel()
       if (res.ok) return { baseUrl, stop }
     } catch {
       // server still starting
@@ -155,6 +159,18 @@ async function startTempServer(rootDir: string): Promise<{ baseUrl: string; stop
 
   await stop()
   throw new Error("Timed out waiting for temporary Next.js server to start")
+}
+
+export async function readAuditHtml(route: string, response: Response): Promise<string> {
+  const expected = route === "/_not-found" ? 404 : 200
+  const contentType = response.headers.get("content-type") ?? ""
+  if (response.status !== expected || !/^text\/html(?:;|$)/i.test(contentType)) {
+    await response.body?.cancel()
+    throw new Error(`Unexpected audit response for ${route}: ${response.status} ${contentType}`)
+  }
+  const html = await response.text()
+  if (!HEAD_RE.test(html)) throw new Error(`Missing <head> for ${route}`)
+  return html
 }
 
 export async function auditPrerenderedHeadCss(rootDir = process.cwd()): Promise<RouteCssAudit[]> {
@@ -174,8 +190,11 @@ export async function auditPrerenderedHeadCss(rootDir = process.cwd()): Promise<
           tempServer = await startTempServer(rootDir)
         }
         const requestPath = route === "/_not-found" ? "/__head_css_audit_not_found__" : route
-        const response = await fetch(`${tempServer.baseUrl}${requestPath}`)
-        html = await response.text()
+        const response = await fetch(`${tempServer.baseUrl}${requestPath}`, {
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+        })
+        html = await readAuditHtml(route, response)
       }
       const hrefs = extractHeadStylesheetHrefs(html)
       const bootstrapCjkHrefs = extractBootstrapCjkStylesheetHrefs(html)

@@ -4,7 +4,7 @@ import type { WordQuestion } from "@/lib/japanese/words"
 
 import { useState, useEffect, useRef, useCallback, useTransition, useMemo, useLayoutEffect } from "react"
 import type { JapaneseWord, WordFilter } from "@/lib/japanese/words"
-import { loadWordQuestion, evaluateWordAnswer } from "@/lib/japanese/words"
+import { loadWordQuestion, buildReviewGuessOptions, evaluateWordAnswer } from "@/lib/japanese/words"
 import { normalizeLang, subscribeWordsetUpdates } from "@/lib/japanese/wordsets"
 import type { ErrorDetectionResult } from "@/types/japanese"
 import type { GameMode, WordsGameType } from "@/types/game"
@@ -12,29 +12,6 @@ import type { GameSessionProps } from "@/lib/core/game-session"
 import type { Language } from "@/lib/i18n/translations"
 import { useBaseGame } from "./use-base-game"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
-import { shuffleArray } from "@/lib/core/random"
-
-const GUESS_FALLBACKS = ["a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko", "sa", "shi", "su", "ta", "na", "ha", "ma", "ya", "ra", "wa"]
-
-function buildReviewGuessOptions(word: JapaneseWord, reviewQuestions?: readonly WordQuestion[]): string[] {
-    const distractors: string[] = []
-    if (reviewQuestions) {
-        for (const q of reviewQuestions) {
-            const candidate = q.word?.romaji
-            if (candidate && candidate !== word.romaji && !distractors.includes(candidate)) {
-                distractors.push(candidate)
-                if (distractors.length === 2) break
-            }
-        }
-    }
-    for (const fallback of GUESS_FALLBACKS) {
-        if (distractors.length >= 2) break
-        if (fallback !== word.romaji && !distractors.includes(fallback)) {
-            distractors.push(fallback)
-        }
-    }
-    return shuffleArray([word.romaji, ...distractors])
-}
 
 export interface InitialWordQuestion {
     mode: GameMode
@@ -232,7 +209,7 @@ export function useWordGame({
             ? { ...rawWord, romaji: rawWord.romaji, groups: rawWord.groups, meaningLang: effectiveDatasetLang }
             : rawWord
         const nextOptions = gameType === "guess" && word && rawOptions === null && reviewQuestions?.length
-            ? buildReviewGuessOptions(word, reviewQuestions)
+            ? await buildReviewGuessOptions({ word, reviewQuestions, lang: effectiveDatasetLang })
             : rawOptions
         if ("error" in question) console.error("Failed to load word:", question.error)
 

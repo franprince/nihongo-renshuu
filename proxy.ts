@@ -28,13 +28,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    {
-      source:
-        "/((?!api|_next/static|_next/image|favicon\\.ico|wordsets/|fonts/|reader/|kanji-n[1-5]\\.json).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
+    "/((?!api(?:/|$)|_next/static/|_next/image(?:/|$)|favicon\\.ico$|wordsets/|fonts/|reader/|kanji-n[1-5]\\.json$).*)",
   ],
 }

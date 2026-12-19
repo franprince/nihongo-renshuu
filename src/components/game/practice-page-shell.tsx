@@ -17,6 +17,13 @@ import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
 import type { GameSessionProps } from "@/lib/core/game-session"
 import { useI18n, type TranslationKey } from "@/lib/i18n"
 import { hasSubjectSettingsChanged, type PracticeKind, type PracticeSettingsByKind } from "@/lib/practice-preferences"
+import {
+  filterReviewDeckQuestions,
+  getReviewStartedMessageKey,
+  parseReviewItemSource,
+  type ReviewDeckKind,
+  type ReviewItemSource,
+} from "@/lib/review-deck"
 
 const ReviewDeckManagerDialog = dynamic(
   () => import("./review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
@@ -43,7 +50,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   const announce = useAnnounce()
   const [settings, saveSettings] = usePracticePreferences(kind)
   const deck = useReviewDeck<Question>(reviewDeck)
-  const { keyOf, save: saveToDeck, removeMissed: removeMissedFromDeck, questions: deckQuestions } = deck
+  const { keyOf, save: saveToDeck, removeMissed: removeMissedFromDeck, items: deckItems } = deck
   const onPersistMissed = useCallback((question: Question) => saveToDeck(question, "missed"), [saveToDeck])
   const session = useSessionProgress<Question>({
     t,
@@ -53,11 +60,15 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   })
   const { startReviewWith, resetSession, updatePacing } = session
   const [managerOpen, setManagerOpen] = useState(false)
-  const startDeckReview = useCallback(() => {
-    if (!deckQuestions.length) return
-    startReviewWith(deckQuestions)
-    announce(t(deckQuestions.length === 1 ? "reviewDeck.reviewStartedOne" : "reviewDeck.reviewStarted", { count: deckQuestions.length }))
-  }, [deckQuestions, startReviewWith, announce, t])
+  const startDeckReview = useCallback((source?: ReviewItemSource) => {
+    const questions = filterReviewDeckQuestions(deckItems, source)
+    if (!questions.length) return
+    startReviewWith(questions)
+    announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
+  }, [deckItems, startReviewWith, announce, t])
+  const startDeckReviewFromDialog = useCallback((_kind: ReviewDeckKind, source?: ReviewItemSource) => {
+    startDeckReview(source)
+  }, [startDeckReview])
   const hydrated = useHydrated()
   const autoReviewedRef = useRef(false)
   useEffect(() => {
@@ -65,8 +76,10 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     const params = new URLSearchParams(window.location.search)
     if (params.get("review") !== "1") return
     autoReviewedRef.current = true
-    startDeckReview()
+    const source = parseReviewItemSource(params.get("source"))
+    startDeckReview(source)
     params.delete("review")
+    params.delete("source")
     const qs = params.toString()
     window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname)
   }, [hydrated, reviewDeck, startDeckReview])
@@ -124,7 +137,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         open={managerOpen}
         onOpenChange={setManagerOpen}
         kind={reviewDeck}
-        onStartReview={startDeckReview}
+        onStartReview={startDeckReviewFromDialog}
       />
     )}
     {session.sessionComplete
