@@ -6,7 +6,7 @@ import { Info } from "lucide-react"
 import { cn } from "@/lib/core"
 import { LangText } from "@/components/ui/lang-text"
 import { getKanaRomajiMap, kanaToRomaji } from "@/lib/japanese/shared"
-import type { KanjiEntry, KanjiDifficulty } from "@/lib/japanese/kanji"
+import { resolveKanjiMeaning, type KanjiEntry, type KanjiDifficulty } from "@/lib/japanese/kanji"
 import { useI18n, type Language } from "@/lib/i18n"
 import { OptionStateIndicator } from "@/components/game/primitives"
 
@@ -41,11 +41,7 @@ export function KanjiOptionCard({
   const { t } = useI18n()
   const showMeaning = difficulty === "easy" || difficulty === "medium"
   const showReading = difficulty === "easy"
-  const hasSpanishMeaning = language === "es" && Boolean(kanji.meaning_es)
-  const meaning = hasSpanishMeaning ? kanji.meaning_es : kanji.meaning_en
-  const usedEnglishMeaning = language === "es" && !kanji.meaning_es && Boolean(kanji.meaning_en)
-  const meaningLang: Language | undefined =
-    !hasSpanishMeaning && language !== "en" && Boolean(kanji.meaning_en) ? "en" : undefined
+  const resolvedMeaning = resolveKanjiMeaning(kanji, language, { fallbackToSpanish: false })
 
   const [resolvedRomaji, setResolvedRomaji] = useState<{ reading: string; value: string } | null>(null)
 
@@ -102,8 +98,8 @@ export function KanjiOptionCard({
               {showReading && <LangText lang={readingLang} className="min-w-0 break-words">{displayReading}</LangText>}
               {showMeaning && (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words">
-                  <LangText lang={meaningLang} className="min-w-0 break-words">{meaning ?? "—"}</LangText>
-                  {usedEnglishMeaning && (
+                  <LangText lang={resolvedMeaning.lang} className="min-w-0 break-words">{resolvedMeaning.text ?? "—"}</LangText>
+                  {resolvedMeaning.usedEnglishFallback && (
                     <span
                       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/50 px-1.5 py-[1px] text-[10px] text-muted-foreground"
                       title={t("kanji.fallback.englishMeaning")}
