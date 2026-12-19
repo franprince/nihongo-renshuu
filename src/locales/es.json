@@ -34,6 +34,8 @@
   "tip": "Tip: Presiona Enter para comprobar o pasar a la siguiente palabra. Usa los filtros para elegir grupos específicos.",
   "tipTyping": "Tip: Escribe el rōmaji y presiona Enter para comprobar o pasar a la siguiente palabra.",
   "tipGuess": "Tip: Presiona 1, 2 o 3 para elegir una respuesta y Enter para pasar a la siguiente palabra.",
+  "tipReviewTyping": "Mazo de repaso: Escribe el rōmaji de tus palabras guardadas y falladas y presiona Enter para comprobar o continuar.",
+  "tipReviewGuess": "Mazo de repaso: Elige el rōmaji correcto (1, 2 o 3) para tus palabras guardadas y falladas y presiona Enter para continuar.",
   "settings": "Ajustes",
   "closeSettings": "Cerrar ajustes",
   "reset": "Reiniciar",

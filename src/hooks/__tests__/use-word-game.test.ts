@@ -882,20 +882,114 @@ describe("server-rendered first kana question", () => {
     })
 
     it("marks reviewQuestions as vocabulary words even in characters and guess modes", async () => {
-        const reviewed: words.WordQuestion[] = [
-            { word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" }, options: null },
+        const singleKanaFallbacks = new Set(["a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko", "sa", "shi", "su", "ta", "na", "ha", "ma", "ya", "ra", "wa"])
+        const wordCandidates: JapaneseWord[] = [
+            { kana: "いぬ", romaji: "inu", type: "hiragana", groups: [] },
+            { kana: "さかな", romaji: "sakana", type: "hiragana", groups: [] },
         ]
-        for (const gameType of ["characters", "guess"] as const) {
+        const wordSpy = spyOn(words, "getRandomWord").mockImplementation(async () => wordCandidates.shift() ?? null)
+        const charSpy = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "とり", romaji: "tori", type: "hiragana", groups: [] })
+        try {
+            const reviewed: words.WordQuestion[] = [
+                { word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" }, options: null },
+            ]
+            for (const gameType of ["characters", "guess"] as const) {
+                const { result } = renderHook(() => useWordGame({
+                    mode: "hiragana", filter, gameType, disableNext: false, suppressFocus: true, lang: "en",
+                    sessionId: 1, onSessionEvent: () => {}, reviewQuestions: reviewed,
+                }))
+                await waitFor(() => expect(result.current.currentWord?.kana).toBe("ねこ"))
+                expect(result.current.isVocabularyWord).toBe(true)
+                if (gameType === "guess") {
+                    expect(result.current.options).toHaveLength(3)
+                    expect(new Set(result.current.options).size).toBe(3)
+                    expect(result.current.options).toContain("neko")
+                    for (const option of result.current.options!) {
+                        expect(singleKanaFallbacks.has(option)).toBe(false)
+                    }
+                }
+            }
+        } finally {
+            wordSpy.mockRestore()
+            charSpy.mockRestore()
+        }
+    })
+
+    it("builds length-matched multi-kana distractors for 2-word review decks and ignores single-kana review entries", async () => {
+        const singleKanaFallbacks = new Set(["a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko", "sa", "shi", "su", "ta", "na", "ha", "ma", "ya", "ra", "wa"])
+        const wordSpy = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "さかな", romaji: "sakana", type: "hiragana", groups: [] })
+        const charSpy = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "とり", romaji: "tori", type: "hiragana", groups: [] })
+        try {
+            const reviewed: words.WordQuestion[] = [
+                { word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" }, options: null },
+                { word: { kana: "いぬ", romaji: "inu", type: "hiragana", groups: [], meaning: "dog", kanji: "犬" }, options: null },
+                { word: { kana: "あ", romaji: "a", type: "hiragana", groups: [] }, options: null },
+            ]
             const { result } = renderHook(() => useWordGame({
-                mode: "hiragana", filter, gameType, disableNext: false, suppressFocus: true, lang: "en",
+                mode: "hiragana", filter, gameType: "guess", disableNext: false, suppressFocus: true, lang: "en",
                 sessionId: 1, onSessionEvent: () => {}, reviewQuestions: reviewed,
             }))
             await waitFor(() => expect(result.current.currentWord?.kana).toBe("ねこ"))
-            expect(result.current.isVocabularyWord).toBe(true)
-            if (gameType === "guess") {
-                expect(result.current.options).toHaveLength(3)
-                expect(result.current.options).toContain("neko")
+            expect(result.current.options).toHaveLength(3)
+            expect(new Set(result.current.options).size).toBe(3)
+            expect(result.current.options).toContain("neko")
+            expect(result.current.options).toContain("inu")
+            expect(result.current.options).not.toContain("a")
+            for (const option of result.current.options!) {
+                expect(singleKanaFallbacks.has(option)).toBe(false)
             }
+        } finally {
+            wordSpy.mockRestore()
+            charSpy.mockRestore()
+        }
+    })
+
+    it("falls back silently to local multi-kana generation when mobile wordset consent is required during review", async () => {
+        const singleKanaFallbacks = new Set(["a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko", "sa", "shi", "su", "ta", "na", "ha", "ma", "ya", "ra", "wa"])
+        const consentError = new wordsets.ConsentRequired("Wordset fetch blocked")
+        const wordSpy = spyOn(words, "getRandomWord").mockImplementation(() => Promise.reject(consentError))
+        const generated: JapaneseWord[] = [
+            { kana: "きく", romaji: "kiku", type: "hiragana", groups: [] },
+            { kana: "やま", romaji: "yama", type: "hiragana", groups: [] },
+        ]
+        const charSpy = spyOn(words, "getRandomCharacter").mockImplementation(async () => generated.shift() ?? null)
+        try {
+            const reviewed: words.WordQuestion[] = [
+                { word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" }, options: null },
+            ]
+            const { result } = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "guess", disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 1, onSessionEvent: () => {}, reviewQuestions: reviewed,
+            }))
+            await waitFor(() => expect(result.current.currentWord?.kana).toBe("ねこ"))
+            expect(result.current.loadError).toBe(false)
+            expect(result.current.options).toHaveLength(3)
+            expect(new Set(result.current.options).size).toBe(3)
+            expect(result.current.options).toContain("neko")
+            for (const option of result.current.options!) {
+                expect(singleKanaFallbacks.has(option)).toBe(false)
+            }
+        } finally {
+            wordSpy.mockRestore()
+            charSpy.mockRestore()
+        }
+    })
+
+    it("keeps single-kana choices when reviewing a 1-kana item in guess mode", async () => {
+        const singleKanaFallbacks = new Set(["a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko", "sa", "shi", "su", "ta", "na", "ha", "ma", "ya", "ra", "wa"])
+        const reviewed: words.WordQuestion[] = [
+            { word: { kana: "あ", romaji: "a", type: "hiragana", groups: [] }, options: null },
+        ]
+        const { result } = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "guess", disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 1, onSessionEvent: () => {}, reviewQuestions: reviewed,
+        }))
+        await waitFor(() => expect(result.current.currentWord?.kana).toBe("あ"))
+        expect(result.current.options).toHaveLength(3)
+        expect(new Set(result.current.options).size).toBe(3)
+        expect(result.current.options).toContain("a")
+        for (const option of result.current.options!) {
+            expect(singleKanaFallbacks.has(option)).toBe(true)
         }
     })
 
