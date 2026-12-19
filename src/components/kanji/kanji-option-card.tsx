@@ -22,6 +22,7 @@ interface KanjiOptionCardProps {
   isRevealed: boolean
   onClick: () => void
   disabled: boolean
+  shortcutNumber?: number
   ref?: Ref<HTMLButtonElement>
 }
 
@@ -34,6 +35,7 @@ export function KanjiOptionCard({
   isRevealed,
   onClick,
   disabled,
+  shortcutNumber,
   ref,
 }: KanjiOptionCardProps) {
   const { t } = useI18n()
@@ -75,6 +77,7 @@ export function KanjiOptionCard({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={isSelected}
+      aria-keyshortcuts={shortcutNumber !== undefined ? String(shortcutNumber) : undefined}
       data-result={resultState}
       className={cn(
         "choice-card flex min-h-11 w-full flex-col justify-start rounded-xl border-2 px-3 py-2 text-left transition-all duration-200 sm:px-3.5 sm:py-2.5",
@@ -110,8 +113,22 @@ export function KanjiOptionCard({
             </div>
           )}
         </div>
-        {(resultState === "correct" || resultState === "wrong") && (
-          <OptionStateIndicator state={resultState} t={t} className="mt-0.5 shrink-0" />
+        {(resultState === "correct" || resultState === "wrong" || shortcutNumber !== undefined) && (
+          <div className="mt-0.5 flex shrink-0 items-center gap-1.5">
+            {(resultState === "correct" || resultState === "wrong") && (
+              <OptionStateIndicator state={resultState} t={t} className="shrink-0" />
+            )}
+            {shortcutNumber !== undefined && (
+              <span className="hidden sm:block leading-none">
+                <kbd
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-b-2 border-border bg-background px-1 font-mono text-[11px] font-medium leading-none text-muted-foreground select-none"
+                >
+                  {shortcutNumber}
+                </kbd>
+              </span>
+            )}
+          </div>
         )}
       </div>
     </button>

@@ -16,8 +16,16 @@ import { useAnnounce } from "@/components/ui/live-region"
 import { resolvePracticeFilter, type WordQuestion, type WordFilter, type CharacterGroup } from "@/lib/japanese/words"
 import { getCharacterGroups, preloadKanaDictionary } from "@/lib/japanese/shared"
 import { beginnerSettings } from "@/lib/practice-preferences"
-import { wordReviewKey } from "@/lib/review-deck"
+import {
+  filterReviewDeckQuestions,
+  getReviewStartedMessageKey,
+  parseReviewItemSource,
+  wordReviewKey,
+  type ReviewDeckKind,
+  type ReviewItemSource,
+} from "@/lib/review-deck"
 import { usePracticePreferences } from "@/hooks/use-practice-preferences"
+import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeck } from "@/hooks/use-review-deck"
 import { useSessionProgress } from "@/hooks/use-session-progress"
 import { useMobileWordset } from "@/hooks/use-mobile-wordset"
@@ -45,14 +53,16 @@ function WordsSearchParamsSync({
   onAutoReview,
 }: {
   onBeginnerPreset: () => void
-  onAutoReview: () => void
+  onAutoReview: (source?: ReviewItemSource) => void
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const appliedBeginnerRef = useRef(false)
+  const hydrated = useHydrated()
   const autoReviewedRef = useRef(false)
   const isBeginner = searchParams.get("preset") === "beginner"
   const isReview = searchParams.get("review") === "1"
+  const reviewSource = parseReviewItemSource(searchParams.get("source"))
 
   useEffect(() => {
     if (!isBeginner || appliedBeginnerRef.current) return
@@ -62,11 +72,16 @@ function WordsSearchParamsSync({
   }, [isBeginner, onBeginnerPreset, searchParams, router])
 
   useEffect(() => {
-    if (autoReviewedRef.current || !isReview) return
+    // The server snapshot has an empty deck until the local store hydrates.
+    if (!hydrated || autoReviewedRef.current || !isReview) return
     autoReviewedRef.current = true
-    onAutoReview()
-    router.replace("/words", { scroll: false })
-  }, [isReview, onAutoReview, router])
+    onAutoReview(reviewSource)
+    const nextParams = new URLSearchParams(searchParams.toString())
+    nextParams.delete("review")
+    nextParams.delete("source")
+    const qs = nextParams.toString()
+    router.replace(qs ? `/words?${qs}` : "/words", { scroll: false })
+  }, [hydrated, isReview, reviewSource, onAutoReview, searchParams, router])
 
   return null
 }
@@ -85,7 +100,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     persisting, wordsetSizeLabel, setGameType, confirmWordMode, cancelConfirm,
   } = useMobileWordset(lang, undefined, settings.gameType)
   const wordsDeck = useReviewDeck("words")
-  const { save: saveWord, removeMissed: removeMissedWord, questions: deckQuestions } = wordsDeck
+  const { save: saveWord, removeMissed: removeMissedWord, items: deckItems } = wordsDeck
   const initialWord = initialQuestion?.question.word
   const onPersistMissed = useCallback((question: WordQuestion) => {
     if (gameType === "words" && question.word !== initialWord) saveWord(question, "missed")
@@ -119,12 +134,17 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
   const [managerOpen, setManagerOpen] = useState(false)
 
-  const startDeckReview = useCallback(() => {
-    if (!deckQuestions.length) return
+  const startDeckReview = useCallback((source?: ReviewItemSource) => {
+    const questions = filterReviewDeckQuestions(deckItems, source)
+    if (!questions.length) return
     setIncorrectChars(new Map())
-    startReviewWith(deckQuestions)
-    announce(t(deckQuestions.length === 1 ? "reviewDeck.reviewStartedOne" : "reviewDeck.reviewStarted", { count: deckQuestions.length }))
-  }, [deckQuestions, startReviewWith, announce, t])
+    startReviewWith(questions)
+    announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
+  }, [deckItems, startReviewWith, announce, t])
+
+  const startDeckReviewFromDialog = useCallback((_kind: ReviewDeckKind, source?: ReviewItemSource) => {
+    startDeckReview(source)
+  }, [startDeckReview])
 
   const filter = useMemo<WordFilter>(
     () => settings.filter ?? { selectedGroups: characterGroups.map(group => group.id), minLength: 3, maxLength: 6 },
@@ -209,7 +229,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
         open={managerOpen}
         onOpenChange={setManagerOpen}
         kind="words"
-        onStartReview={startDeckReview}
+        onStartReview={startDeckReviewFromDialog}
       />
     )}
     {session.sessionComplete

@@ -176,7 +176,7 @@ function sameDetectedLanguages(a: DetectedLanguages | undefined, b: DetectedLang
   )
 }
 
-export default function ReaderApp({ title }: { title: string }) {
+export default function ReaderApp({ title, onNavigate }: { title: string; onNavigate?: (href: string) => void }) {
   const { t, lang } = useReaderI18n()
   const [hydratedSynced, setHydratedSynced] = useState(false)
   const [text, setText] = useState('')
@@ -1059,7 +1059,7 @@ export default function ReaderApp({ title }: { title: string }) {
             </>
           )}
 
-          <StudyBridgeBar fromModule={fromModule} />
+          <StudyBridgeBar fromModule={fromModule} onNavigate={onNavigate} />
       </div>
 
       {(lyrics || words.length > 0 || result?.kind === 'english') && (

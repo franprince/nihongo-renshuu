@@ -24,6 +24,7 @@ import {
   MAX_BOOTSTRAP_CJK_EXTENDED_CSS_GZIP_BYTES,
   PRERENDERED_ROUTES,
   auditPrerenderedHeadCss,
+  readAuditHtml,
   extractBootstrapCjkStylesheetHrefs,
 } from "../../../../scripts/check-head-css"
 import { numberPadKeysArabic, numberPadKeysKanji } from "@/lib/japanese/numbers"
@@ -306,6 +307,19 @@ describe("next.config.mjs CJK font CSS cache headers", () => {
 })
 
 describe("check-head-css bootstrap CJK stylesheet audit", () => {
+  it("only audits the expected HTML document and keeps the deliberate 404", async () => {
+    const html = "<html><head></head><body>test</body></html>"
+    const page = (status: number) => new Response(html, {
+      status,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })
+    expect(await readAuditHtml("/", page(200))).toBe(html)
+    expect(await readAuditHtml("/_not-found", page(404))).toBe(html)
+    await expect(readAuditHtml("/", page(404))).rejects.toThrow("Unexpected audit response")
+    await expect(readAuditHtml("/", page(500))).rejects.toThrow("Unexpected audit response")
+    await expect(readAuditHtml("/", Response.json({}))).rejects.toThrow("Unexpected audit response")
+  })
+
   async function writeFixtureSite(
     rootDir: string,
     hrefs: string[],

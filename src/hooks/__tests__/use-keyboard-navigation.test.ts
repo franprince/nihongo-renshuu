@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
 import { act, renderHook } from "@testing-library/react"
 import { useKeyboardNavigation } from "../use-keyboard-navigation"
 
-function mountFixture() {
+function mountFixture(options?: { withDialog?: boolean }) {
     const root = document.createElement("div")
     root.innerHTML = `
         <header><a href="/">Home</a><button type="button" data-testid="outside-btn">Settings</button></header>
@@ -16,9 +16,7 @@ function mountFixture() {
         <div data-custom-scope="" tabindex="-1">
             <button type="button" data-testid="custom-btn">Custom</button>
         </div>
-        <div role="dialog">
-            <button type="button" data-testid="dialog-btn">Save</button>
-        </div>
+        ${options?.withDialog ? '<div role="dialog"><button type="button" data-testid="dialog-btn">Save</button></div>' : ""}
     `
     document.body.appendChild(root)
     return {
@@ -32,7 +30,7 @@ function mountFixture() {
         insideSelect: root.querySelector('[data-testid="inside-select"]') as HTMLSelectElement,
         insideEditable: root.querySelector('[data-testid="inside-editable"]') as HTMLDivElement,
         customBtn: root.querySelector('[data-testid="custom-btn"]') as HTMLButtonElement,
-        dialogBtn: root.querySelector('[data-testid="dialog-btn"]') as HTMLButtonElement,
+        dialogBtn: root.querySelector('[data-testid="dialog-btn"]') as HTMLButtonElement | null,
         cleanup: () => root.remove(),
     }
 }
@@ -46,40 +44,48 @@ describe("useKeyboardNavigation", () => {
         ;(document.activeElement as HTMLElement | null)?.blur()
     })
 
-    it("suppresses onDigit when focus is outside [data-game-card] and activates when focus is inside", () => {
+    it("activates onDigit on idle document.body/documentElement focus and inside [data-game-card], while suppressing outside controls", () => {
         const fixture = mountFixture()
         cleanup = fixture.cleanup
         const onDigit = mock()
 
         renderHook(() => useKeyboardNavigation({ onDigit }))
 
-        // Focus on document.body
+        // Idle focus on document.body
         ;(document.activeElement as HTMLElement | null)?.blur()
         act(() => {
             window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
         })
-        expect(onDigit).not.toHaveBeenCalled()
+        expect(onDigit).toHaveBeenCalledTimes(1)
+        expect(onDigit).toHaveBeenLastCalledWith("1")
 
-        // Focus on header home link
+        // Idle focus event dispatched from document.documentElement
+        act(() => {
+            document.documentElement.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+        })
+        expect(onDigit).toHaveBeenCalledTimes(2)
+        expect(onDigit).toHaveBeenLastCalledWith("2")
+
+        // Focus on header home link -> suppressed
         fixture.homeLink.focus()
         act(() => {
             fixture.homeLink.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
         })
-        expect(onDigit).not.toHaveBeenCalled()
+        expect(onDigit).toHaveBeenCalledTimes(2)
 
-        // Focus on outside button
+        // Focus on outside button -> suppressed
         fixture.outsideBtn.focus()
         act(() => {
             fixture.outsideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }))
         })
-        expect(onDigit).not.toHaveBeenCalled()
+        expect(onDigit).toHaveBeenCalledTimes(2)
 
         // Focus on the [data-game-card] container itself (tabIndex=-1)
         fixture.card.focus()
         act(() => {
             fixture.card.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(1)
+        expect(onDigit).toHaveBeenCalledTimes(3)
         expect(onDigit).toHaveBeenLastCalledWith("4")
 
         // Focus on an interactive button inside [data-game-card]
@@ -87,12 +93,50 @@ describe("useKeyboardNavigation", () => {
         act(() => {
             fixture.insideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "5", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(2)
+        expect(onDigit).toHaveBeenCalledTimes(4)
         expect(onDigit).toHaveBeenLastCalledWith("5")
     })
 
-    it("never fires onDigit inside editable fields, inside [role=dialog], or with modifier keys", () => {
+    it("blocks idle-focus onDigit when a dialog, menu, or listbox overlay is open", () => {
         const fixture = mountFixture()
+        cleanup = fixture.cleanup
+        const onDigit = mock()
+
+        renderHook(() => useKeyboardNavigation({ onDigit }))
+        ;(document.activeElement as HTMLElement | null)?.blur()
+
+        for (const role of ["dialog", "alertdialog", "menu", "listbox"] as const) {
+            const overlay = document.createElement("div")
+            overlay.setAttribute("role", role)
+            document.body.appendChild(overlay)
+            try {
+                act(() => {
+                    window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
+                })
+                expect(onDigit).not.toHaveBeenCalled()
+            } finally {
+                overlay.remove()
+            }
+        }
+
+        // Closed or hidden overlays do not block idle-focus onDigit
+        const closedDialog = document.createElement("div")
+        closedDialog.setAttribute("role", "dialog")
+        closedDialog.setAttribute("data-state", "closed")
+        document.body.appendChild(closedDialog)
+        try {
+            act(() => {
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }))
+            })
+            expect(onDigit).toHaveBeenCalledTimes(1)
+            expect(onDigit).toHaveBeenLastCalledWith("3")
+        } finally {
+            closedDialog.remove()
+        }
+    })
+
+    it("never fires onDigit inside editable fields, inside [role=dialog], or with modifier keys", () => {
+        const fixture = mountFixture({ withDialog: true })
         cleanup = fixture.cleanup
         const onDigit = mock()
 
@@ -106,9 +150,9 @@ describe("useKeyboardNavigation", () => {
         }
         expect(onDigit).not.toHaveBeenCalled()
 
-        fixture.dialogBtn.focus()
+        fixture.dialogBtn!.focus()
         act(() => {
-            fixture.dialogBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+            fixture.dialogBtn!.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
         })
         expect(onDigit).not.toHaveBeenCalled()
 
