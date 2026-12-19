@@ -43,8 +43,18 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   const announce = useAnnounce()
   const [settings, saveSettings] = usePracticePreferences(kind)
   const deck = useReviewDeck<Question>(reviewDeck)
-  const { keyOf, save: saveToDeck, removeMissed: removeMissedFromDeck, questions: deckQuestions } = deck
-  const onPersistMissed = useCallback((question: Question) => saveToDeck(question, "missed"), [saveToDeck])
+  const { keyOf, save: saveToDeck, removeMissed: removeMissedFromDeck, questions: deckQuestions, clearStorageError } = deck
+  const backgroundErrorDismissedRef = useRef(false)
+  const onPersistMissed = useCallback(
+    (question: Question) => {
+      saveToDeck(question, "missed", { recordError: !backgroundErrorDismissedRef.current })
+    },
+    [saveToDeck],
+  )
+  const handleDismissStorageError = useCallback(() => {
+    backgroundErrorDismissedRef.current = true
+    clearStorageError()
+  }, [clearStorageError])
   const session = useSessionProgress<Question>({
     t,
     defaultTargetCount: settings.targetCount,
@@ -72,6 +82,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   }, [hydrated, reviewDeck, startDeckReview])
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
   const restart = useCallback(() => {
+    backgroundErrorDismissedRef.current = false
     setFocusCardOnMount(false)
     resetSession(settings.playMode, settings.targetCount)
   }, [resetSession, settings.playMode, settings.targetCount])
@@ -107,6 +118,8 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         onExitReview={restart}
         onManage={openManager}
         onPreload={preloadReviewDeckManagerDialog}
+        storageError={deck.storageError}
+        onDismissStorageError={handleDismissStorageError}
       />
     )}
     settingsTrigger={<PracticeSettings

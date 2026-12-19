@@ -4,6 +4,7 @@ import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { KanjiEntry } from "@/types/japanese"
 import { PracticePageShell } from "../practice-page-shell"
 
@@ -155,5 +156,32 @@ describe("PracticePageShell review deck", () => {
 
     expect(screen.getByText("1 elemento guardado o fallado para repasar")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Gestionar" })).toBeTruthy()
+  })
+
+  it("shows a single non-intrusive inline warning when background missed-item saves fail and stays dismissed for subsequent misses", async () => {
+    await act(async () => { renderKanjiShell() })
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.getAllByTestId("review-deck-storage-error")).toHaveLength(1)
+      expect(screen.getByTestId("review-deck-storage-error").textContent).toContain(
+        "Could not save your review deck because browser storage is full.",
+      )
+
+      // Dismissing suppresses repeat background warnings during the same session
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+    } finally {
+      setMock.restore()
+    }
   })
 })

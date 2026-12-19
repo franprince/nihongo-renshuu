@@ -15,6 +15,10 @@ import { LangText } from "@/components/ui/lang-text"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { useAnnounce } from "@/components/ui/live-region"
 import { useReviewDeck, type ReviewDeckEntry } from "@/hooks/use-review-deck"
+import {
+  getReviewDeckStorageErrorAnnouncement,
+  ReviewDeckErrorNotice,
+} from "./review-deck-error-notice"
 import { useI18n, type Language } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
 import type { WordQuestion } from "@/lib/japanese/words"
@@ -63,6 +67,11 @@ export function ReviewDeckManagerDialog({
   const [selectedKind, setSelectedKind] = useState<ReviewDeckKind | null>(null)
   const [filter, setFilter] = useState<SourceFilter>("all")
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [lastFailedAction, setLastFailedAction] = useState<
+    | { kind: ReviewDeckKind; type: "remove"; key: string }
+    | { kind: ReviewDeckKind; type: "clear" }
+    | null
+  >(null)
 
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const allFilterButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -99,7 +108,9 @@ export function ReviewDeckManagerDialog({
   const defaultKind: ReviewDeckKind = kind ?? (wordsDeck.count > 0 ? "words" : kanjiDeck.count > 0 ? "kanji" : "words")
   const activeKind: ReviewDeckKind = kind ?? selectedKind ?? defaultKind
 
-  const activeItems = activeKind === "words" ? wordsDeck.items : kanjiDeck.items
+  const activeDeck = activeKind === "words" ? wordsDeck : kanjiDeck
+  const activeItems = activeDeck.items
+  const activeStorageError = activeDeck.storageError
   const totalCount = activeItems.length
   const savedCount = activeItems.filter((item) => item.source === "saved").length
   const missedCount = activeItems.filter((item) => item.source === "missed").length
@@ -117,6 +128,7 @@ export function ReviewDeckManagerDialog({
       setConfirmingClear(false)
       setFilter("all")
       setSelectedKind(null)
+      setLastFailedAction(null)
     }
     onOpenChange(nextOpen)
   }
@@ -125,6 +137,7 @@ export function ReviewDeckManagerDialog({
     setSelectedKind(nextKind)
     setFilter("all")
     setConfirmingClear(false)
+    setLastFailedAction(null)
   }
 
   const handleSelectFilter = (nextFilter: SourceFilter) => {
@@ -141,9 +154,18 @@ export function ReviewDeckManagerDialog({
         ? remainingFiltered[Math.min(Math.max(0, removedIndex), remainingFiltered.length - 1)]?.key
         : undefined
 
-    if (activeKind === "words") wordsDeck.remove(key)
-    else kanjiDeck.remove(key)
+    const result = activeKind === "words" ? wordsDeck.remove(key) : kanjiDeck.remove(key)
     setConfirmingClear(false)
+    if (!result.persisted) {
+      if (result.error) {
+        setLastFailedAction({ kind: activeKind, type: "remove", key })
+        announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+      }
+      scheduleFocus(() => removeButtonRefs.current.get(key) ?? closeButtonRef.current)
+      return
+    }
+
+    setLastFailedAction(null)
     announce(t("reviewDeck.removedFromReview"))
 
     scheduleFocus(() => {
@@ -173,13 +195,39 @@ export function ReviewDeckManagerDialog({
   }
 
   const handleConfirmClear = () => {
-    if (activeKind === "words") wordsDeck.clear()
-    else kanjiDeck.clear()
+    const result = activeKind === "words" ? wordsDeck.clear() : kanjiDeck.clear()
     setConfirmingClear(false)
+    if (!result.persisted) {
+      if (result.error) {
+        setLastFailedAction({ kind: activeKind, type: "clear" })
+        announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+      }
+      scheduleFocus(() => clearDeckButtonRef.current ?? closeButtonRef.current)
+      return
+    }
+
+    setLastFailedAction(null)
     setFilter("all")
     announce(t("reviewDeck.deckCleared"))
     scheduleFocus(() => closeButtonRef.current)
   }
+
+  const handleDismissStorageError = () => {
+    activeDeck.clearStorageError()
+    setLastFailedAction(null)
+    scheduleFocus(() => closeButtonRef.current)
+  }
+
+  const retryFailedAction =
+    lastFailedAction && lastFailedAction.kind === activeKind
+      ? () => {
+          if (lastFailedAction.type === "remove") {
+            handleRemove(lastFailedAction.key)
+          } else {
+            handleConfirmClear()
+          }
+        }
+      : undefined
 
   const title = activeKind === "words"
     ? t("reviewDeck.dialogTitleWords")
@@ -272,6 +320,16 @@ export function ReviewDeckManagerDialog({
               )
             })}
           </div>
+
+          {activeStorageError && (
+            <div className="shrink-0 px-6 pb-2">
+              <ReviewDeckErrorNotice
+                error={activeStorageError}
+                onDismiss={handleDismissStorageError}
+                onRetry={retryFailedAction}
+              />
+            </div>
+          )}
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6">
             {filteredItems.length === 0 ? (

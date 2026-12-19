@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { I18nProvider, type Language } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { WordQuestion } from "@/lib/japanese/words"
 import type { KanjiEntry } from "@/types/japanese"
 import { ReviewDeckManagerDialog } from "../review-deck-manager-dialog"
@@ -320,6 +321,83 @@ describe("ReviewDeckManagerDialog", () => {
       expect(emptyKanjiItem?.querySelector("p")).toBeNull()
 
       unmount()
+    }
+  })
+
+  it("shows inline error notice with retry, keeps item visible, keeps focus valid, and omits success announcement when remove or clear fails", async () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu", "beef / cow"), "missed", 2)
+
+    const { container } = renderDialog({ kind: "words" })
+    const dialog = screen.getByRole("dialog")
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      const removeBtn = within(dialog).getByRole("button", { name: "Remove ぎゅう from review deck" })
+      removeBtn.focus()
+      fireEvent.click(removeBtn)
+
+      // Item stays visible and no removal success is announced
+      expect(within(dialog).getByText("ぎゅう")).toBeTruthy()
+      expect(screen.queryByText("Removed from review")).toBeNull()
+
+      // Inline error notice appears with recovery hint and retry button, and assertive live region announces it
+      const notice = within(dialog).getByTestId("review-deck-storage-error")
+      expect(notice.textContent).toContain("Could not save your review deck because browser storage is full.")
+      expect(notice.textContent).toContain("Remove items from your review deck")
+      const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
+        .map((el) => el.textContent)
+        .join(" ")
+      expect(assertiveText).toContain("Could not save your review deck because browser storage is full.")
+
+      // Focus remains valid on the still-mounted remove button
+      await waitFor(() => {
+        expect(document.activeElement === removeBtn).toBe(true)
+      })
+
+      // Retry succeeds once storage is writable again
+      setMock.restore()
+      fireEvent.click(within(notice).getByRole("button", { name: "Retry" }))
+      expect(within(dialog).queryByText("ぎゅう")).toBeNull()
+      expect(within(dialog).queryByTestId("review-deck-storage-error")).toBeNull()
+      expect(screen.getByText("Removed from review")).toBeTruthy()
+    } finally {
+      setMock.restore()
+    }
+
+    // Now test clear failure
+    const securityErr = new Error("blocked")
+    securityErr.name = "SecurityError"
+    const clearMock = mockLocalStorageSetItem(() => {
+      throw securityErr
+    })
+    try {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Clear deck" }))
+      fireEvent.click(within(dialog).getByRole("button", { name: "Yes, clear deck" }))
+
+      expect(within(dialog).getByText("れんしゅう")).toBeTruthy()
+      expect(screen.queryByText("Review deck cleared")).toBeNull()
+      const notice = within(dialog).getByTestId("review-deck-storage-error")
+      expect(notice.textContent).toContain("Could not save your review deck because browser storage is unavailable.")
+
+      // Focus returns to Clear deck button because confirm controls unmounted
+      await waitFor(() => {
+        expect(document.activeElement === within(dialog).getByRole("button", { name: "Clear deck" })).toBe(true)
+      })
+
+      // Dismissing removes notice and keeps focus valid
+      fireEvent.click(within(notice).getByRole("button", { name: "Dismiss storage warning" }))
+      expect(within(dialog).queryByTestId("review-deck-storage-error")).toBeNull()
+      await waitFor(() => {
+        expect(document.activeElement === within(dialog).getByRole("button", { name: "Close review deck" })).toBe(true)
+      })
+    } finally {
+      clearMock.restore()
     }
   })
 })

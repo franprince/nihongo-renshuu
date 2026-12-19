@@ -15,6 +15,7 @@ import { useI18n, type Language } from "@/lib/i18n"
 import { cn } from "@/lib/core"
 import { useKanjiGame, type InitialKanjiQuestion } from "@/hooks/use-kanji-game"
 import { useReviewDeck } from "@/hooks/use-review-deck"
+import { getReviewDeckStorageErrorAnnouncement } from "@/components/game/review-deck-error-notice"
 import { ActionBar, GameCardContainer, QuestionDisplay, ResultDisplay } from "@/components/game/primitives"
 
 interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<KanjiEntry> {
@@ -93,7 +94,11 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
         aria-pressed={inReviewDeck}
         onClick={() => {
           const result = kanjiDeck.toggle(currentKanji, "saved")
-          announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
+          if (result.persisted) {
+            announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
+          } else if (result.error) {
+            announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+          }
         }}
         className={cn(
           "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
