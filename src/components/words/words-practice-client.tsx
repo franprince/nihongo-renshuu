@@ -177,10 +177,13 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
 
   const modeLabel = t(settings.mode === "custom" ? "custom" : settings.mode === "hiragana" ? "hiraganaLabel" : settings.mode === "katakana" ? "katakanaLabel" : "bothLabel")
   const typeLabel = t(gameType === "words" ? "modeWords" : gameType === "characters" ? "modeCharacters" : "modeGuess")
-  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType))
+  const configuration = session.reviewing
+    ? `${t("reviewDeck.homeTitle")} · ${t(gameType === "guess" ? "modeGuess" : "modeWords")}`
+    : `${modeLabel} · ${typeLabel}`
+  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, session.reviewing))
 
   return <GamePageLayout kicker="ローマ字の練習" title={t("wordsLabel")} subtitle={subtitle}
-    configuration={`${modeLabel} · ${typeLabel}`} progress={<SessionProgress {...session} />}
+    configuration={configuration} progress={<SessionProgress {...session} />}
     settingsTrigger={<PracticeSettingsTrigger onClick={openSettings} onPreload={preloadWordsSettingsOverlay} />}
     topbarContent={
       <ReviewDeckBanner
