@@ -15,8 +15,9 @@ import { LangText } from "@/components/ui/lang-text"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { useAnnounce } from "@/components/ui/live-region"
 import { useReviewDeck, type ReviewDeckEntry } from "@/hooks/use-review-deck"
-import { useI18n, type Language } from "@/lib/i18n"
+import { useI18n } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
+import { resolveKanjiMeaning } from "@/lib/japanese/kanji"
 import type { WordQuestion } from "@/lib/japanese/words"
 import { normalizeLang } from "@/lib/japanese/wordsets"
 import type { KanjiEntry } from "@/types/japanese"
@@ -31,21 +32,6 @@ export interface ReviewDeckManagerDialogProps {
   kind?: ReviewDeckKind
   /** Launch review for the active deck, optionally filtered by source. */
   onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void
-}
-
-function resolveKanjiMeaning(entry: KanjiEntry, lang: Language): { text?: string; lang?: Language } {
-  if (lang === "es") {
-    if (entry.meaning_es) return { text: entry.meaning_es }
-    if (entry.meaning_en) return { text: entry.meaning_en, lang: "en" }
-    return {}
-  }
-  if (entry.meaning_en) {
-    return { text: entry.meaning_en, lang: lang === "en" ? undefined : "en" }
-  }
-  if (entry.meaning_es) {
-    return { text: entry.meaning_es, lang: "es" }
-  }
-  return {}
 }
 
 export function ReviewDeckManagerDialog({
