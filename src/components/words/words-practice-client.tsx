@@ -119,6 +119,9 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     onPersistMastered: removeMissedWord,
   })
   const { startReviewWith, resetSession, updatePacing } = session
+  useEffect(() => {
+    backgroundErrorDismissedRef.current = false
+  }, [session.sessionId])
 
   const [characterGroups, setCharacterGroups] = useState<CharacterGroup[]>(() => initialCharacterGroups ?? [])
   const [groupsReady, setGroupsReady] = useState(() => Boolean(initialCharacterGroups?.length))

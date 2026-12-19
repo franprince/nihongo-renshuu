@@ -69,6 +69,9 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     ...(reviewDeck && { questionKey: keyOf, onPersistMissed, onPersistMastered: removeMissedFromDeck }),
   })
   const { startReviewWith, resetSession, updatePacing } = session
+  useEffect(() => {
+    backgroundErrorDismissedRef.current = false
+  }, [session.sessionId])
   const [managerOpen, setManagerOpen] = useState(false)
   const startDeckReview = useCallback((source?: ReviewItemSource) => {
     const questions = filterReviewDeckQuestions(deckItems, source)

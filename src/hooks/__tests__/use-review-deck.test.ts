@@ -107,6 +107,13 @@ describe("useReviewDeck", () => {
       })
       expect(result.current.storageError).toBe("quota")
       expect(result.current.count).toBe(1)
+
+      // No-op removeMissed on a manually saved item performs no write and must preserve storageError
+      act(() => {
+        expect(result.current.removeMissed(q1)).toMatchObject({ persisted: true, wrote: false })
+      })
+      expect(result.current.storageError).toBe("quota")
+      expect(result.current.count).toBe(1)
     } finally {
       failMock.restore()
     }

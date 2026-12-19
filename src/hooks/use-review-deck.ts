@@ -172,12 +172,12 @@ function subscribeDeck(kind: ReviewDeckKind, notify: () => void) {
   }
 }
 
-function applyMutationResult<Result extends { persisted: boolean; error?: ReviewDeckStorageError }>(
+function applyMutationResult<Result extends { persisted: boolean; wrote?: boolean; error?: ReviewDeckStorageError }>(
   kind: ReviewDeckKind,
   result: Result,
   recordError = true,
 ): Result {
-  if (result.persisted) {
+  if (result.persisted && result.wrote !== false) {
     setDeckStorageError(kind, null)
   } else if (recordError && result.error) {
     setDeckStorageError(kind, result.error)

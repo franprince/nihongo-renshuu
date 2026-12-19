@@ -8,6 +8,7 @@ export type ReviewDeckStorageError = "quota" | "unavailable"
 export interface ReviewDeckMutationResult<Kind extends ReviewDeckKind = ReviewDeckKind> {
   items: ReviewDeckItem<Kind>[]
   persisted: boolean
+  wrote?: boolean
   error?: ReviewDeckStorageError
 }
 
@@ -287,7 +288,7 @@ export function removeReviewItem<Kind extends ReviewDeckKind>(
   const current = readReviewDeck(kind)
   const next = current.filter((item) => item.key !== key || (onlySource !== undefined && item.source !== onlySource))
   if (next.length === current.length) {
-    return { items: current, persisted: true }
+    return { items: current, persisted: true, wrote: false }
   }
   const write = writeReviewDeck(kind, next)
   if (!write.persisted) {

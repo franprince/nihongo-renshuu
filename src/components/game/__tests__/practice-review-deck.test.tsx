@@ -186,6 +186,35 @@ describe("PracticePageShell review deck", () => {
     }
   })
 
+  it("resurfaces the background storage warning after restarting a completed session", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 1, difficulty: "easy" }))
+    await act(async () => { renderKanjiShell() })
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+
+      // Complete the 1-question session and restart via SessionSummaryCard
+      fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
+
+      // A miss in the restarted session should resurface the warning
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+    } finally {
+      setMock.restore()
+    }
+  })
+
   it("filters ?review=1&source=saved and ?review=1&source=missed and strips both params", async () => {
     saveReviewItem("kanji", entry("日"), "saved", 1)
     saveReviewItem("kanji", entry("水"), "missed", 2)
