@@ -12,7 +12,10 @@ import {
   toggleReviewItem,
   type ReviewDeckItem,
   type ReviewDeckKind,
+  type ReviewDeckMutationResult,
   type ReviewDeckQuestionByKind,
+  type ReviewDeckStorageError,
+  type ReviewDeckToggleResult,
   type ReviewItemSource,
 } from "@/lib/review-deck"
 
@@ -21,6 +24,7 @@ interface DeckSnapshot<Kind extends ReviewDeckKind = ReviewDeckKind> {
   items: readonly ReviewDeckItem<Kind>[]
   keys: ReadonlySet<string>
   questions: readonly ReviewDeckQuestionByKind[Kind][]
+  storageError: ReviewDeckStorageError | null
 }
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set()
@@ -30,6 +34,7 @@ const EMPTY_WORDS_SNAPSHOT: DeckSnapshot<"words"> = {
   items: [],
   keys: EMPTY_KEYS,
   questions: [],
+  storageError: null,
 }
 
 const EMPTY_KANJI_SNAPSHOT: DeckSnapshot<"kanji"> = {
@@ -37,6 +42,7 @@ const EMPTY_KANJI_SNAPSHOT: DeckSnapshot<"kanji"> = {
   items: [],
   keys: EMPTY_KEYS,
   questions: [],
+  storageError: null,
 }
 
 function emptyDeckSnapshot<Kind extends ReviewDeckKind>(kind: Kind): DeckSnapshot<Kind> {
@@ -53,6 +59,19 @@ interface DeckStore<Kind extends ReviewDeckKind> {
   onCustom: (event: Event) => void
 }
 
+function emitStoreListeners<Kind extends ReviewDeckKind>(store: DeckStore<Kind>) {
+  for (const listener of Array.from(store.listeners)) {
+    listener()
+  }
+}
+
+function setDeckStorageError(kind: ReviewDeckKind, error: ReviewDeckStorageError | null) {
+  const store = getDeckStore(kind)
+  if (store.snapshot.storageError === error) return
+  store.snapshot = { ...store.snapshot, storageError: error }
+  emitStoreListeners(store)
+}
+
 function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): DeckSnapshot<Kind> {
   if (typeof window === "undefined") {
     return emptyDeckSnapshot(store.kind)
@@ -61,7 +80,10 @@ function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>):
   try {
     raw = window.localStorage.getItem(store.storageKey)
   } catch {
-    store.snapshot = emptyDeckSnapshot(store.kind)
+    const empty = emptyDeckSnapshot(store.kind)
+    store.snapshot = store.snapshot.storageError
+      ? { ...empty, storageError: store.snapshot.storageError }
+      : empty
     return store.snapshot
   }
   if (store.snapshot.raw === raw) {
@@ -74,7 +96,7 @@ function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>):
   const items = parseReviewDeck(store.kind, raw)
   const keys = new Set(items.map((item) => item.key))
   const questions = items.map((item) => item.question)
-  store.snapshot = { raw, items, keys, questions }
+  store.snapshot = { raw, items, keys, questions, storageError: null }
   return store.snapshot
 }
 
@@ -82,9 +104,7 @@ function notifyStoreListeners<Kind extends ReviewDeckKind>(store: DeckStore<Kind
   const prev = store.snapshot
   const next = syncStoreSnapshot(store)
   if (next === prev) return
-  for (const listener of Array.from(store.listeners)) {
-    listener()
-  }
+  emitStoreListeners(store)
 }
 
 function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kind> {
@@ -145,8 +165,32 @@ function subscribeDeck(kind: ReviewDeckKind, notify: () => void) {
       window.removeEventListener("storage", store.onStorage)
       window.removeEventListener(REVIEW_DECK_EVENT, store.onCustom)
       store.attached = false
+      if (store.snapshot.storageError !== null) {
+        store.snapshot = { ...store.snapshot, storageError: null }
+      }
     }
   }
+}
+
+function applyMutationResult<Result extends { persisted: boolean; wrote?: boolean; error?: ReviewDeckStorageError }>(
+  kind: ReviewDeckKind,
+  result: Result,
+  recordError = true,
+): Result {
+  if (result.persisted && result.wrote !== false) {
+    setDeckStorageError(kind, null)
+  } else if (recordError && result.error) {
+    setDeckStorageError(kind, result.error)
+  }
+  return result
+}
+
+export function toggleDeckItem<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  question: ReviewDeckQuestionByKind[Kind],
+  source: ReviewItemSource = "saved",
+): ReviewDeckToggleResult<Kind> {
+  return applyMutationResult(kind, toggleReviewItem(kind, question, source))
 }
 
 export interface ReviewDeckEntry<Question> {
@@ -156,17 +200,23 @@ export interface ReviewDeckEntry<Question> {
   question: Question
 }
 
+export interface ReviewDeckSaveOptions {
+  recordError?: boolean
+}
+
 export interface ReviewDeck<Question> {
   items: readonly ReviewDeckEntry<Question>[]
   questions: readonly Question[]
   count: number
+  storageError: ReviewDeckStorageError | null
+  clearStorageError: () => void
   keyOf: (question: Question) => string
   has: (keyOrQuestion: string | Question) => boolean
-  save: (question: Question, source?: ReviewItemSource) => void
-  remove: (keyOrQuestion: string | Question) => void
-  removeMissed: (keyOrQuestion: string | Question) => void
-  toggle: (question: Question, source?: ReviewItemSource) => { saved: boolean }
-  clear: () => void
+  save: (question: Question, source?: ReviewItemSource, options?: ReviewDeckSaveOptions) => ReviewDeckMutationResult
+  remove: (keyOrQuestion: string | Question) => ReviewDeckMutationResult
+  removeMissed: (keyOrQuestion: string | Question) => ReviewDeckMutationResult
+  toggle: (question: Question, source?: ReviewItemSource) => ReviewDeckToggleResult
+  clear: () => ReviewDeckMutationResult
 }
 
 /** The deck kind whose stored questions have exactly this type, if any. */
@@ -207,38 +257,50 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
   )
   const snapshot: DeckSnapshot = useSyncExternalStore(subscribe, getSnapshot, emptySnapshot)
 
+  const clearStorageError = useCallback(() => {
+    if (kind) setDeckStorageError(kind, null)
+  }, [kind])
+
   const keyOf = useCallback((question: DeckQuestion) => (kind ? reviewItemKey(kind, question) : ""), [kind])
   const save = useCallback(
-    (question: DeckQuestion, source: ReviewItemSource = "saved") => {
-      if (kind) saveReviewItem(kind, question, source)
+    (question: DeckQuestion, source: ReviewItemSource = "saved", options?: ReviewDeckSaveOptions): ReviewDeckMutationResult => {
+      if (!kind) return { items: [], persisted: false }
+      return applyMutationResult(kind, saveReviewItem(kind, question, source), options?.recordError ?? true)
     },
     [kind],
   )
   const remove = useCallback(
-    (keyOrQuestion: string | DeckQuestion) => {
-      if (kind) removeReviewItem(kind, keyOrQuestion)
+    (keyOrQuestion: string | DeckQuestion): ReviewDeckMutationResult => {
+      if (!kind) return { items: [], persisted: false }
+      return applyMutationResult(kind, removeReviewItem(kind, keyOrQuestion))
     },
     [kind],
   )
   const removeMissed = useCallback(
-    (keyOrQuestion: string | DeckQuestion) => {
-      if (kind) removeReviewItem(kind, keyOrQuestion, "missed")
+    (keyOrQuestion: string | DeckQuestion): ReviewDeckMutationResult => {
+      if (!kind) return { items: [], persisted: false }
+      return applyMutationResult(kind, removeReviewItem(kind, keyOrQuestion, "missed"), false)
     },
     [kind],
   )
   const toggle = useCallback(
-    (question: DeckQuestion, source: ReviewItemSource = "saved") =>
-      kind ? toggleReviewItem(kind, question, source) : { saved: false },
+    (question: DeckQuestion, source: ReviewItemSource = "saved"): ReviewDeckToggleResult => {
+      if (!kind) return { saved: false, items: [], persisted: false }
+      return applyMutationResult(kind, toggleReviewItem(kind, question, source))
+    },
     [kind],
   )
-  const clear = useCallback(() => {
-    if (kind) clearReviewDeck(kind)
+  const clear = useCallback((): ReviewDeckMutationResult => {
+    if (!kind) return { items: [], persisted: false }
+    return applyMutationResult(kind, clearReviewDeck(kind))
   }, [kind])
 
   return useMemo(() => ({
     items: snapshot.items,
     questions: snapshot.questions,
     count: snapshot.items.length,
+    storageError: snapshot.storageError,
+    clearStorageError,
     keyOf,
     has: (keyOrQuestion) => {
       const key = typeof keyOrQuestion === "string" ? keyOrQuestion : keyOf(keyOrQuestion)
@@ -249,15 +311,21 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
     removeMissed,
     toggle,
     clear,
-  }), [snapshot, keyOf, save, remove, removeMissed, toggle, clear])
+  }), [snapshot, clearStorageError, keyOf, save, remove, removeMissed, toggle, clear])
 }
 
 export function useReviewDeckCounts() {
   const words = useReviewDeck("words")
   const kanji = useReviewDeck("kanji")
+  const clearStorageError = useCallback(() => {
+    words.clearStorageError()
+    kanji.clearStorageError()
+  }, [words, kanji])
   return {
     wordsCount: words.count,
     kanjiCount: kanji.count,
     totalCount: words.count + kanji.count,
+    storageError: words.storageError ?? kanji.storageError,
+    clearStorageError,
   }
 }

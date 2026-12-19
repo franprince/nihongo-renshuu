@@ -6,6 +6,7 @@ import * as words from "@/lib/japanese/words"
 import type { JapaneseWord, WordQuestion } from "@/lib/japanese/words"
 import { createWordReviewQuestion } from "@/lib/review-deck-analyzer"
 import { clearReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { InitialWordQuestion } from "@/hooks/use-word-game"
 import { GameCard } from "./game-card"
 
@@ -431,5 +432,48 @@ describe("Words GameCard", () => {
     fireEvent.change(inputEn, { target: { value: "neko" } })
     fireEvent.click(screen.getByRole("button", { name: /Check/i }))
     expect(await screen.findByText("cat")).not.toHaveAttribute("lang")
+  })
+
+  it("keeps bookmark unselected and announces assertively without Saved to review when storage write fails", async () => {
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <GameCard
+            mode="hiragana"
+            gameType="words"
+            filter={defaultFilter}
+            sessionId={20}
+            onSessionEvent={mock()}
+            reviewQuestions={[reviewQuestion]}
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId("question-display")).toBeTruthy())
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check" }))
+    })
+
+    const saveBtn = await screen.findByRole("button", { name: "Save to review" })
+    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+    try {
+      fireEvent.click(saveBtn)
+      expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(screen.queryByText("Saved to review")).toBeNull()
+      const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
+        .map((el) => el.textContent)
+        .join(" ")
+      expect(assertiveText).toContain("Could not save your review deck because browser storage is full.")
+    } finally {
+      setMock.restore()
+    }
   })
 })

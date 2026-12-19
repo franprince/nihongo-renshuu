@@ -100,11 +100,18 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     persisting, wordsetSizeLabel, setGameType, confirmWordMode, cancelConfirm,
   } = useMobileWordset(lang, undefined, settings.gameType)
   const wordsDeck = useReviewDeck("words")
-  const { save: saveWord, removeMissed: removeMissedWord, items: deckItems } = wordsDeck
+  const { save: saveWord, removeMissed: removeMissedWord, items: deckItems, clearStorageError } = wordsDeck
+  const backgroundErrorDismissedRef = useRef(false)
   const initialWord = initialQuestion?.question.word
   const onPersistMissed = useCallback((question: WordQuestion) => {
-    if (gameType === "words" && question.word !== initialWord) saveWord(question, "missed")
+    if (gameType === "words" && question.word !== initialWord) {
+      saveWord(question, "missed", { recordError: !backgroundErrorDismissedRef.current })
+    }
   }, [gameType, saveWord, initialWord])
+  const handleDismissStorageError = useCallback(() => {
+    backgroundErrorDismissedRef.current = true
+    clearStorageError()
+  }, [clearStorageError])
   const session = useSessionProgress<WordQuestion>({
     t,
     basePoints: 1,
@@ -115,6 +122,9 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     onPersistMastered: removeMissedWord,
   })
   const { startReviewWith, resetSession, updatePacing } = session
+  useEffect(() => {
+    backgroundErrorDismissedRef.current = false
+  }, [session.sessionId])
 
   const [characterGroups, setCharacterGroups] = useState<CharacterGroup[]>(() => initialCharacterGroups ?? [])
   const [groupsReady, setGroupsReady] = useState(() => Boolean(initialCharacterGroups?.length))
@@ -168,6 +178,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   const currentPlayMode = session.reviewing ? settings.playMode : session.playMode
 
   const reset = useCallback((mode?: "infinite" | "session", count?: number) => {
+    backgroundErrorDismissedRef.current = false
     resetSession(mode, count)
     setIncorrectChars(new Map())
   }, [resetSession])
@@ -214,6 +225,8 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
         onExitReview={exitReview}
         onManage={openManager}
         onPreload={preloadReviewDeckManagerDialog}
+        storageError={wordsDeck.storageError}
+        onDismissStorageError={handleDismissStorageError}
       />
     }
     stats={<StatsDisplay {...session} />}

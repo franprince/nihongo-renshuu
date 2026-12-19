@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import * as kanjiLib from "@/lib/japanese/kanji"
 import type { KanjiEntry } from "@/lib/japanese/kanji"
 import { KanjiGameCard } from "./kanji-game-card"
@@ -638,6 +639,52 @@ describe("KanjiGameCard", () => {
     } finally {
       unmount()
       randomSpy.mockRestore()
+      loadSpy.mockRestore()
+    }
+  })
+
+  it("keeps bookmark unselected and announces assertively without Saved to review when storage write fails", async () => {
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockResolvedValue(entries)
+    const { container, unmount } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <KanjiGameCard
+            difficulty="easy"
+            sessionId={21}
+            onSessionEvent={mock()}
+            reviewQuestions={[entries[0]!]}
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    try {
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("日"))
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /sun/i }))
+      })
+
+      const saveBtn = await screen.findByRole("button", { name: "Save to review" })
+      expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+
+      const securityErr = new Error("blocked")
+      securityErr.name = "SecurityError"
+      const setMock = mockLocalStorageSetItem(() => {
+        throw securityErr
+      })
+      try {
+        fireEvent.click(saveBtn)
+        expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+        expect(screen.queryByText("Saved to review")).toBeNull()
+        const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
+          .map((el) => el.textContent)
+          .join(" ")
+        expect(assertiveText).toContain("Could not save your review deck because browser storage is unavailable.")
+      } finally {
+        setMock.restore()
+      }
+    } finally {
+      unmount()
       loadSpy.mockRestore()
     }
   })

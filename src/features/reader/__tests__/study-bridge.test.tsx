@@ -8,6 +8,7 @@ import { EntryCard, SegmentCard } from "../components/WordCard"
 import { KanjiDetails } from "../components/KanjiSheet"
 import { evaluateWordAnswer } from "@/lib/japanese/words"
 import { readReviewDeck, REVIEW_DECK_EVENT, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { Segment } from "../lib/analyze"
 import * as dictionary from "../lib/dictionary"
 import type { Word } from "../lib/dictionary"
@@ -371,6 +372,58 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       </I18nProvider>,
     )
     expect(screen.getByRole("button", { name: "Save to review" }).getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("keeps bookmark unselected, announces assertively, and renders a dismissible notice in StudyBridgeBar when EntryCard or KanjiDetails write fails", () => {
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    let currentError: Error = quotaErr
+    const setMock = mockLocalStorageSetItem(() => {
+      throw currentError
+    })
+
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <StudyBridgeBar />
+            <EntryCard word={sampleWord} onKanji={() => {}} />
+            <KanjiDetails char="私" onKanji={() => {}} onClose={() => {}} />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const saveButtons = screen.getAllByRole("button", { name: "Save to review" })
+      expect(saveButtons).toHaveLength(2)
+
+      // WordCard save fails
+      fireEvent.click(saveButtons[0]!)
+      expect(saveButtons[0]!.getAttribute("aria-pressed")).toBe("false")
+      expect(screen.queryByText("Saved to review")).toBeNull()
+      const notice = screen.getByTestId("review-deck-storage-error")
+      expect(notice.textContent).toContain("Could not save your review deck because browser storage is full.")
+      const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
+        .map((el) => el.textContent)
+        .join(" ")
+      expect(assertiveText).toContain("Could not save your review deck because browser storage is full.")
+
+      // Dismiss clears the StudyBridgeBar notice
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+
+      // KanjiDetails save fails with SecurityError
+      const securityErr = new Error("blocked")
+      securityErr.name = "SecurityError"
+      currentError = securityErr
+      fireEvent.click(saveButtons[1]!)
+      expect(saveButtons[1]!.getAttribute("aria-pressed")).toBe("false")
+      expect(screen.queryByText("Saved to review")).toBeNull()
+      expect(screen.getByTestId("review-deck-storage-error").textContent).toContain(
+        "Could not save your review deck because browser storage is unavailable.",
+      )
+    } finally {
+      setMock.restore()
+    }
   })
 
   it("renders a Manage button in StudyBridgeBar when deck has items, opens ReviewDeckManagerDialog, and routes filtered launches", async () => {
