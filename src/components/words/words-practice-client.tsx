@@ -25,6 +25,7 @@ import {
   type ReviewItemSource,
 } from "@/lib/review-deck"
 import { usePracticePreferences } from "@/hooks/use-practice-preferences"
+import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeck } from "@/hooks/use-review-deck"
 import { useSessionProgress } from "@/hooks/use-session-progress"
 import { useMobileWordset } from "@/hooks/use-mobile-wordset"
@@ -57,6 +58,7 @@ function WordsSearchParamsSync({
   const router = useRouter()
   const searchParams = useSearchParams()
   const appliedBeginnerRef = useRef(false)
+  const hydrated = useHydrated()
   const autoReviewedRef = useRef(false)
   const isBeginner = searchParams.get("preset") === "beginner"
   const isReview = searchParams.get("review") === "1"
@@ -70,7 +72,8 @@ function WordsSearchParamsSync({
   }, [isBeginner, onBeginnerPreset, searchParams, router])
 
   useEffect(() => {
-    if (autoReviewedRef.current || !isReview) return
+    // The server snapshot has an empty deck until the local store hydrates.
+    if (!hydrated || autoReviewedRef.current || !isReview) return
     autoReviewedRef.current = true
     onAutoReview(reviewSource)
     const nextParams = new URLSearchParams(searchParams.toString())
@@ -78,7 +81,7 @@ function WordsSearchParamsSync({
     nextParams.delete("source")
     const qs = nextParams.toString()
     router.replace(qs ? `/words?${qs}` : "/words", { scroll: false })
-  }, [isReview, reviewSource, onAutoReview, searchParams, router])
+  }, [hydrated, isReview, reviewSource, onAutoReview, searchParams, router])
 
   return null
 }

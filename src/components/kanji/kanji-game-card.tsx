@@ -3,15 +3,14 @@ import Link from "next/link"
 import { useEffect, useRef } from "react"
 import { useAnnounce } from "@/components/ui/live-region"
 import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
-import type { KanjiEntry } from "@/lib/japanese/kanji"
+import { resolveKanjiMeaning, type KanjiDifficulty, type KanjiEntry } from "@/lib/japanese/kanji"
 
 import type { GameSessionProps } from "@/lib/core/game-session"
 
 import { KanjiOptionCard } from "./kanji-option-card"
-import type { KanjiDifficulty } from "@/lib/japanese/kanji"
 import { Button } from "@/components/ui/button"
 import { Bookmark, BookOpen, Info } from "lucide-react"
-import { useI18n, type Language } from "@/lib/i18n"
+import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/core"
 import { useKanjiGame, type InitialKanjiQuestion } from "@/hooks/use-kanji-game"
 import { useReviewDeck } from "@/hooks/use-review-deck"
@@ -53,27 +52,11 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
   if (error) return <div className="space-y-3 rounded-xl border bg-card p-5"><p>{t("practice.loadingError")}</p><Button onClick={retry} className="min-h-11">{t("practice.retry")}</Button></div>
   if (!currentKanji) return <p className="rounded-xl border bg-card p-8 text-center">{t("loading")}</p>
 
-  const resolveMeaning = (entry: KanjiEntry): { text?: string; lang?: Language } => {
-    if (lang === "es") {
-      if (entry.meaning_es) return { text: entry.meaning_es }
-      if (entry.meaning_en) return { text: entry.meaning_en, lang: "en" }
-      return {}
-    }
-    if (entry.meaning_en) {
-      return { text: entry.meaning_en, lang: lang === "en" ? undefined : "en" }
-    }
-    if (entry.meaning_es) {
-      return { text: entry.meaning_es, lang: "es" }
-    }
-    return {}
-  }
-
-  const expectedMeaning = resolveMeaning(currentKanji)
-  const selectedMeaning = selectedOption ? resolveMeaning(selectedOption) : undefined
+  const expectedMeaning = resolveKanjiMeaning(currentKanji, lang)
+  const selectedMeaning = selectedOption ? resolveKanjiMeaning(selectedOption, lang) : undefined
   const meaning = expectedMeaning.text
-  const usedEnglishMeaning = lang === "es" && !currentKanji.meaning_es && !!currentKanji.meaning_en
-  const selectedUsedEnglishMeaning =
-    lang === "es" && Boolean(selectedOption && !selectedOption.meaning_es && selectedOption.meaning_en)
+  const usedEnglishMeaning = expectedMeaning.usedEnglishFallback
+  const selectedUsedEnglishMeaning = selectedMeaning?.usedEnglishFallback ?? false
   const levelLabel = currentKanji.jlpt ? currentKanji.jlpt.toUpperCase().replace("JLPT-", "JLPT ") : null
   const promptLabel = t("practice.choosePrompt")
   const feedback = isRevealed ? (isCorrect ? "correct" : "incorrect") : null

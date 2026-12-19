@@ -392,6 +392,7 @@ describe("ReviewDeckManagerDialog", () => {
       const notice = within(dialog).getByTestId("review-deck-storage-error")
       expect(notice.textContent).toContain("Could not save your review deck because browser storage is full.")
       expect(notice.textContent).toContain("Remove items from your review deck")
+      expect(notice.textContent).toContain("Clearing site data would delete the entire deck.")
       const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
         .map((el) => el.textContent)
         .join(" ")
