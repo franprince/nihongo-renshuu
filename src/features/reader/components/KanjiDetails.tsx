@@ -5,6 +5,7 @@ import { LangText } from '@/components/ui/lang-text'
 import { useAnnounce } from '@/components/ui/live-region'
 import { useI18n as useCoreI18n } from '@/lib/i18n'
 import { useReviewDeck } from '@/hooks/use-review-deck'
+import { getReviewDeckStorageErrorAnnouncement } from '@/components/game/review-deck-error-notice'
 import { createKanjiReviewEntry } from '@/lib/review-deck-analyzer'
 import { useReaderI18n as useI18n } from '../i18n'
 import { getKanji, getStrokes, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
@@ -174,7 +175,11 @@ export const KanjiDetails = memo(function KanjiDetails({
             aria-pressed={saved}
             onClick={() => {
               const result = kanjiDeck.toggle(reviewEntry, 'saved')
-              announce(tCore(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
+              if (result.persisted) {
+                announce(tCore(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
+              } else if (result.error) {
+                announce(getReviewDeckStorageErrorAnnouncement(result.error, tCore), 'assertive')
+              }
             }}
             className={
               saved

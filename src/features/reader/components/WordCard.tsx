@@ -3,8 +3,9 @@ import { memo, useContext, useMemo, useState, type ReactNode } from 'react'
 import { LangText } from '@/components/ui/lang-text'
 import { useAnnounce } from '@/components/ui/live-region'
 import { useI18n as useCoreI18n } from '@/lib/i18n'
-import { useIsReviewItemSaved } from '@/hooks/use-review-deck'
-import { toggleReviewItem, wordReviewKey } from '@/lib/review-deck'
+import { toggleDeckItem, useIsReviewItemSaved } from '@/hooks/use-review-deck'
+import { getReviewDeckStorageErrorAnnouncement } from '@/components/game/review-deck-error-notice'
+import { wordReviewKey } from '@/lib/review-deck'
 import { createWordReviewQuestion } from '@/lib/review-deck-analyzer'
 import type { WordQuestion } from '@/lib/japanese/words'
 import { useReaderI18n as useI18n } from '../i18n'
@@ -152,8 +153,12 @@ function SaveWordButton({ question }: { question: WordQuestion | null }) {
       aria-label={label}
       title={label}
       onClick={() => {
-        const result = toggleReviewItem('words', question, 'saved')
-        announce(t(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
+        const result = toggleDeckItem('words', question, 'saved')
+        if (result.persisted) {
+          announce(t(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
+        } else if (result.error) {
+          announce(getReviewDeckStorageErrorAnnouncement(result.error, t), 'assertive')
+        }
       }}
       className={
         saved

@@ -15,6 +15,7 @@ import { Bookmark, BookOpen, Check, ExternalLink, X } from "lucide-react"
 import { useWordGame, type InitialWordQuestion } from "@/hooks/use-word-game"
 import { useGameFocusHandoff } from "@/hooks/use-game-focus-handoff"
 import { useReviewDeck } from "@/hooks/use-review-deck"
+import { getReviewDeckStorageErrorAnnouncement } from "@/components/game/review-deck-error-notice"
 import { GameCardContainer, QuestionDisplay, AnswerSection, ResultDisplay, ActionBar, OptionStateIndicator } from "@/components/game/primitives"
 import { LangText } from "@/components/ui/lang-text"
 import { useAnnounce } from "@/components/ui/live-region"
@@ -317,7 +318,11 @@ export function GameCard({
                   aria-pressed={inReviewDeck}
                   onClick={() => {
                     const result = wordsDeck.toggle(reviewQuestion, "saved")
-                    announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
+                    if (result.persisted) {
+                      announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
+                    } else if (result.error) {
+                      announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+                    }
                   }}
                   className={cn(
                     "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
