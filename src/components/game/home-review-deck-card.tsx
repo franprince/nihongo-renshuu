@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { useI18n } from "@/lib/i18n"
-import type { ReviewDeckKind } from "@/lib/review-deck"
+import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
 
 const ReviewDeckManagerDialog = dynamic(
   () => import("./review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
@@ -16,7 +16,7 @@ const ReviewDeckManagerDialog = dynamic(
 )
 const preloadReviewDeckManagerDialog = () => { import("./review-deck-manager-dialog").catch(() => {}) }
 
-export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind) => void }) {
+export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void }) {
   const { t } = useI18n()
   const hydrated = useHydrated()
   const { wordsCount, kanjiCount, totalCount } = useReviewDeckCounts()

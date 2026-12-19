@@ -10,6 +10,7 @@ import { useI18n, useLanguage } from "@/lib/i18n"
 import { useStoredPreference } from "@/hooks/use-stored-preference"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { GAMES } from "@/lib/core"
+import { buildReviewDeckUrl } from "@/lib/review-deck"
 const examples: Record<string, [string, string]> = { romaji: ["ねこ", "neko"], numbers: ["24", "二十四"], kanji: ["水", "みず"], dates: ["月曜日", "getsuyoubi"] }
 const heroRow = ["毎", "日", "練", "習"]
 const isLastPractice = (value: string | null): value is string => value !== null && ["", "words", "numbers", "kanji", "dates"].includes(value)
@@ -83,7 +84,7 @@ export default function HomePage() {
           </section>
         )}
 
-        <HomeReviewDeckCard onStartReview={(deckKind) => { router.push(`/${deckKind}?review=1`) }} />
+        <HomeReviewDeckCard onStartReview={(deckKind, source) => { router.push(buildReviewDeckUrl(deckKind, source)) }} />
 
         <section className="pb-14 pt-6 sm:pt-7" aria-labelledby="choose-heading">
           <div className="mb-4 flex flex-col justify-between gap-2 border-b border-border pb-2.5 sm:flex-row sm:items-baseline">

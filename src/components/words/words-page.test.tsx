@@ -2,7 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test"
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
 import { StrictMode } from "react"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import WordsPage from "../../../app/words/page"
 import { GameCard } from "./game-card"
 import { WordsPracticeClient } from "./words-practice-client"
@@ -450,6 +450,126 @@ describe("Words chrome memoization", () => {
             bannerSpy.mockRestore()
             triggerSpy.mockRestore()
             load.mockRestore(); getChar.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+})
+
+describe("Words review deck source filtering", () => {
+    it("filters /words?review=1&source=saved and strips review and source params", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        const missedWord = { kana: "ぎゅう", romaji: "gyuu", type: "hiragana" as const, groups: [] }
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+        saveReviewItem("words", { word: missedWord, options: null }, "missed", 2)
+
+        const replaceCalls: string[] = []
+        const trackingRouter = { ...router, replace: (url: string) => { replaceCalls.push(url) } }
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あ", romaji: "a", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={trackingRouter}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1&source=saved")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("わたし")
+            expect(screen.getByText("1 rounds left")).toBeTruthy()
+            expect(replaceCalls).toContain("/words")
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("skips auto-starting review and strips params when source filter matches zero words", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+
+        const replaceCalls: string[] = []
+        const trackingRouter = { ...router, replace: (url: string) => { replaceCalls.push(url) } }
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={trackingRouter}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1&source=missed")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
+            expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+            expect(replaceCalls).toContain("/words")
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("starts a filtered words review inline from ReviewDeckManagerDialog", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        const missedWord = { kana: "ぎゅう", romaji: "gyuu", type: "hiragana" as const, groups: [] }
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+        saveReviewItem("words", { word: missedWord, options: null }, "missed", 2)
+
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
+            fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+            const dialog = await screen.findByRole("dialog")
+
+            fireEvent.click(within(dialog).getByRole("button", { name: "Missed (1)" }))
+            fireEvent.click(within(dialog).getByRole("button", { name: "Review missed (1)" }))
+
+            await waitFor(() => {
+                expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
+            })
+            expect(screen.getByText("1 rounds left")).toBeTruthy()
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
             localStorage.clear()
         }
     })
