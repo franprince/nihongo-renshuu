@@ -136,6 +136,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
             isRevealed={isRevealed}
             onClick={() => handleOptionClick(option)}
             disabled={isRevealed || disableNext}
+            shortcutNumber={index + 1}
           />
         ))}
       </div>

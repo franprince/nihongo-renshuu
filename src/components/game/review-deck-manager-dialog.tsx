@@ -29,8 +29,8 @@ export interface ReviewDeckManagerDialogProps {
   onOpenChange: (open: boolean) => void
   /** Lock to a single deck on practice pages. Omit on Home to switch between Words and Kanji. */
   kind?: ReviewDeckKind
-  /** Launch review for the active deck. */
-  onStartReview?: (kind: ReviewDeckKind) => void
+  /** Launch review for the active deck, optionally filtered by source. */
+  onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void
 }
 
 function resolveKanjiMeaning(entry: KanjiEntry, lang: Language): { text?: string; lang?: Language } {
@@ -107,6 +107,13 @@ export function ReviewDeckManagerDialog({
   const filteredItems = filter === "all"
     ? activeItems
     : activeItems.filter((item) => item.source === filter)
+  const activeSource: ReviewItemSource | undefined = filter === "all" ? undefined : filter
+  const reviewButtonKey =
+    filter === "saved"
+      ? "reviewDeck.reviewSaved"
+      : filter === "missed"
+        ? "reviewDeck.reviewMissed"
+        : "reviewDeck.reviewNow"
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -421,13 +428,15 @@ export function ReviewDeckManagerDialog({
               <Button
                 type="button"
                 size="sm"
+                disabled={filteredItems.length === 0}
                 className="ink-button min-h-9 px-4 text-xs font-semibold"
                 onClick={() => {
+                  if (filteredItems.length === 0) return
                   handleOpenChange(false)
-                  onStartReview(activeKind)
+                  onStartReview(activeKind, activeSource)
                 }}
               >
-                {t("reviewDeck.reviewNow", { count: totalCount })}
+                {t(reviewButtonKey, { count: filteredItems.length })}
               </Button>
             )}
           </footer>

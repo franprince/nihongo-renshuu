@@ -1,12 +1,13 @@
 import { Profiler } from "react"
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
+import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { StudyBridgeBar } from "../components/StudyBridgeBar"
 import { EntryCard, SegmentCard } from "../components/WordCard"
 import { KanjiDetails } from "../components/KanjiSheet"
 import { evaluateWordAnswer } from "@/lib/japanese/words"
-import { readReviewDeck, REVIEW_DECK_EVENT } from "@/lib/review-deck"
+import { readReviewDeck, REVIEW_DECK_EVENT, saveReviewItem } from "@/lib/review-deck"
 import type { Segment } from "../lib/analyze"
 import * as dictionary from "../lib/dictionary"
 import type { Word } from "../lib/dictionary"
@@ -370,5 +371,46 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       </I18nProvider>,
     )
     expect(screen.getByRole("button", { name: "Save to review" }).getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("renders a Manage button in StudyBridgeBar when deck has items, opens ReviewDeckManagerDialog, and routes filtered launches", async () => {
+    saveReviewItem("words", { word: { kana: "わたし", kanji: "私", romaji: "watashi", type: "hiragana", groups: [], meaning: "I; me" }, options: null }, "saved", 1)
+    saveReviewItem("words", { word: { kana: "ぎゅう", romaji: "gyuu", type: "hiragana", groups: [], meaning: "beef" }, options: null }, "missed", 2)
+
+    const onNavigate = mock()
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <StudyBridgeBar onNavigate={onNavigate} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    const manageBtn = screen.getByRole("button", { name: "Manage" })
+    fireEvent.click(manageBtn)
+
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("Review Deck · Words")).toBeTruthy()
+
+    // Filter to Saved (1) and launch -> routes to /words?review=1&source=saved
+    fireEvent.click(within(dialog).getByRole("button", { name: "Saved (1)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review saved (1)" }))
+    expect(onNavigate).toHaveBeenCalledWith("/words?review=1&source=saved")
+
+    // Reopen, switch to All (2), and launch -> routes to /words?review=1
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog2 = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog2).getByRole("button", { name: "Review now (2)" }))
+    expect(onNavigate).toHaveBeenCalledWith("/words?review=1")
+  })
+
+  it("hides the Manage button in StudyBridgeBar when deck is empty", () => {
+    render(
+      <I18nProvider initialLang="en">
+        <StudyBridgeBar fromModule="words" />
+      </I18nProvider>,
+    )
+
+    expect(screen.queryByRole("button", { name: "Manage" })).toBeNull()
   })
 })
