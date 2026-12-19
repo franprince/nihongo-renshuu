@@ -12,6 +12,16 @@ import { ActiveKanji } from './components/active-kanji'
 import { targetOf, type LanguageChoice } from './components/LanguagePicker'
 import type { DisplayOptions, Translation } from './components/SentenceView'
 import { StudyBridgeBar, type StudyBridgeSource } from './components/StudyBridgeBar'
+import {
+  EntryCardSkeleton,
+  KanjiDetailsSkeleton,
+  KanjiHintSkeleton,
+  KanjiSheetSkeleton,
+  LyricsViewSkeleton,
+  SegmentCardSkeleton,
+  SentenceViewSkeleton,
+  TranscriptionsSkeleton,
+} from './components/ResultSkeletons'
 import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
@@ -43,35 +53,35 @@ import { createDebouncedUrlSync, parseMode, type Mode } from './lib/url-sync'
 
 const KanjiSheet = dynamic(
   () => import('./components/KanjiSheet').then((m) => m.KanjiSheet),
-  { ssr: false },
+  { ssr: false, loading: () => <KanjiSheetSkeleton /> },
 )
 const KanjiDetails = dynamic(
   () => import('./components/KanjiDetails').then((m) => m.KanjiDetails),
-  { ssr: false },
+  { ssr: false, loading: () => <KanjiDetailsSkeleton /> },
 )
 const LyricsView = dynamic(
   () => import('./components/LyricsView').then((m) => m.LyricsView),
-  { ssr: false },
+  { ssr: false, loading: () => <LyricsViewSkeleton /> },
 )
 const SentenceView = dynamic(
   () => import('./components/SentenceView').then((m) => m.SentenceView),
-  { ssr: false },
+  { ssr: false, loading: () => <SentenceViewSkeleton /> },
 )
 const Transcriptions = dynamic(
   () => import('./components/SentenceView').then((m) => m.Transcriptions),
-  { ssr: false },
+  { ssr: false, loading: () => <TranscriptionsSkeleton /> },
 )
 const EntryCard = dynamic(
   () => import('./components/WordCard').then((m) => m.EntryCard),
-  { ssr: false },
+  { ssr: false, loading: () => <EntryCardSkeleton /> },
 )
 const KanjiHint = dynamic(
   () => import('./components/WordCard').then((m) => m.KanjiHint),
-  { ssr: false },
+  { ssr: false, loading: () => <KanjiHintSkeleton /> },
 )
 const SegmentCard = dynamic(
   () => import('./components/WordCard').then((m) => m.SegmentCard),
-  { ssr: false },
+  { ssr: false, loading: () => <SegmentCardSkeleton /> },
 )
 
 const MODES: { id: Mode; labelKey: ReaderTranslationKey }[] = [
@@ -166,7 +176,7 @@ function sameDetectedLanguages(a: DetectedLanguages | undefined, b: DetectedLang
   )
 }
 
-export default function ReaderApp({ title }: { title: string }) {
+export default function ReaderApp({ title, onNavigate }: { title: string; onNavigate?: (href: string) => void }) {
   const { t, lang } = useReaderI18n()
   const [hydratedSynced, setHydratedSynced] = useState(false)
   const [text, setText] = useState('')
@@ -742,15 +752,15 @@ export default function ReaderApp({ title }: { title: string }) {
         : undefined
   }, [result, dictVersion])
   const panelKanji = shownKanji ?? firstKanji
+  const shouldPreloadKanji = !suppressAnalysis || Boolean(panelKanji ?? linkKanji)
   useEffect(() => {
-    const targetKanji = panelKanji ?? linkKanji
-    if (!targetKanji) return
+    if (!shouldPreloadKanji) return
     if (wide) {
       import('./components/KanjiDetails').catch(() => {})
     } else {
       import('./components/KanjiSheet').catch(() => {})
     }
-  }, [wide, panelKanji, linkKanji])
+  }, [wide, shouldPreloadKanji])
   const folded = lyrics && !kanjiOpen
   useEffect(() => () => clearTimeout(pasteTimer.current), [])
   const showPasteFeedback = (message: string) => {
@@ -1049,7 +1059,7 @@ export default function ReaderApp({ title }: { title: string }) {
             </>
           )}
 
-          <StudyBridgeBar fromModule={fromModule} />
+          <StudyBridgeBar fromModule={fromModule} onNavigate={onNavigate} />
       </div>
 
       {(lyrics || words.length > 0 || result?.kind === 'english') && (

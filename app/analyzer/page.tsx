@@ -1,4 +1,6 @@
 "use client"
+import { useCallback } from "react"
+import { useRouter } from "next/navigation"
 import { SiteHeader } from "@/components/layouts/site-header"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { ReaderI18nProvider, useReaderI18n } from "@/features/reader/i18n"
@@ -7,9 +9,13 @@ import ReaderApp from "@/features/reader/reader-app"
 
 function ReaderPageContent() {
   const { t } = useReaderI18n()
+  const router = useRouter()
+  const handleNavigate = useCallback((href: string) => {
+    router.push(href)
+  }, [router])
   return (
     <ErrorBoundary onReset={clearInvalidReaderStorage}>
-      <ReaderApp title={t("reader.title")} />
+      <ReaderApp title={t("reader.title")} onNavigate={handleNavigate} />
     </ErrorBoundary>
   )
 }

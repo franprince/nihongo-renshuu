@@ -39,7 +39,7 @@ function renderDialog({
 }: {
   lang?: Language
   kind?: "words" | "kanji"
-  onStartReview?: (kind: "words" | "kanji") => void
+  onStartReview?: (kind: "words" | "kanji", source?: "saved" | "missed") => void
   onOpenChange?: (open: boolean) => void
 } = {}) {
   return render(
@@ -146,8 +146,50 @@ describe("ReviewDeckManagerDialog", () => {
     expect(within(dialog).getByText("water")).toBeTruthy()
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Review now (1)" }))
-    expect(onStartReview).toHaveBeenCalledWith("kanji")
+    expect(onStartReview).toHaveBeenCalledWith("kanji", undefined)
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("updates footer review button label, count, disabled state, and passes active source filter", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("こきゃく", "kokyaku", "customer"), "saved", 2)
+
+    const onStartReview = mock()
+    const onOpenChange = mock()
+    renderDialog({ kind: "words", onStartReview, onOpenChange })
+
+    const dialog = screen.getByRole("dialog")
+    const allReviewBtn = within(dialog).getByRole("button", { name: "Review now (2)" }) as HTMLButtonElement
+    expect(allReviewBtn.disabled).toBe(false)
+
+    // Switch to Missed (0) -> button shows Review missed (0) and is disabled
+    fireEvent.click(within(dialog).getByRole("button", { name: "Missed (0)" }))
+    const emptyMissedBtn = within(dialog).getByRole("button", { name: "Review missed (0)" }) as HTMLButtonElement
+    expect(emptyMissedBtn.disabled).toBe(true)
+    expect(within(dialog).getByText("No items match this filter.")).toBeTruthy()
+    fireEvent.click(emptyMissedBtn)
+    expect(onStartReview).not.toHaveBeenCalled()
+
+    // Switch to Saved (2) -> button shows Review saved (2), enabled, passes "saved"
+    fireEvent.click(within(dialog).getByRole("button", { name: "Saved (2)" }))
+    const savedBtn = within(dialog).getByRole("button", { name: "Review saved (2)" }) as HTMLButtonElement
+    expect(savedBtn.disabled).toBe(false)
+    fireEvent.click(savedBtn)
+    expect(onStartReview).toHaveBeenCalledWith("words", "saved")
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("launches missed-only review with source='missed' when Missed filter has items", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu", "beef / cow"), "missed", 2)
+
+    const onStartReview = mock()
+    renderDialog({ kind: "words", onStartReview })
+
+    const dialog = screen.getByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Missed (1)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review missed (1)" }))
+    expect(onStartReview).toHaveBeenCalledWith("words", "missed")
   })
 
   it("hides the deck-type radiogroup when kind is fixed while keeping filter and close labels", () => {

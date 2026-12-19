@@ -125,19 +125,36 @@ describe("KanjiGameCard", () => {
         dialog.remove()
       }
 
-      // Pressing "2" outside [data-game-card] (e.g. document.body) is ignored
+      // Option buttons expose aria-keyshortcuts and aria-hidden desktop keycap badges 1-3
+      const optionButtons = Array.from(container.querySelectorAll("#kanji-options button"))
+      expect(optionButtons).toHaveLength(3)
+      optionButtons.forEach((btn, idx) => {
+        expect(btn.getAttribute("aria-keyshortcuts")).toBe(String(idx + 1))
+        const kbd = btn.querySelector("kbd")
+        expect(kbd).not.toBeNull()
+        expect(kbd?.getAttribute("aria-hidden")).toBe("true")
+        expect(kbd?.textContent).toBe(String(idx + 1))
+      })
+
+      // Pressing "2" while focused on an outside interactive control is ignored
+      const outsideBtn = document.createElement("button")
+      outsideBtn.type = "button"
+      document.body.appendChild(outsideBtn)
+      try {
+        outsideBtn.focus()
+        act(() => {
+          outsideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+        })
+        expect(card.getAttribute("data-feedback")).toBeNull()
+        expect(onSessionEvent).not.toHaveBeenCalled()
+      } finally {
+        outsideBtn.remove()
+      }
+
+      // Pressing "2" on idle document.body focus selects the second option card immediately
       ;(document.activeElement as HTMLElement | null)?.blur()
       act(() => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
-      })
-      expect(card.getAttribute("data-feedback")).toBeNull()
-      expect(onSessionEvent).not.toHaveBeenCalled()
-
-      // Pressing "2" while focused inside [data-game-card] selects the second option card
-      card.focus()
-      expect(document.activeElement).toBe(card)
-      act(() => {
-        card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
       })
       expect(card.getAttribute("data-feedback")).not.toBeNull()
       expect(onSessionEvent).toHaveBeenCalledTimes(1)

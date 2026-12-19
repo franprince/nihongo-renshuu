@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
@@ -45,6 +45,7 @@ function renderKanjiShell() {
           renderGameCard={sessionProps => (
             <div>
               <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
+              <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
               <button
                 type="button"
                 onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
@@ -183,5 +184,55 @@ describe("PracticePageShell review deck", () => {
     } finally {
       setMock.restore()
     }
+  })
+
+  it("filters ?review=1&source=saved and ?review=1&source=missed and strips both params", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+    window.history.replaceState(null, "", "/kanji?review=1&source=missed")
+
+    await act(async () => { renderKanjiShell() })
+
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("水")
+    expect(window.location.search).toBe("")
+  })
+
+  it("falls back to all deck items for invalid source query values", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+    window.history.replaceState(null, "", "/kanji?review=1&source=invalid")
+
+    await act(async () => { renderKanjiShell() })
+
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(window.location.search).toBe("")
+  })
+
+  it("skips auto-starting review and strips query params when a valid source filter matches zero items", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    window.history.replaceState(null, "", "/kanji?review=1&source=missed")
+
+    await act(async () => { renderKanjiShell() })
+
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(window.location.search).toBe("")
+  })
+
+  it("starts a filtered review inline from ReviewDeckManagerDialog without reloading", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Saved (1)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review saved (1)" }))
+
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("日")
   })
 })

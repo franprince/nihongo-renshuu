@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'bun:test'
 import {
   checkRateLimit,
+  getClientIp,
   REDIS_COOLDOWN_BASE_MS,
   REDIS_COOLDOWN_MAX_MS,
   REDIS_FAILURE_THRESHOLD,
@@ -23,8 +24,8 @@ function stubRedisEnv() {
   vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'secret-token')
 }
 
-function makeRequest(signal?: AbortSignal): Request {
-  return new Request('https://site.example/api/reader/translate?text=%E7%8C%AB', { signal })
+function makeRequest(signal?: AbortSignal, headers?: HeadersInit): Request {
+  return new Request('https://site.example/api/reader/translate?text=%E7%8C%AB', { signal, headers })
 }
 
 /** Replaces AbortSignal.timeout with signals the test fires by hand, so no test waits on the real clock. */
@@ -392,5 +393,157 @@ describe('rateLimit Redis circuit breaker, abort propagation, and EVALSHA', () =
 
     expect(await checkRateLimit(makeRequest(), rule)).toBeNull()
     expect(fetch).toHaveBeenCalledTimes(2 + REDIS_FAILURE_THRESHOLD)
+  })
+})
+
+describe('getClientIp and trusted proxy hop parsing', () => {
+  it('falls back to unknown when neither VERCEL=1 nor READER_TRUSTED_IP_HEADER is configured', () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', '')
+
+    expect(getClientIp(undefined)).toBe('unknown')
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '203.0.113.20' }))).toBe('unknown')
+  })
+
+  it('extracts the rightmost proxy-appended IP for single-hop X-Forwarded-For and blocks leftmost spoofing', async () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'x-forwarded-for')
+
+    const rule: RateLimitRule = {
+      name: 'spoof-test',
+      windowMs: 60_000,
+      maxRequests: 2,
+      globalMaxRequests: 20,
+    }
+
+    // Rotating leftmost spoofed IPs with a constant rightmost proxy-appended IP must share one bucket.
+    const req1 = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.101, 203.0.113.20' })
+    const req2 = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.102, , 203.0.113.20, ' })
+    const req3 = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.103, 203.0.113.20' })
+
+    expect(getClientIp(req1)).toBe('203.0.113.20')
+    expect(getClientIp(req2)).toBe('203.0.113.20')
+    expect(getClientIp(req3)).toBe('203.0.113.20')
+
+    expect(await checkRateLimit(req1, rule)).toBeNull()
+    expect(await checkRateLimit(req2, rule)).toBeNull()
+    const blocked = await checkRateLimit(req3, rule)
+    expect(blocked?.status).toBe(429)
+    expect(Number(blocked?.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
+    expect(blocked?.headers.get('cache-control')).toBe('no-store')
+    expect(await blocked?.json()).toEqual({
+      error: 'Too many requests, please try again later',
+      code: 'rate_limited',
+    })
+
+    // A different rightmost client IP is unaffected by the first client's bucket.
+    const otherClient = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.104, 203.0.113.21' })
+    expect(getClientIp(otherClient)).toBe('203.0.113.21')
+    expect(await checkRateLimit(otherClient, rule)).toBeNull()
+  })
+
+  it('extracts the expected hop for multi-hop proxy chains and falls back to unknown when too few entries exist', async () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'x-forwarded-for')
+    vi.stubEnv('READER_TRUSTED_PROXY_HOPS', '2')
+
+    const rule: RateLimitRule = {
+      name: 'multi-hop-test',
+      windowMs: 60_000,
+      maxRequests: 2,
+      globalMaxRequests: 20,
+    }
+
+    const req1 = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.1, 203.0.113.50, 10.0.0.1' })
+    const req2 = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.2, 203.0.113.50, , 10.0.0.2, ' })
+    const req3 = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.3, 203.0.113.50, 10.0.0.3' })
+
+    expect(getClientIp(req1)).toBe('203.0.113.50')
+    expect(getClientIp(req2)).toBe('203.0.113.50')
+    expect(await checkRateLimit(req1, rule)).toBeNull()
+    expect(await checkRateLimit(req2, rule)).toBeNull()
+    expect((await checkRateLimit(req3, rule))?.status).toBe(429)
+
+    // Fewer than READER_TRUSTED_PROXY_HOPS entries -> fail closed to 'unknown'.
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '203.0.113.50' }))).toBe('unknown')
+
+    // 3-hop chain extracts entries[entries.length - 3].
+    vi.stubEnv('READER_TRUSTED_PROXY_HOPS', '3')
+    expect(
+      getClientIp(makeRequest(undefined, { 'x-forwarded-for': '198.51.100.9, 203.0.113.77, 10.0.0.1, 10.0.0.2' })),
+    ).toBe('203.0.113.77')
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '203.0.113.77, 10.0.0.1' }))).toBe('unknown')
+  })
+
+  it('supports single-value proxy headers and keeps VERCEL=1 bound to x-vercel-forwarded-for', () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'cf-connecting-ip')
+    expect(getClientIp(makeRequest(undefined, { 'cf-connecting-ip': '203.0.113.42' }))).toBe('203.0.113.42')
+
+    // On Vercel, x-vercel-forwarded-for is always used with 1 hop even if standalone env vars are present.
+    vi.stubEnv('VERCEL', '1')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'x-forwarded-for')
+    vi.stubEnv('READER_TRUSTED_PROXY_HOPS', '3')
+    expect(
+      getClientIp(
+        makeRequest(undefined, {
+          'x-vercel-forwarded-for': '198.51.100.42',
+          'x-forwarded-for': '198.51.100.1, 203.0.113.10, 10.0.0.1, 10.0.0.2',
+        }),
+      ),
+    ).toBe('198.51.100.42')
+  })
+
+  it('validates and normalizes IPv6, bracketed IPv6, and IPv4-mapped IPv6 addresses', () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'x-forwarded-for')
+
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '2001:DB8::1' }))).toBe('2001:db8::1')
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '198.51.100.1, [2001:DB8::1]' }))).toBe('2001:db8::1')
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '::ffff:203.0.113.20' }))).toBe('203.0.113.20')
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '[::FFFF:203.0.113.20]' }))).toBe('203.0.113.20')
+    // Bracketed IPv4 is invalid.
+    expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': '[203.0.113.20]' }))).toBe('unknown')
+  })
+
+  it('rejects malformed or non-IP header values by falling back to unknown', async () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'x-forwarded-for')
+
+    for (const bad of [
+      '',
+      '   ',
+      ', , ,',
+      'not-an-ip',
+      '203.0.113.999',
+      'evil.example.com',
+      '203.0.113.20 extra',
+      '198.51.100.1, garbage-token',
+      'a'.repeat(200),
+    ]) {
+      expect(getClientIp(makeRequest(undefined, { 'x-forwarded-for': bad }))).toBe('unknown')
+    }
+
+    // Distinct malformed header strings must not create separate buckets; all share the 'unknown' bucket.
+    const rule: RateLimitRule = {
+      name: 'malformed-ip-test',
+      windowMs: 60_000,
+      maxRequests: 2,
+      globalMaxRequests: 20,
+    }
+    expect(await checkRateLimit(makeRequest(undefined, { 'x-forwarded-for': 'spoof-bucket-1' }), rule)).toBeNull()
+    expect(await checkRateLimit(makeRequest(undefined, { 'x-forwarded-for': 'spoof-bucket-2' }), rule)).toBeNull()
+    expect((await checkRateLimit(makeRequest(undefined, { 'x-forwarded-for': 'spoof-bucket-3' }), rule))?.status).toBe(429)
+  })
+
+  it('falls back safely to 1 hop when READER_TRUSTED_PROXY_HOPS is invalid', () => {
+    vi.stubEnv('VERCEL', '')
+    vi.stubEnv('READER_TRUSTED_IP_HEADER', 'x-forwarded-for')
+
+    const req = makeRequest(undefined, { 'x-forwarded-for': '198.51.100.1, 203.0.113.20' })
+    for (const invalidHops of ['0', '-1', '1.5', 'abc', '2abc', '999']) {
+      vi.stubEnv('READER_TRUSTED_PROXY_HOPS', invalidHops)
+      expect(getClientIp(req)).toBe('203.0.113.20')
+    }
   })
 })
