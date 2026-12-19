@@ -101,4 +101,31 @@ describe("KanjiOptionCard accessibility cues", () => {
     expect(button).toHaveAttribute("data-result", "other")
     expect(button.querySelector("svg[aria-hidden='true']")).toBeNull()
   })
+
+  it("renders a desktop-only aria-hidden keycap badge and sets aria-keyshortcuts when shortcutNumber is provided", () => {
+    render(
+      <I18nProvider initialLang="en">
+        <KanjiOptionCard
+          kanji={sampleKanji}
+          difficulty="easy"
+          language="en"
+          isSelected={true}
+          isCorrect={true}
+          isRevealed={true}
+          onClick={() => {}}
+          disabled={true}
+          shortcutNumber={2}
+        />
+      </I18nProvider>,
+    )
+
+    const button = screen.getByRole("button")
+    expect(button).toHaveAttribute("aria-keyshortcuts", "2")
+    const kbd = button.querySelector("kbd")
+    expect(kbd).not.toBeNull()
+    expect(kbd).toHaveAttribute("aria-hidden", "true")
+    expect(kbd).toHaveTextContent("2")
+    expect(kbd).toHaveClass("hidden", "sm:inline-flex")
+    expect(button.querySelector("svg[aria-hidden='true']")).not.toBeNull()
+  })
 })

@@ -649,7 +649,7 @@ describe("Words load errors and retry", () => {
 })
 
 describe("Words keyboard shortcuts", () => {
-    it("selects options with keys 1-3 only when focused inside [data-game-card] and advances with Enter in guess mode", async () => {
+    it("selects options with keys 1-3 on idle body focus or inside [data-game-card], ignores outside controls, and advances with Enter in guess mode", async () => {
         const getChar = spyOn(words, "getRandomCharacter")
             .mockResolvedValueOnce(word("a"))
             .mockResolvedValueOnce(word("i"))
@@ -660,6 +660,9 @@ describe("Words keyboard shortcuts", () => {
         const card = document.createElement("div")
         card.setAttribute("data-game-card", "")
         card.tabIndex = -1
+        const outsideBtn = document.createElement("button")
+        outsideBtn.type = "button"
+        document.body.appendChild(outsideBtn)
         document.body.appendChild(card)
         try {
             const { result } = renderHook(() => useWordGame({
@@ -668,36 +671,37 @@ describe("Words keyboard shortcuts", () => {
             }))
             await waitFor(() => expect(result.current.options).toHaveLength(3))
 
-            // Digits outside [data-game-card] (e.g. document.body) are ignored
+            // Digits while focused on an outside interactive control are ignored
+            outsideBtn.focus()
+            await act(async () => {
+                outsideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+            })
+            expect(result.current.feedback).toBeNull()
+            expect(result.current.selectedOption).toBeNull()
+
+            // Idle focus on document.body; out-of-range digits and modifier keys are ignored
             ;(document.activeElement as HTMLElement | null)?.blur()
             await act(async () => {
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "3", altKey: true, bubbles: true }))
             })
             expect(result.current.feedback).toBeNull()
             expect(result.current.selectedOption).toBeNull()
 
-            // Focus inside [data-game-card]; out-of-range digits and modifier keys are ignored
-            card.focus()
-            await act(async () => {
-                card.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }))
-                card.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
-                card.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }))
-                card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true }))
-                card.dispatchEvent(new KeyboardEvent("keydown", { key: "3", altKey: true, bubbles: true }))
-            })
-            expect(result.current.feedback).toBeNull()
-            expect(result.current.selectedOption).toBeNull()
-
-            // Key "2" selects and submits options[1] when focused inside [data-game-card]
+            // Key "2" selects and submits options[1] on idle document.body focus
             const secondOption = result.current.options![1]!
             await act(async () => {
-                card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
             })
             expect(result.current.selectedOption).toBe(secondOption)
             expect(result.current.userInput).toBe(secondOption)
             expect(result.current.feedback).toBe(secondOption === "a" ? "correct" : "incorrect")
 
             // Digits after feedback do not change selection
+            card.focus()
             await act(async () => {
                 card.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
             })
@@ -711,6 +715,7 @@ describe("Words keyboard shortcuts", () => {
             expect(result.current.feedback).toBeNull()
             expect(result.current.selectedOption).toBeNull()
         } finally {
+            outsideBtn.remove()
             card.remove()
             getChar.mockRestore()
         }
