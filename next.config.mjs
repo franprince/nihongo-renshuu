@@ -19,25 +19,7 @@ const nextConfig = {
         return [{ source: "/reader", destination: "/analyzer", permanent: true }]
     },
     async headers() {
-        const isDev = process.env.NODE_ENV === "development"
-        const scriptSrc = [
-            "'self'",
-            "'unsafe-inline'",
-            ...(isDev ? ["'unsafe-eval'"] : []),
-            "https://va.vercel-scripts.com",
-        ].join(" ")
-        const contentSecurityPolicy = [
-            "default-src 'self'",
-            "frame-ancestors 'none'",
-            "base-uri 'self'",
-            "form-action 'self'",
-            "object-src 'none'",
-            "worker-src 'self' blob:",
-            "img-src 'self' data: blob: https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com",
-            "connect-src 'self' https://open.spotify.com https://va.vercel-scripts.com",
-            `script-src ${scriptSrc}`,
-            "style-src 'self' 'unsafe-inline'",
-        ].join("; ")
+        const isProd = process.env.NODE_ENV === "production"
 
         return [
             {
@@ -50,7 +32,14 @@ const nextConfig = {
                         key: "Permissions-Policy",
                         value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
                     },
-                    { key: "Content-Security-Policy", value: contentSecurityPolicy },
+                    ...(isProd
+                        ? [
+                              {
+                                  key: "Strict-Transport-Security",
+                                  value: "max-age=63072000; includeSubDomains",
+                              },
+                          ]
+                        : []),
                 ],
             },
             {
