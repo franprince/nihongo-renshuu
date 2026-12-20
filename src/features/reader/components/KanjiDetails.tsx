@@ -22,7 +22,7 @@ function StrokeOrder({ char }: { char: string }) {
   }, [char])
 
   return (
-    <div className="relative">
+    <div className="flex flex-col gap-2">
       <div className="genko-cell relative size-36 overflow-hidden bg-card">
         {paths ? (
           <svg
@@ -49,8 +49,12 @@ function StrokeOrder({ char }: { char: string }) {
         )}
       </div>
       {paths && (
-        <div className="absolute -right-2 -bottom-2 rounded-xl bg-card shadow-md">
-          <IconButton label={t('reader.kanji.replayStrokeOrder')} onClick={() => setRun(run + 1)}>
+        <div className="flex justify-end">
+          <IconButton
+            label={t('reader.kanji.replayStrokeOrder')}
+            onClick={() => setRun(run + 1)}
+            className="rounded-full! border border-border bg-card shadow-sm"
+          >
             <RotateCcw className="size-4" />
           </IconButton>
         </div>

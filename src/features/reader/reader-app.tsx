@@ -220,6 +220,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const [ime, setIme] = useState(DEFAULT_IME)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const spotifyHintId = useId()
+  const standaloneKanjiHeadingId = useId()
 
   // Hydrate browser-only URL parameters, stored preferences, and cached languages once after mount.
   useEffect(() => {
@@ -811,6 +812,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     )
   }
 
+  const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
+
   return (
     <div className="reader" lang={lang}>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -1085,7 +1088,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           <StudyBridgeBar fromModule={fromModule} onNavigate={onNavigate} />
       </div>
 
-      {(lyrics || words.length > 0 || result?.kind === 'english') && (
+      {hasResults && (
         <ActiveKanji value={wide ? panelKanji : undefined}>
           <div className={`mt-8 grid items-start gap-6 ${folded || noMatches ? '' : 'lg:grid-cols-[minmax(0,1fr)_340px]'}`}>
             <div className="min-w-0">
@@ -1191,6 +1194,26 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             )}
           </div>
         </ActiveKanji>
+      )}
+
+      {wide && shownKanji && !hasResults && (
+        <section
+          aria-labelledby={standaloneKanjiHeadingId}
+          className="ink-card mx-auto mt-8 w-full max-w-[540px] p-5 sm:p-6"
+        >
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="flex items-baseline gap-2">
+              <h2 id={standaloneKanjiHeadingId} className="font-hand text-lg font-semibold">{t('reader.kanji')}</h2>
+              {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[15px] text-primary">漢字</span>}
+            </div>
+            <IconButton label={t('reader.close')} onClick={closeKanji}>
+              <X className="size-4" />
+            </IconButton>
+          </div>
+          <div key={shownKanji} className="animate-in fade-in duration-300">
+            <KanjiDetails char={shownKanji} dictVersion={dictVersion} onKanji={setKanji} />
+          </div>
+        </section>
       )}
 
       <p className="mt-10 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

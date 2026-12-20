@@ -347,7 +347,7 @@
 .reader .no-furigana rt { visibility: hidden; }
 .seg-switch { display: flex; max-width: 100%; overflow: visible; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .seg-switch > button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; font-size: 13px; font-weight: 700; color: var(--foreground); transition: background-color .15s; }
-.seg-switch > button[data-detected] { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; box-shadow: inset 0 -2px 0 currentColor; }
+.seg-switch > button[data-detected] { color: var(--primary); }
 .seg-switch .seg-detected-dot { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; border: 1px solid currentColor; flex-shrink: 0; }
 .seg-switch > button[aria-checked="true"] { background: var(--foreground); color: var(--card); }
 @media (max-width: 399px) { .seg-switch > button { gap: 4px; padding: 0 10px; font-size: 12px; } }
