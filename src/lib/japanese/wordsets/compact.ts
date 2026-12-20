@@ -591,7 +591,7 @@ function lazyBothFormsGetter(this: WordSets): JapaneseWord[] {
   return derived
 }
 
-export function installLazyBothForms(decoded: WordSets) {
+function installLazyBothForms(decoded: WordSets) {
   Object.defineProperty(decoded, "bothForms", {
     enumerable: true,
     configurable: true,
@@ -611,31 +611,6 @@ export type TransferWordSets = Omit<WordSets, "hiraganaWords" | "katakanaWords" 
   hiraganaWords: TransferWord[]
   katakanaWords: TransferWord[]
   bothForms?: TransferWord[]
-}
-
-type CompactWordConstructor = new (word: TransferWord) => JapaneseWord
-
-function CompactWordImpl(this: TransferWord, word: TransferWord) {
-  this.kana = word.kana
-  this.type = word.type
-  const meaning = word.meaning
-  if (meaning !== undefined) this.meaning = meaning
-  const kanji = word.kanji
-  if (kanji !== undefined) this.kanji = kanji
-  const length = word.length
-  if (length !== undefined) this.length = length
-}
-CompactWordImpl.prototype = compactWordPrototype
-const CompactWord = CompactWordImpl as unknown as CompactWordConstructor
-
-export function restoreTransferWord(word: TransferWord): JapaneseWord {
-  if (word.romaji === undefined && word.groups === undefined) {
-    return new CompactWord(word)
-  }
-  if (word.romaji === undefined || word.groups === undefined) {
-    Object.setPrototypeOf(word, compactWordPrototype)
-  }
-  return word as JapaneseWord
 }
 
 const BINARY_MAGIC_0 = 0x4e // 'N'

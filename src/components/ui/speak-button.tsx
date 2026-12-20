@@ -68,6 +68,20 @@ export const SpeakButton = memo(function SpeakButton({ text, label, showLabel = 
 
   const showTooltip = !available && !showLabel && tooltipOpen
 
+  useEffect(() => {
+    if (!showTooltip) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation()
+        setTooltipOpen(false)
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown, true)
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown, true)
+    }
+  }, [showTooltip])
+
   const handleSpeak = () => {
     if (!available) {
       if (!showLabel) setTooltipOpen(true)
@@ -102,7 +116,15 @@ export const SpeakButton = memo(function SpeakButton({ text, label, showLabel = 
   }
 
   return (
-    <span className="relative inline-flex items-center gap-1">
+    <span
+      className="relative inline-flex items-center gap-1"
+      onMouseEnter={() => {
+        if (!available && !showLabel) setTooltipOpen(true)
+      }}
+      onMouseLeave={() => {
+        if (tooltipOpen) setTooltipOpen(false)
+      }}
+    >
       <button
         type="button"
         title={available || showLabel ? buttonLabel : undefined}
@@ -111,23 +133,11 @@ export const SpeakButton = memo(function SpeakButton({ text, label, showLabel = 
         aria-disabled={!available}
         aria-describedby={showTooltip ? tooltipId : undefined}
         onClick={handleSpeak}
-        onMouseEnter={() => {
-          if (!available && !showLabel) setTooltipOpen(true)
-        }}
-        onMouseLeave={() => {
-          if (tooltipOpen) setTooltipOpen(false)
-        }}
         onFocus={() => {
           if (!available && !showLabel) setTooltipOpen(true)
         }}
         onBlur={() => {
           if (tooltipOpen) setTooltipOpen(false)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && showTooltip) {
-            e.stopPropagation()
-            setTooltipOpen(false)
-          }
         }}
         className={cn(
           "inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground transition",
@@ -141,12 +151,14 @@ export const SpeakButton = memo(function SpeakButton({ text, label, showLabel = 
         {showLabel && <span>{buttonLabel}</span>}
       </button>
       {showTooltip && (
-        <span
-          id={tooltipId}
-          role="tooltip"
-          className="pointer-events-none absolute right-0 top-full z-50 mt-1.5 w-max max-w-56 rounded-lg border border-border bg-popover px-2.5 py-1.5 text-left text-xs font-medium text-popover-foreground shadow-[var(--shadow-popover-sm)]"
-        >
-          {buttonLabel}
+        <span className="absolute right-0 top-full z-50 pt-1.5">
+          <span
+            id={tooltipId}
+            role="tooltip"
+            className="block w-max max-w-56 rounded-lg border border-border bg-popover px-2.5 py-1.5 text-left text-xs font-medium text-popover-foreground shadow-[var(--shadow-popover-sm)]"
+          >
+            {buttonLabel}
+          </span>
         </span>
       )}
       {errorCode && (

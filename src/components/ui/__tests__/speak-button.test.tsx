@@ -549,11 +549,37 @@ describe("SpeakButton", () => {
       expect(screen.queryByRole("tooltip")).toBeNull()
       expect(button).not.toHaveAttribute("aria-describedby")
 
-      // Hover opens and mouse leave dismisses tooltip
+      // Hover opens, moving onto tooltip keeps it open, and leaving dismisses it
+      act(() => {
+        button.blur()
+      })
+      expect(document.activeElement === button).toBe(false)
+      fireEvent.mouseEnter(button)
+      const tooltipOnHover = screen.getByRole("tooltip")
+      expect(tooltipOnHover).toHaveTextContent("No Japanese voice installed")
+      expect(tooltipOnHover.className).not.toContain("pointer-events-none")
+      fireEvent.mouseLeave(button, { relatedTarget: tooltipOnHover })
+      fireEvent.mouseEnter(tooltipOnHover)
+      expect(screen.getByRole("tooltip")).toHaveTextContent("No Japanese voice installed")
+      fireEvent.mouseLeave(tooltipOnHover)
+      expect(screen.queryByRole("tooltip")).toBeNull()
+
+      // Escape dismisses hovered tooltip even without keyboard focus and stops propagation to ancestors
+      const parentEscape = mock()
+      container.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") parentEscape()
+      })
       fireEvent.mouseEnter(button)
       expect(screen.getByRole("tooltip")).toHaveTextContent("No Japanese voice installed")
-      fireEvent.mouseLeave(button)
+      expect(document.activeElement === button).toBe(false)
+      fireEvent.keyDown(document.body, { key: "Escape" })
       expect(screen.queryByRole("tooltip")).toBeNull()
+      expect(button).not.toHaveAttribute("aria-describedby")
+      expect(parentEscape).not.toHaveBeenCalled()
+
+      // Subsequent Escape after tooltip is closed propagates normally
+      fireEvent.keyDown(container, { key: "Escape" })
+      expect(parentEscape).toHaveBeenCalledTimes(1)
 
       // Click shows tooltip, announces via LiveAnnouncerProvider, and never calls speak/cancel
       fireEvent.click(button)
