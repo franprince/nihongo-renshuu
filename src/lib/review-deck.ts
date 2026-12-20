@@ -65,6 +65,18 @@ export function getReviewStartedMessageKey(count: number, source?: ReviewItemSou
   return count === 1 ? "reviewDeck.reviewStartedOne" : "reviewDeck.reviewStarted"
 }
 
+export function getReviewingBannerKey(source?: ReviewItemSource) {
+  if (source === "saved") return "reviewDeck.reviewingBannerSaved"
+  if (source === "missed") return "reviewDeck.reviewingBannerMissed"
+  return "reviewDeck.reviewingBanner"
+}
+
+export function getReviewingDeckBadgeKey(source?: ReviewItemSource) {
+  if (source === "saved") return "reviewDeck.reviewingDeckSaved"
+  if (source === "missed") return "reviewDeck.reviewingDeckMissed"
+  return "reviewDeck.reviewingDeck"
+}
+
 export function wordReviewKey(question: WordQuestion): string {
   const word = question.word
   if (!word) return ""

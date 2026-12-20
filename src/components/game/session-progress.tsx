@@ -2,6 +2,7 @@
 import { useI18n } from "@/lib/i18n"
 import type { PlayMode, SessionOutcome } from "@/lib/core/game-session"
 import type { ReviewSessionSource } from "@/hooks/use-mistake-review"
+import { getReviewingDeckBadgeKey, type ReviewItemSource } from "@/lib/review-deck"
 
 export interface SessionProgressProps {
   answeredCount: number
@@ -10,10 +11,11 @@ export interface SessionProgressProps {
   sessionComplete: boolean
   reviewing?: boolean
   reviewSource?: ReviewSessionSource
+  reviewItemSource?: ReviewItemSource
   outcomes?: SessionOutcome[]
 }
 
-export function SessionProgress({ answeredCount, targetCount, playMode, sessionComplete, reviewing, reviewSource, outcomes = [] }: SessionProgressProps) {
+export function SessionProgress({ answeredCount, targetCount, playMode, sessionComplete, reviewing, reviewSource, reviewItemSource, outcomes = [] }: SessionProgressProps) {
   const { t } = useI18n()
   const label = playMode === "infinite" || sessionComplete
     ? t("practice.completedProgress").replace("{count}", String(answeredCount))
@@ -22,7 +24,7 @@ export function SessionProgress({ answeredCount, targetCount, playMode, sessionC
     <span className="whitespace-nowrap text-xs font-bold text-foreground">{label}</span>
     {reviewing && (
       <span className="whitespace-nowrap text-xs font-medium text-primary">
-        {t(reviewSource === "deck" ? "reviewDeck.reviewingDeck" : "practice.reviewing")}
+        {t(reviewSource === "deck" ? getReviewingDeckBadgeKey(reviewItemSource) : "practice.reviewing")}
       </span>
     )}
     {playMode === "session" ? (

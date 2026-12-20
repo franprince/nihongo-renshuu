@@ -263,5 +263,71 @@ describe("PracticePageShell review deck", () => {
 
     expect(screen.getByTestId("review-size").textContent).toBe("1")
     expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    const banner = screen.getByTestId("review-deck-banner")
+    expect(within(banner).getByText("Reviewing saved items")).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Back to practice" })).toBeTruthy()
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
+
+    // Clicking Manage during a Saved review pre-selects Saved and keeps the active review intact on close
+    fireEvent.click(within(banner).getByRole("button", { name: "Manage" }))
+    const activeDialog = await screen.findByRole("dialog")
+    expect(within(activeDialog).getByRole("button", { name: "Saved (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(activeDialog).getByRole("button", { name: "All (2)" }).getAttribute("aria-pressed")).toBe("false")
+
+    fireEvent.click(within(activeDialog).getByRole("button", { name: "Close review deck" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing saved items")).toBeTruthy()
+
+    // Exiting review clears the stored filter
+    fireEvent.click(within(screen.getByTestId("review-deck-banner")).getByRole("button", { name: "Back to practice" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const afterExitDialog = await screen.findByRole("dialog")
+    expect(within(afterExitDialog).getByRole("button", { name: "All (2)" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("renders localized active review banner and progress badge copy in en, es, and ja", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    const cases = [
+      { lang: "en" as const, source: "saved" as const, banner: "Reviewing saved items", badge: "Reviewing saved", manage: "Manage" },
+      { lang: "en" as const, source: "missed" as const, banner: "Reviewing missed items", badge: "Reviewing missed", manage: "Manage" },
+      { lang: "es" as const, source: "saved" as const, banner: "Repasando elementos guardados", badge: "Repasando guardados", manage: "Gestionar" },
+      { lang: "es" as const, source: "missed" as const, banner: "Repasando elementos fallados", badge: "Repasando fallados", manage: "Gestionar" },
+      { lang: "ja" as const, source: "saved" as const, banner: "保存した項目を復習中", badge: "保存項目を復習中", manage: "管理" },
+      { lang: "ja" as const, source: "missed" as const, banner: "間違えた項目を復習中", badge: "間違いを復習中", manage: "管理" },
+    ]
+
+    for (const testCase of cases) {
+      window.history.replaceState(null, "", `/kanji?review=1&source=${testCase.source}`)
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang={testCase.lang}>
+              <PracticePageShell<"kanji", KanjiEntry>
+                kind="kanji"
+                kicker="漢字の練習"
+                titleKey="kanjiTitle"
+                subtitleKey="kanjiSubtitle"
+                reviewDeck="kanji"
+                formatConfiguration={settings => settings.difficulty}
+                renderSubjectSettings={() => null}
+                renderGameCard={() => <div />}
+              />
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      const banner = screen.getByTestId("review-deck-banner")
+      expect(within(banner).getByText(testCase.banner)).toBeTruthy()
+      expect(within(banner).getByRole("button", { name: testCase.manage })).toBeTruthy()
+      expect(screen.getByTestId("session-progress").textContent).toContain(testCase.badge)
+      expect(window.location.search).toBe("")
+      cleanup()
+    }
   })
 })
