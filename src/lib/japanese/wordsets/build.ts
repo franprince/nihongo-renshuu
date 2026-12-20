@@ -3,7 +3,9 @@ export { validateWordset } from "./validation"
 export {
   encodeCompactWordset,
   decodeCompactWordset,
+  encodeBinaryWordset,
   decodeBinaryWordset,
+  decodeBinaryWordsetLazy,
   COMPACT_WORDSET_V2_FORMAT,
   COMPACT_WORDSET_BINARY_FORMAT,
 } from "./compact"

@@ -5,6 +5,7 @@ import {
   COMPACT_WORDSET_BINARY_FORMAT,
   COMPACT_WORDSET_V2_FORMAT,
   decodeBinaryWordset,
+  decodeBinaryWordsetLazy,
   decodeCompactWordset,
   decodeCompactWordsetForTransfer,
   encodeBinaryWordset,
@@ -743,5 +744,167 @@ describe("binary columnar wordset codec and worker transfer", () => {
     padded.set(encoded, 1)
     const unaligned = padded.subarray(1, 1 + encoded.byteLength)
     expect(decodeBinaryWordset(unaligned)).toEqual(edge)
+    expect(decodeBinaryWordsetLazy(unaligned)).toEqual(edge)
+  })
+
+  test("lazy columnar binary reader matches eager decodeBinaryWordset field-for-field across English and Spanish datasets", async () => {
+    for (const lang of ["en", "es"] as const) {
+      const source: WordSets = await Bun.file(`data/wordset-${lang}.json`).json()
+      const transfer = decodeCompactWordsetForTransfer(encodeCompactWordset(source))
+      transfer.assetChecksum = "3e7032df83efd3c3cdfc5178ad64aaa315e57055a0e58364541816e73bb72e8f"
+      const binaryBytes = encodeBinaryWordset(transfer)
+
+      const eager = decodeBinaryWordset(binaryBytes, {
+        version: source.version,
+        assetChecksum: transfer.assetChecksum,
+      })
+      const lazy = decodeBinaryWordsetLazy(binaryBytes, {
+        version: source.version,
+        assetChecksum: transfer.assetChecksum,
+      })
+
+      expect(lazy.version).toBe(eager.version)
+      expect(lazy.assetChecksum).toBe(eager.assetChecksum)
+      expect(hasLazyDerivedBothForms(lazy)).toBe(hasLazyDerivedBothForms(eager))
+      expect(lazy.hiraganaWords.length).toBe(eager.hiraganaWords.length)
+      expect(lazy.katakanaWords.length).toBe(eager.katakanaWords.length)
+
+      const checkList = (actual: WordSets["hiraganaWords"], expected: WordSets["hiraganaWords"]) => {
+        for (let i = 0; i < expected.length; i += 1) {
+          const a = actual[i]!
+          const e = expected[i]!
+          expect(a.kana).toBe(e.kana)
+          expect(a.type).toBe(e.type)
+          expect(a.meaning).toBe(e.meaning)
+          expect(a.kanji).toBe(e.kanji)
+          expect(a.length).toBe(e.length)
+          expect(a.romaji).toBe(e.romaji)
+          expect(a.groups).toEqual(e.groups)
+        }
+      }
+      checkList(lazy.hiraganaWords, eager.hiraganaWords)
+      checkList(lazy.katakanaWords, eager.katakanaWords)
+      expect(lazy.bothForms?.length).toBe(eager.bothForms?.length)
+      checkList(lazy.bothForms!, eager.bothForms!)
+    }
+  }, 30000)
+
+  test("regression: warm-cache decodeEnvelope performs O(1) upfront work without full-column UTF-8 decoding and preserves word identity", async () => {
+    const wordCount = 4000
+    const hiraganaWords = Array.from({ length: wordCount }, (_, i) => ({
+      kana: `あいう${i}`,
+      type: "hiragana" as const,
+      meaning: `meaning-${i}`,
+      kanji: `漢字${i}`,
+    }))
+    const transfer = {
+      version: 4,
+      assetChecksum: "b".repeat(64),
+      hiraganaWords,
+      katakanaWords: [{ kana: "アイウ", type: "katakana" as const, meaning: "kata" }],
+    }
+    const envelope = createWordsetEnvelope(transfer)
+    const decoder = createWorkerWordsetDecoder()
+
+    const originalDecode = TextDecoder.prototype.decode
+    let decodedBytesTotal = 0
+    let decodeCallCount = 0
+    const decodeSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+      decodeCallCount += 1
+      if (input && "byteLength" in input) {
+        decodedBytesTotal += input.byteLength
+      }
+      return originalDecode.call(this, input, options)
+    })
+
+    try {
+      const opened = await decoder.decodeEnvelope(envelope)
+      expect(opened.hiraganaWords.length).toBe(wordCount)
+      expect(opened.katakanaWords.length).toBe(1)
+
+      // Only the 64-byte checksum should be decoded upfront; no string column decode!
+      expect(decodeCallCount).toBe(1)
+      expect(decodedBytesTotal).toBe(64)
+
+      // Accessing a single word decodes only that word's slices and memoizes identity for WeakMap caching.
+      decodeCallCount = 0
+      const firstRead = opened.hiraganaWords[1234]!
+      expect(firstRead.kana).toBe("あいう1234")
+      expect(firstRead.meaning).toBe("meaning-1234")
+      expect(firstRead.kanji).toBe("漢字1234")
+      expect(decodeCallCount).toBe(3) // kana + meaning + kanji
+
+      decodeCallCount = 0
+      const secondRead = opened.hiraganaWords[1234]!
+      expect(secondRead).toBe(firstRead)
+      expect(decodeCallCount).toBe(0)
+    } finally {
+      decodeSpy.mockRestore()
+      decoder.terminate()
+    }
+  })
+
+  test("validates headers, checksums, section lengths on open and entry integrity on lazy read, evicting corrupt cache entries", async () => {
+    const sample = {
+      version: 3,
+      assetChecksum: "c".repeat(64),
+      hiraganaWords: [
+        { kana: "あ", type: "hiragana" as const, meaning: "a" },
+        { kana: "い", type: "hiragana" as const, meaning: "i" },
+      ],
+      katakanaWords: [{ kana: "ア", type: "katakana" as const, meaning: "a" }],
+    }
+    const validEnvelope = createWordsetEnvelope(sample)
+
+    // 1. Header / version / checksum / section-length corruptions fail on open and trigger readCache eviction.
+    const openCorruptions: StoredWordsetEnvelope[] = [
+      { ...validEnvelope, version: 99 }, // mismatched version
+      { ...validEnvelope, assetChecksum: "d".repeat(64) }, // mismatched checksum
+      { ...validEnvelope, bytes: validEnvelope.bytes.slice(0, validEnvelope.bytes.byteLength - 8) }, // truncated
+      (() => {
+        const mutated = validEnvelope.bytes.slice()
+        new DataView(mutated.buffer).setUint32(8, 0xffffffff, true) // invalid header flags
+        return { ...validEnvelope, bytes: mutated }
+      })(),
+      (() => {
+        const mutated = validEnvelope.bytes.slice()
+        new DataView(mutated.buffer).setUint32(36, 999999, true) // out-of-bounds kanaBytesLength
+        return { ...validEnvelope, bytes: mutated }
+      })(),
+    ]
+
+    for (const badEnvelope of openCorruptions) {
+      const entries = new Map<string, unknown>([["en", badEnvelope]])
+      const remove = mock(async (lang: string) => { entries.delete(lang) })
+      const service = new WordsetAcquisition({
+        storage: {
+          read: async lang => entries.get(lang),
+          write: async (lang, data) => { entries.set(lang, data) },
+          remove,
+        },
+        fetch: async () => new Response(null, { status: 500 }),
+        mobile: () => false,
+        confirmation: () => {},
+      })
+      expect(await service.readCache("en")).toBeNull()
+      expect(remove).toHaveBeenCalledWith("en")
+      expect(entries.has("en")).toBe(false)
+    }
+
+    // 2. Per-entry corruption (reserved flag bit and whitespace-only kana) throws WordsetError("validation") on lazy read.
+    const reservedFlagBytes = validEnvelope.bytes.slice()
+    // Flags start right after 72-byte header + 64-byte checksum = offset 136.
+    reservedFlagBytes[72 + 64] = reservedFlagBytes[72 + 64]! | 0x80
+    const lazyReserved = decodeBinaryWordsetLazy(reservedFlagBytes)
+    expect(() => lazyReserved.hiraganaWords[0]).toThrow(WordsetError)
+    expect(lazyReserved.hiraganaWords[1]!.kana).toBe("い")
+
+    const blankKanaBytes = encodeBinaryWordset({
+      version: 1,
+      hiraganaWords: [{ kana: "   ", type: "hiragana" }],
+      katakanaWords: [],
+    })
+    const lazyBlankKana = decodeBinaryWordsetLazy(blankKanaBytes)
+    expect(() => lazyBlankKana.hiraganaWords[0]).toThrow(WordsetError)
   })
 })
