@@ -37,6 +37,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
   const confirmId = useId()
   const [confirmRequested, setConfirmRequested] = useState(false)
   const startButtonRef = useRef<HTMLButtonElement | null>(null)
+  const exitButtonRef = useRef<HTMLButtonElement | null>(null)
   const focusFrameRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -97,6 +98,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
           </div>
           {reviewing ? (
             <Button
+              ref={exitButtonRef}
               type="button"
               variant="outline"
               size="sm"
@@ -155,7 +157,11 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
       )}
 
       {storageError && onDismissStorageError && (
-        <ReviewDeckErrorNotice error={storageError} onDismiss={onDismissStorageError} />
+        <ReviewDeckErrorNotice
+          error={storageError}
+          onDismiss={onDismissStorageError}
+          returnFocusTarget={reviewing ? exitButtonRef : startButtonRef}
+        />
       )}
     </div>
   )
