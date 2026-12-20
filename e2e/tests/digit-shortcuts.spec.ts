@@ -76,6 +76,9 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
         await dialog.getByRole('button', { name: 'Save Settings', exact: true }).click()
         await expect(dialog).toBeHidden()
 
+        // Reload /words with saved Guess preference -> preference reconciliation must not auto-focus the card
+        await wordsPage.goto()
+
         const card = page.locator('[data-game-card]')
         const options = page.getByTestId('guess-option')
         const nextBtn = page.getByRole('button', { name: 'Next Word', exact: true })
@@ -89,8 +92,8 @@ test.describe('Card-scoped digit shortcuts (WCAG 2.2 SC 2.1.4)', () => {
             await expect(option.locator('kbd')).toHaveText(String(i + 1))
         }
 
-        // Idle focus on document.body suppresses bare digits 0-9
-        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+        // Initial load (without manual blur) keeps focus outside [data-game-card] and suppresses bare digits 0-9
+        await expect(options.first()).not.toBeFocused()
         for (const digit of DIGITS) await page.keyboard.press(digit)
         await expect(card).not.toHaveAttribute('data-feedback', /.+/)
         await expect(nextBtn).toBeHidden()

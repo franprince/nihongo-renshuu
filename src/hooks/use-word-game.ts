@@ -128,8 +128,8 @@ export function useWordGame({
         () => JSON.stringify([mode, gameType, datasetLang, sessionId, filterKey]),
         [mode, gameType, datasetLang, sessionId, filterKey],
     )
-    const [loaded, setLoaded] = useState<{ configKey: string; baseConfigKey: string; sessionId: number; questionId: number } | null>(() =>
-        matchesInitial ? { configKey: initialConfigKey, baseConfigKey, sessionId, questionId: 1 } : null,
+    const [loaded, setLoaded] = useState<{ configKey: string; baseConfigKey: string; sessionId: number; questionId: number; roundId: number } | null>(() =>
+        matchesInitial ? { configKey: initialConfigKey, baseConfigKey, sessionId, questionId: 1, roundId: 1 } : null,
     )
     const loadedRef = useRef(loaded)
     const shouldSyncDatasetLang = activeDatasetLang !== datasetLang && (
@@ -176,6 +176,8 @@ export function useWordGame({
     // e.g. double-clicking Next or holding Enter.
     const reviewCursor = useRef({ sessionId, index: 0 })
     const requestIdRef = useRef(matchesInitial ? 1 : 0)
+    const roundIdRef = useRef(matchesInitial ? 1 : 0)
+    const pendingAdvanceRoundRef = useRef(false)
     const requestInFlightRef = useRef(false)
     const initialConfigKeyRef = useRef<string | null>(matchesInitial ? configKey : null)
     const validationRequestRef = useRef<number | null>(null)
@@ -194,8 +196,10 @@ export function useWordGame({
     
 
     
-    const generateWord = useCallback(async (preserveActiveInput = false) => {
+    const generateWord = useCallback(async (preserveActiveInput = false, advanceRound = false) => {
         if (generation.current !== configKey) return
+        const shouldAdvanceRound = advanceRound || pendingAdvanceRoundRef.current
+        pendingAdvanceRoundRef.current = false
         const requestId = ++requestIdRef.current
         requestInFlightRef.current = true
         validationRequestRef.current = null
@@ -228,7 +232,12 @@ export function useWordGame({
         reviewCursor.current = { sessionId, index: index + 1 }
         requestInFlightRef.current = false
         setPending(false)
-        const nextLoaded = { configKey, baseConfigKey, sessionId, questionId: requestId }
+        const nextRoundId = roundIdRef.current === 0
+            ? ++roundIdRef.current
+            : shouldAdvanceRound
+                ? ++roundIdRef.current
+                : roundIdRef.current
+        const nextLoaded = { configKey, baseConfigKey, sessionId, questionId: requestId, roundId: nextRoundId }
         loadedRef.current = nextLoaded
         setLoaded(nextLoaded)
         if (diagnosticsSessionRef.current !== sessionId) {
@@ -273,10 +282,11 @@ export function useWordGame({
         setLoadError(false)
         setPending(true)
         if (activeDatasetLang !== datasetLang) {
+            pendingAdvanceRoundRef.current = true
             setActiveDatasetLang(datasetLang)
             return
         }
-        await generateWord()
+        await generateWord(false, true)
     }, [disableNext, configKey, activeDatasetLang, datasetLang, generateWord])
 
     const checkAnswer = useCallback(async (value?: string | React.MouseEvent) => {
@@ -400,7 +410,7 @@ export function useWordGame({
         inputRef,
         options,
         selectedOption: loaded?.sessionId === sessionId ? selectedOption : null,
-        roundId: loaded?.questionId ?? null,
+        roundId: loaded?.roundId ?? null,
 
         
 

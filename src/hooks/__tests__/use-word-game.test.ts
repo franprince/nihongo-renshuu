@@ -646,6 +646,57 @@ describe("Words load errors and retry", () => {
         expect(focusSpy).not.toHaveBeenCalled()
         expect(result.current.roundId).toBeGreaterThan(firstRoundId!)
     })
+
+    it("keeps roundId stable across initial SSR refresh and preference reconciliation until loadNewWord is called", async () => {
+        const getChar = spyOn(words, "getRandomCharacter")
+            .mockResolvedValueOnce(word("a"))
+            .mockResolvedValueOnce(word("i"))
+            .mockResolvedValueOnce(word("u"))
+            .mockResolvedValueOnce(word("e"))
+            .mockResolvedValueOnce(word("o"))
+            .mockResolvedValueOnce(word("ka"))
+            .mockResolvedValueOnce(word("ki"))
+        try {
+            const initialQuestion = {
+                mode: "hiragana" as const,
+                gameType: "characters" as const,
+                filter,
+                question: { word: word("initial"), options: null },
+            }
+            const { result, rerender } = renderHook(
+                ({ gameType }: { gameType: "characters" | "guess" }) => useWordGame({
+                    mode: "hiragana",
+                    filter,
+                    gameType,
+                    disableNext: false,
+                    suppressFocus: false,
+                    lang: "en",
+                    sessionId: 0,
+                    onSessionEvent: mock(),
+                    initialQuestion,
+                }),
+                { initialProps: { gameType: "characters" as "characters" | "guess" } },
+            )
+
+            // Initial SSR question starts at roundId 1
+            expect(result.current.roundId).toBe(1)
+
+            // Background SSR refresh completes without incrementing roundId
+            await waitFor(() => expect(result.current.currentWord?.romaji).toBe("a"))
+            expect(result.current.roundId).toBe(1)
+
+            // Preference reconciliation switches gameType from characters -> guess without incrementing roundId
+            rerender({ gameType: "guess" })
+            await waitFor(() => expect(result.current.options).toHaveLength(3))
+            expect(result.current.roundId).toBe(1)
+
+            // Explicit round advance via loadNewWord increments roundId
+            await act(async () => { await result.current.loadNewWord() })
+            await waitFor(() => expect(result.current.roundId).toBe(2))
+        } finally {
+            getChar.mockRestore()
+        }
+    })
 })
 
 describe("Words keyboard shortcuts", () => {
