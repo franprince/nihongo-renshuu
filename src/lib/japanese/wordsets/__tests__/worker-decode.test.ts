@@ -11,15 +11,12 @@ import {
   encodeCompactWordset,
   hasLazyDerivedBothForms,
   hasLazyDerivedGroups,
-  restoreTransferWord,
 } from "../compact"
 import type { StoredWordsetEnvelope, WordsetEvent, WordsetFetch, WordsetStorage, WordSets } from "../contracts"
 import type { WorkerRequest, WorkerResponse } from "../decode.worker"
 import { WordsetError } from "../errors"
 import {
   createWordsetEnvelope,
-  decodeDownloadedBytesForTransfer,
-  decodeWordsetEnvelopeForTransfer,
   LEGACY_STORED_WORDSET_FORMAT,
 } from "../storage"
 import { createWorkerWordsetDecoder, decodeDownloadedBytesSync, type WordsetDecoder } from "../worker-client"
@@ -475,8 +472,6 @@ test("regression: worker-side transfer decoding emits plain records without own-
       ["ア", "a"] as [string, string],
     ],
   }
-  const bytes = new TextEncoder().encode(JSON.stringify(payload))
-  const checksum = fixtureChecksum(payload)
 
   const defineSpy = spyOn(Object, "defineProperty")
   try {
@@ -494,45 +489,11 @@ test("regression: worker-side transfer decoding emits plain records without own-
     expect(Object.getOwnPropertyDescriptor(t1!, "groups")).toBeUndefined()
     expect(Object.getOwnPropertyDescriptor(t2!, "romaji")).toBeUndefined()
     expect(Object.getOwnPropertyDescriptor(t2!, "groups")?.value).toEqual(["custom-g"])
-
-    // 2. Storage transfer helpers share the same zero-per-word-getter behavior
-    defineSpy.mockClear()
-    const { data: dlData, envelope } = decodeDownloadedBytesForTransfer(bytes, { version: 2, checksum })
-    expect(defineSpy).toHaveBeenCalledTimes(1)
-    expect(Object.getOwnPropertyDescriptor(dlData.hiraganaWords[0]!, "romaji")).toBeUndefined()
-
-    defineSpy.mockClear()
-    const envData = decodeWordsetEnvelopeForTransfer(envelope)
-    expect(defineSpy).toHaveBeenCalledTimes(1)
-    expect(Object.getOwnPropertyDescriptor(envData.hiraganaWords[0]!, "romaji")).toBeUndefined()
-
-    // 3. Main-thread hydration attaches shared prototype without calling Object.defineProperty per word
-    defineSpy.mockClear()
-    const h0 = restoreTransferWord({ ...t0! })
-    const h1 = restoreTransferWord({ ...t1! })
-    const h2 = restoreTransferWord({ ...t2! })
-    const alreadyComplete = restoreTransferWord({ kana: "え", romaji: "e", type: "hiragana", groups: ["h1"] })
-    expect(defineSpy).not.toHaveBeenCalled()
-
-    expect(Object.getPrototypeOf(h0)).toBe(compactWordPrototype)
-    expect(Object.getPrototypeOf(h1)).toBe(compactWordPrototype)
-    expect(Object.getPrototypeOf(h2)).toBe(compactWordPrototype)
-    expect(Object.getPrototypeOf(alreadyComplete)).toBe(Object.prototype)
-
-    // Explicit overrides shadow prototype getters; missing fields derive and memoize
-    expect(h1.romaji).toBe("custom-i")
-    expect(h1.groups).toEqual(["h1"])
-    expect(h2.romaji).toBe("u")
-    expect(h2.groups).toEqual(["custom-g"])
-    expect(h0.romaji).toBe("a")
-    expect(h0.groups).toEqual(["h1"])
-    expect(Object.getOwnPropertyDescriptor(h0, "romaji")?.value).toBe("a")
-    expect(Object.getOwnPropertyDescriptor(h0, "groups")?.value).toEqual(["h1"])
   } finally {
     defineSpy.mockRestore()
   }
 
-  // 4. End-to-end worker-client binary hydration calls Object.defineProperty only for bothForms, never per word
+  // 2. End-to-end worker-client binary hydration calls Object.defineProperty only for bothForms, never per word
   FakeWorker.instances = []
   const decoder = createWorkerWordsetDecoder({ createWorker: () => new FakeWorker() as unknown as Worker })
   const defineClientSpy = spyOn(Object, "defineProperty")
@@ -567,7 +528,12 @@ test("regression: worker-side transfer decoding emits plain records without own-
 })
 
 test("a review item saved from a never-read worker-hydrated word persists its derived romaji and groups", () => {
-  const word = restoreTransferWord({ kana: "みず", type: "hiragana", meaning: "water" })
+  const decoded = decodeBinaryWordset(encodeBinaryWordset({
+    version: 1,
+    hiraganaWords: [{ kana: "みず", type: "hiragana", meaning: "water" }],
+    katakanaWords: [],
+  }))
+  const word = decoded.hiraganaWords[0]!
   expect(Object.hasOwn(word, "romaji")).toBe(false)
   expect(Object.hasOwn(word, "groups")).toBe(false)
   try {
@@ -580,80 +546,19 @@ test("a review item saved from a never-read worker-hydrated word persists its de
   }
 })
 
-test("restoreTransferWord avoids Object.setPrototypeOf and Object.defineProperty for standard transfer words while preserving partial-override and complete-word contracts", () => {
-  const setProtoSpy = spyOn(Object, "setPrototypeOf")
-  const defineSpy = spyOn(Object, "defineProperty")
-  try {
-    // Standard transfer word with optional fields
-    const standardFull = restoreTransferWord({
-      kana: "みず",
-      type: "hiragana",
-      meaning: "water",
-      kanji: "水",
-      length: 2,
-    })
-    // Standard transfer word without optional fields (and explicit undefined omitted)
-    const standardMinimal = restoreTransferWord({
-      kana: "あ",
-      type: "hiragana",
-      meaning: undefined,
-    })
-    // Already complete transfer word (both romaji and groups present)
-    const completeInput = {
-      kana: "え",
-      romaji: "e",
-      type: "hiragana" as const,
-      groups: ["h1"],
-      meaning: "picture",
-    }
-    const complete = restoreTransferWord(completeInput)
-
-    expect(setProtoSpy).not.toHaveBeenCalled()
-    expect(defineSpy).not.toHaveBeenCalled()
-
-    expect(Object.getPrototypeOf(standardFull)).toBe(compactWordPrototype)
-    expect(Object.hasOwn(standardFull, "romaji")).toBe(false)
-    expect(Object.hasOwn(standardFull, "groups")).toBe(false)
-    expect(standardFull).toMatchObject({ kana: "みず", type: "hiragana", meaning: "water", kanji: "水", length: 2 })
-
-    expect(Object.getPrototypeOf(standardMinimal)).toBe(compactWordPrototype)
-    expect(Object.hasOwn(standardMinimal, "meaning")).toBe(false)
-    expect(Object.hasOwn(standardMinimal, "kanji")).toBe(false)
-    expect(Object.hasOwn(standardMinimal, "length")).toBe(false)
-
-    expect(complete).toBe(completeInput)
-    expect(Object.getPrototypeOf(complete)).toBe(Object.prototype)
-
-    // Partial-override transfer words fall back to Object.setPrototypeOf without invoking prototype setters
-    const romajiOverride = restoreTransferWord({ kana: "い", type: "hiragana", romaji: "custom-i" })
-    const groupsOverride = restoreTransferWord({ kana: "う", type: "hiragana", groups: ["custom-g"] })
-
-    expect(setProtoSpy).toHaveBeenCalledTimes(2)
-    expect(defineSpy).not.toHaveBeenCalled()
-    expect(Object.getPrototypeOf(romajiOverride)).toBe(compactWordPrototype)
-    expect(Object.getPrototypeOf(groupsOverride)).toBe(compactWordPrototype)
-    expect(Object.getOwnPropertyDescriptor(romajiOverride, "romaji")?.value).toBe("custom-i")
-    expect(Object.hasOwn(romajiOverride, "groups")).toBe(false)
-    expect(Object.getOwnPropertyDescriptor(groupsOverride, "groups")?.value).toEqual(["custom-g"])
-    expect(Object.hasOwn(groupsOverride, "romaji")).toBe(false)
-
-    // Lazy derivation and memoization still work on first read
-    expect(standardFull.romaji).toBe("mizu")
-    expect(standardFull.groups).toEqual(["h7", "h12_a"])
-    expect(Object.getOwnPropertyDescriptor(standardFull, "romaji")?.value).toBe("mizu")
-    expect(Object.getOwnPropertyDescriptor(standardFull, "groups")?.value).toEqual(["h7", "h12_a"])
-    expect(romajiOverride.groups).toEqual(["h1"])
-    expect(groupsOverride.romaji).toBe("u")
-  } finally {
-    setProtoSpy.mockRestore()
-    defineSpy.mockRestore()
-  }
-})
-
 test("hasLazyDerivedGroups avoids descriptor allocations on compactWordPrototype and preserves behavior across word kinds", () => {
-  const workerWord = restoreTransferWord({ kana: "かき", type: "hiragana", meaning: "persimmon" })
-  const workerRomajiOverride = restoreTransferWord({ kana: "かき", type: "hiragana", romaji: "custom" })
-  const workerGroupsOverride = restoreTransferWord({ kana: "かき", type: "hiragana", groups: ["custom"] })
+  const binaryDecoded = decodeBinaryWordset(encodeBinaryWordset({
+    version: 1,
+    hiraganaWords: [
+      { kana: "かき", type: "hiragana", meaning: "persimmon" },
+      { kana: "かき", type: "hiragana", romaji: "custom" },
+      { kana: "かき", type: "hiragana", groups: ["custom"] },
+    ],
+    katakanaWords: [],
+  }))
+  const workerWord = binaryDecoded.hiraganaWords[0]!
+  const workerRomajiOverride = binaryDecoded.hiraganaWords[1]!
+  const workerGroupsOverride = binaryDecoded.hiraganaWords[2]!
   const syncDecoded = decodeCompactWordset({
     format: COMPACT_WORDSET_V2_FORMAT,
     version: 1,

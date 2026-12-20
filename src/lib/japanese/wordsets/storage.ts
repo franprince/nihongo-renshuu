@@ -83,19 +83,6 @@ export function decodeWordsetEnvelope(value: unknown): WordSets {
   return decodeLegacyWordsetEnvelopeWith(value, validateWordset)
 }
 
-export function decodeWordsetEnvelopeForTransfer(value: unknown): TransferWordSets {
-  if (!hasValidEnvelopeShape(value)) {
-    throw new WordsetError("validation")
-  }
-  if (value.format === STORED_WORDSET_FORMAT) {
-    return decodeBinaryWordset(value.bytes, {
-      version: value.version,
-      assetChecksum: value.assetChecksum,
-    })
-  }
-  return decodeLegacyWordsetEnvelopeWith(value, validateWordsetForTransfer)
-}
-
 export function decodeWordsetEnvelopeToBinary(value: unknown): Uint8Array {
   if (!hasValidEnvelopeShape(value)) {
     throw new WordsetError("validation")
@@ -172,11 +159,4 @@ export function decodeDownloadedBytesSync(
   metadata: { version: number; checksum: string },
 ): { data: WordSets; envelope: StoredWordsetEnvelope } {
   return decodeDownloadedBytesWith(bytes, metadata, validateWordset)
-}
-
-export function decodeDownloadedBytesForTransfer(
-  bytes: Uint8Array,
-  metadata: { version: number; checksum: string },
-): { data: TransferWordSets; envelope: StoredWordsetEnvelope } {
-  return decodeDownloadedBytesWith(bytes, metadata, validateWordsetForTransfer)
 }
