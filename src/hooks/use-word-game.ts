@@ -5,7 +5,8 @@ import type { WordQuestion } from "@/lib/japanese/words"
 import { useState, useEffect, useRef, useCallback, useTransition, useMemo, useLayoutEffect } from "react"
 import type { JapaneseWord, WordFilter } from "@/lib/japanese/words"
 import { loadWordQuestion, buildReviewGuessOptions, evaluateWordAnswer } from "@/lib/japanese/words"
-import { normalizeLang, subscribeWordsetUpdates } from "@/lib/japanese/wordsets"
+import { normalizeLang, requestFullWordset, subscribeWordsetUpdates } from "@/lib/japanese/wordsets"
+import type { DatasetLanguage } from "@/lib/japanese/wordsets"
 import type { ErrorDetectionResult } from "@/types/japanese"
 import type { GameMode, WordsGameType } from "@/types/game"
 import type { GameSessionProps } from "@/lib/core/game-session"
@@ -19,6 +20,8 @@ export interface InitialWordQuestion {
     filter: WordFilter
     question: WordQuestion
 }
+
+export const DESKTOP_FULL_TIER_ROUND_THRESHOLD = 10
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect
 
@@ -180,6 +183,20 @@ export function useWordGame({
     const initialConfigKeyRef = useRef<string | null>(matchesInitial ? configKey : null)
     const validationRequestRef = useRef<number | null>(null)
     const diagnosticsSessionRef = useRef(sessionId)
+    const completedRoundsRef = useRef(0)
+    const requestedFullTierLangRef = useRef<DatasetLanguage | null>(null)
+
+    const recordPracticeDemand = useCallback(() => {
+        if (gameType === "characters" || reviewQuestions?.length) return
+        completedRoundsRef.current += 1
+        if (
+            completedRoundsRef.current >= DESKTOP_FULL_TIER_ROUND_THRESHOLD &&
+            requestedFullTierLangRef.current !== effectiveDatasetLang
+        ) {
+            requestedFullTierLangRef.current = effectiveDatasetLang
+            void requestFullWordset(effectiveDatasetLang)
+        }
+    }, [gameType, reviewQuestions, effectiveDatasetLang])
 
     const {
         feedback,
@@ -293,6 +310,7 @@ export function useWordGame({
 
         // A skip, new question, restart or unmount invalidates this result.
         if (requestId !== requestIdRef.current || !submitAnswer(isCorrect)) return
+        recordPracticeDemand()
         if (gameType === "guess") setSelectedOption(answerToTest)
         if (isCorrect) onQuestionCorrect?.({ word: currentWord, options })
         else onQuestionMissed?.({ word: currentWord, options })
@@ -318,13 +336,14 @@ export function useWordGame({
                 setIncorrectChars(newMap)
             })
         }
-    }, [currentWord, userInput, feedback, disableNext, isLoading, submitAnswer, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
+    }, [currentWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
 
     const skipWord = useCallback(() => {
         if (!currentWord || isLoading || !skipQuestion()) return
+        recordPracticeDemand()
         onQuestionMissed?.({ word: currentWord, options })
         setDisplayRomaji(currentWord.romaji)
-    }, [currentWord, isLoading, skipQuestion, onQuestionMissed, options])
+    }, [currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options])
 
     
     const handleClear = useCallback(() => {
@@ -376,10 +395,13 @@ export function useWordGame({
 
     useEffect(() => {
         if (!noWordsAvailable || disableNext) return
+        if (gameType !== "characters" && !reviewQuestions?.length) {
+            void requestFullWordset(effectiveDatasetLang)
+        }
         return subscribeWordsetUpdates(event => {
             if (event.type === "tier-upgraded" && event.lang === effectiveDatasetLang) void generateWord()
         })
-    }, [noWordsAvailable, disableNext, effectiveDatasetLang, generateWord])
+    }, [noWordsAvailable, disableNext, gameType, reviewQuestions, effectiveDatasetLang, generateWord])
 
     
     const visibleIncorrectChars = useMemo(() => loaded?.sessionId === sessionId ? incorrectChars : new Map<string, { count: number; romaji: string }>(), [loaded?.sessionId, sessionId, incorrectChars])

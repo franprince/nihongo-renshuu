@@ -10,7 +10,7 @@ let resolvers: Resolver[] = []
 
 import * as words from "@/lib/japanese/words"
 import * as wordsets from "@/lib/japanese/wordsets"
-import { useWordGame } from "../use-word-game"
+import { DESKTOP_FULL_TIER_ROUND_THRESHOLD, useWordGame } from "../use-word-game"
 
 let restoreSelectors: () => void
 beforeEach(() => {
@@ -543,6 +543,7 @@ describe("Words load errors and retry", () => {
             emit = listener
             return () => { emit = undefined }
         })
+        const requestFull = spyOn(wordsets, "requestFullWordset").mockResolvedValue(undefined)
         const getWord = spyOn(words, "getRandomWord")
             .mockResolvedValueOnce(null)
             .mockResolvedValueOnce(word("upgraded"))
@@ -552,6 +553,7 @@ describe("Words load errors and retry", () => {
                 disableNext: false, suppressFocus: true, lang: "en", sessionId: 0, onSessionEvent: mock(),
             }))
             await waitFor(() => expect(result.current.noWordsAvailable).toBe(true))
+            expect(requestFull).toHaveBeenCalledWith("en")
             expect(emit).toBeDefined()
 
             await act(async () => { emit?.({ type: "tier-upgraded", lang: "es" }) })
@@ -564,7 +566,36 @@ describe("Words load errors and retry", () => {
             expect(emit).toBeUndefined()
         } finally {
             getWord.mockRestore()
+            requestFull.mockRestore()
             subscribe.mockRestore()
+        }
+    })
+
+    it("triggers full wordset upgrade only after sustained vocabulary practice reaches the round threshold", async () => {
+        const requestFull = spyOn(wordsets, "requestFullWordset").mockResolvedValue(undefined)
+        try {
+            const { result } = renderWordSession(DESKTOP_FULL_TIER_ROUND_THRESHOLD + 5)
+            await resolveWord()
+            expect(requestFull).not.toHaveBeenCalled()
+
+            for (let round = 1; round < DESKTOP_FULL_TIER_ROUND_THRESHOLD; round += 1) {
+                await act(async () => { result.current.game.checkAnswer("a") })
+                expect(requestFull).not.toHaveBeenCalled()
+                act(() => { void result.current.game.loadNewWord() })
+                await resolveWord()
+            }
+
+            await act(async () => { result.current.game.checkAnswer("a") })
+            expect(requestFull).toHaveBeenCalledTimes(1)
+            expect(requestFull).toHaveBeenCalledWith("es")
+
+            // Additional rounds in the same language do not re-trigger.
+            act(() => { void result.current.game.loadNewWord() })
+            await resolveWord()
+            await act(async () => { result.current.game.checkAnswer("a") })
+            expect(requestFull).toHaveBeenCalledTimes(1)
+        } finally {
+            requestFull.mockRestore()
         }
     })
 

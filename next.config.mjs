@@ -47,6 +47,10 @@ const nextConfig = {
                 headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
             },
             {
+                source: "/wordsets/:asset((?:en|es)(?:-mobile)?-[a-f0-9]{64}\\.bin)",
+                headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+            },
+            {
                 source: "/wordsets/manifest.json",
                 headers: [{ key: "Cache-Control", value: "no-cache" }],
             },
