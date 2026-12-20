@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react"
+import type { ReviewItemSource } from "@/lib/review-deck"
 
 export interface PracticeReviewProps<Question> {
   reviewQuestions?: readonly Question[]
@@ -21,7 +22,12 @@ export function useMistakeReview<Question>(
   persistence?: MistakeReviewPersistence<Question>,
 ) {
   const [missed, setMissed] = useState<{ sessionId: number; items: Question[] }>({ sessionId, items: [] })
-  const [review, setReview] = useState<{ questions: readonly Question[]; originalTarget: number; source?: ReviewSessionSource } | null>(null)
+  const [review, setReview] = useState<{
+    questions: readonly Question[]
+    originalTarget: number
+    source?: ReviewSessionSource
+    itemSource?: ReviewItemSource
+  } | null>(null)
   const missedQuestions = missed.sessionId === sessionId ? missed.items : []
   const onPersistMissed = persistence?.onPersistMissed
   const onPersistMastered = persistence?.onPersistMastered

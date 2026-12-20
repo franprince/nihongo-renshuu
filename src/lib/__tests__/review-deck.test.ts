@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import {
   clearReviewDeck,
   extractFirstKanji,
+  getReviewingBannerKey,
+  getReviewingDeckBadgeKey,
   hasReviewItem,
   MAX_REVIEW_DECK_ITEMS,
   parseReviewDeck,
@@ -271,5 +273,15 @@ describe("analyzer review item builders", () => {
 
   it("converts an onyomi-only reading to hiragana so review options share one script", () => {
     expect(createKanjiReviewEntry({ char: "員", meanings: ["member"], onyomi: ["イン"] })?.reading).toBe("いん")
+  })
+
+  it("maps review item sources to active banner and progress badge keys", () => {
+    expect(getReviewingBannerKey(undefined)).toBe("reviewDeck.reviewingBanner")
+    expect(getReviewingBannerKey("saved")).toBe("reviewDeck.reviewingBannerSaved")
+    expect(getReviewingBannerKey("missed")).toBe("reviewDeck.reviewingBannerMissed")
+
+    expect(getReviewingDeckBadgeKey(undefined)).toBe("reviewDeck.reviewingDeck")
+    expect(getReviewingDeckBadgeKey("saved")).toBe("reviewDeck.reviewingDeckSaved")
+    expect(getReviewingDeckBadgeKey("missed")).toBe("reviewDeck.reviewingDeckMissed")
   })
 })
