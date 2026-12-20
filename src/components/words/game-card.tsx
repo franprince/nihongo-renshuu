@@ -15,6 +15,7 @@ import { Bookmark, BookOpen, Check, ExternalLink, X } from "lucide-react"
 import { useWordGame, type InitialWordQuestion } from "@/hooks/use-word-game"
 import { useGameFocusHandoff } from "@/hooks/use-game-focus-handoff"
 import { useReviewDeck } from "@/hooks/use-review-deck"
+import { getReviewDeckStorageErrorAnnouncement } from "@/components/game/review-deck-error-notice"
 import { GameCardContainer, QuestionDisplay, AnswerSection, ResultDisplay, ActionBar, OptionStateIndicator } from "@/components/game/primitives"
 import { LangText } from "@/components/ui/lang-text"
 import { useAnnounce } from "@/components/ui/live-region"
@@ -78,6 +79,7 @@ export function GameCard({
 
   const {
     currentWord,
+    isVocabularyWord,
     userInput,
     setUserInput,
     feedback,
@@ -125,10 +127,23 @@ export function GameCard({
   
   const announce = useAnnounce()
   const wordsDeck = useReviewDeck("words")
+  const lastStatusRef = useRef<"loading" | "loadError" | "noWords" | "optionsError" | "ready" | null>(null)
+  const status: "loading" | "loadError" | "noWords" | "optionsError" | "ready" = isLoading
+    ? "loading"
+    : loadError
+      ? "loadError"
+      : noWordsAvailable
+        ? "noWords"
+        : currentWord && gameType === "guess" && !options
+          ? "optionsError"
+          : "ready"
   useEffect(() => {
-    if (isLoading) announce(t("loading"))
-    else if (noWordsAvailable && !loadError) announce(t("noWordsTitle"))
-  }, [announce, isLoading, loadError, noWordsAvailable, t])
+    if (lastStatusRef.current === status) return
+    lastStatusRef.current = status
+    if (status === "loading") announce(t("loading"), "polite")
+    else if (status === "loadError" || status === "optionsError") announce(t("practice.loadingError"), "assertive")
+    else if (status === "noWords") announce(t("noWordsTitle"), "polite")
+  }, [announce, status, t])
 
   if (isLoading) {
     return (
@@ -145,7 +160,7 @@ export function GameCard({
   if (loadError) {
     return (
       <div className="w-full max-w-none mx-auto">
-        <Card role="alert" className="border-border/50 bg-card/80 backdrop-blur-sm">
+        <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
           <CardContent className="py-12 text-center space-y-4">
             <p className="text-muted-foreground">{t("practice.loadingError")}</p>
             <Button onClick={() => void loadNewWord()} className="min-h-11">
@@ -220,10 +235,11 @@ export function GameCard({
                       ref={index === 0 ? firstGuessOptionRef : undefined}
                       data-testid="guess-option"
                       aria-pressed={isSelected}
+                      aria-keyshortcuts={String(index + 1)}
                       data-result={resultState}
                       variant={feedback === null ? "outline" : isCorrectOption ? "success" : "secondary"}
                       className={cn(
-                        "guess-option min-h-12 h-auto whitespace-normal break-words p-3 font-hand text-xl",
+                        "guess-option relative min-h-12 h-auto whitespace-normal break-words p-3 sm:px-9 font-hand text-xl",
                         feedback !== null && isCorrectOption && "is-answer border-success bg-success/15 text-foreground disabled:opacity-100",
                         resultState === "wrong" && "border-destructive bg-destructive/10 text-foreground disabled:opacity-100"
                       )}
@@ -239,11 +255,17 @@ export function GameCard({
                       {(resultState === "correct" || resultState === "wrong") && (
                         <OptionStateIndicator state={resultState} t={t} />
                       )}
+                      <kbd
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-b-2 border-border bg-background px-1 font-mono text-[11px] font-medium leading-none text-muted-foreground no-underline select-none"
+                      >
+                        {index + 1}
+                      </kbd>
                     </Button>
                   )
                 })
               ) : (
-                <div role="alert" className="col-span-full space-y-3 rounded-xl border bg-card p-5 text-center">
+                <div className="col-span-full space-y-3 rounded-xl border bg-card p-5 text-center">
                   <p className="text-muted-foreground">{t("practice.loadingError")}</p>
                   <Button onClick={() => void loadNewWord()} className="min-h-11">
                     {t("practice.retry")}
@@ -288,15 +310,19 @@ export function GameCard({
             const hasErrors = feedback === "incorrect" && Boolean(errorDetails && errorDetails.characters.length > 0)
             const hasDetails = hasErrors || Boolean(currentWord.meaning) || Boolean(currentWord.kanji)
             const reviewQuestion: WordQuestion = { word: currentWord, options: null }
-            const inReviewDeck = wordsDeck.has(reviewQuestion)
-            const resultActions = (
+            const inReviewDeck = isVocabularyWord && wordsDeck.has(reviewQuestion)
+            const resultActions = isVocabularyWord ? (
               <>
                 <button
                   type="button"
                   aria-pressed={inReviewDeck}
                   onClick={() => {
                     const result = wordsDeck.toggle(reviewQuestion, "saved")
-                    announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
+                    if (result.persisted) {
+                      announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
+                    } else if (result.error) {
+                      announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+                    }
                   }}
                   className={cn(
                     "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
@@ -328,7 +354,7 @@ export function GameCard({
                   </a>
                 )}
               </>
-            )
+            ) : undefined
 
             return (
               <ResultDisplay

@@ -1,16 +1,22 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useState } from "react"
 import Link from "next/link"
 import { Bookmark } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ReviewDeckManagerDialog } from "@/components/game/review-deck-manager-dialog"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { useI18n } from "@/lib/i18n"
-import type { ReviewDeckKind } from "@/lib/review-deck"
+import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
 
-export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind) => void }) {
+const ReviewDeckManagerDialog = dynamic(
+  () => import("./review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
+  { ssr: false },
+)
+const preloadReviewDeckManagerDialog = () => { import("./review-deck-manager-dialog").catch(() => {}) }
+
+export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void }) {
   const { t } = useI18n()
   const hydrated = useHydrated()
   const { wordsCount, kanjiCount, totalCount } = useReviewDeckCounts()
@@ -81,6 +87,9 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
               size="sm"
               className="min-h-9 text-xs font-semibold"
               onClick={() => setManagerOpen(true)}
+              onPointerEnter={preloadReviewDeckManagerDialog}
+              onPointerDown={preloadReviewDeckManagerDialog}
+              onFocus={preloadReviewDeckManagerDialog}
             >
               {t("reviewDeck.manage")}
             </Button>

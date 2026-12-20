@@ -14,6 +14,7 @@ import {
   collectCoreCjkAllowedChars,
   computeCjkFontsVersion,
   extractCjkCharsFromText,
+  interleaveFontFaceBlocks,
   parseUnicodeRange,
   publishCjkFonts,
   unicodeRangesMatchCodePoint,
@@ -23,6 +24,7 @@ import {
   MAX_BOOTSTRAP_CJK_EXTENDED_CSS_GZIP_BYTES,
   PRERENDERED_ROUTES,
   auditPrerenderedHeadCss,
+  readAuditHtml,
   extractBootstrapCjkStylesheetHrefs,
 } from "../../../../scripts/check-head-css"
 import { numberPadKeysArabic, numberPadKeysKanji } from "@/lib/japanese/numbers"
@@ -186,8 +188,34 @@ describe("publish-cjk-fonts", () => {
     // Core stylesheet must be <= 12 KB gzip and extended stylesheet within budget.
     const coreGzipBytes = gzipSync(Buffer.from(coreCssText, "utf8")).byteLength
     const extendedGzipBytes = gzipSync(Buffer.from(extendedCssText, "utf8")).byteLength
+    const extendedGzip9Bytes = gzipSync(Buffer.from(extendedCssText, "utf8"), { level: 9 }).byteLength
     expect(coreGzipBytes).toBeLessThanOrEqual(MAX_BOOTSTRAP_CJK_CORE_CSS_GZIP_BYTES)
     expect(extendedGzipBytes).toBeLessThanOrEqual(MAX_BOOTSTRAP_CJK_EXTENDED_CSS_GZIP_BYTES)
+    expect(extendedGzip9Bytes).toBeLessThanOrEqual(50 * 1024)
+
+    // Extended stylesheet must interleave weights within each (family, slice) so identical unicode-range rules are adjacent.
+    expect(extendedBlocks).toHaveLength(351)
+    const parseRuleMeta = (block: string) => ({
+      family: block.match(/font-family:\s*['"]?([^'";]+)['"]?;/)?.[1] ?? "",
+      weight: Number(block.match(/font-weight:\s*(\d+)\b/)?.[1] ?? 0),
+      unicodeRange: block.match(/unicode-range:\s*([^;]+);/i)?.[1]?.trim() ?? "",
+    })
+    const kleeExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Klee One")
+    const zenExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Zen Kaku Gothic New")
+    expect(kleeExtended).toHaveLength(144)
+    expect(zenExtended).toHaveLength(207)
+    for (let i = 0; i < kleeExtended.length; i += 2) {
+      expect(kleeExtended[i]?.weight).toBe(400)
+      expect(kleeExtended[i + 1]?.weight).toBe(600)
+      expect(kleeExtended[i]?.unicodeRange).toBe(kleeExtended[i + 1]?.unicodeRange)
+    }
+    for (let i = 0; i < zenExtended.length; i += 3) {
+      expect(zenExtended[i]?.weight).toBe(400)
+      expect(zenExtended[i + 1]?.weight).toBe(500)
+      expect(zenExtended[i + 2]?.weight).toBe(700)
+      expect(zenExtended[i]?.unicodeRange).toBe(zenExtended[i + 1]?.unicodeRange)
+      expect(zenExtended[i]?.unicodeRange).toBe(zenExtended[i + 2]?.unicodeRange)
+    }
 
     const generatedModule = await readFile(metadataPath, "utf8")
     expect(generatedModule).toContain(`NOTEBOOK_CJK_FONTS_VERSION = "${result.fontsVersion}"`)
@@ -241,6 +269,24 @@ describe("publish-cjk-fonts", () => {
 
     expect(second.fontsVersion).toBe(first.fontsVersion)
   })
+
+  it("interleaves @font-face blocks across weights by matching unicode-range", () => {
+    const w400 = [
+      "@font-face { font-weight: 400; unicode-range: U+4E00-4E10; }",
+      "@font-face { font-weight: 400; unicode-range: U+4E11-4E20; }",
+    ] as const
+    const w600 = [
+      "@font-face { font-weight: 600; unicode-range: U+4E00-4E10; }",
+      "@font-face { font-weight: 600; unicode-range: U+4E11-4E20; }",
+    ] as const
+
+    expect(interleaveFontFaceBlocks([w400, w600])).toEqual([
+      w400[0],
+      w600[0],
+      w400[1],
+      w600[1],
+    ])
+  })
 })
 
 describe("next.config.mjs CJK font CSS cache headers", () => {
@@ -261,6 +307,19 @@ describe("next.config.mjs CJK font CSS cache headers", () => {
 })
 
 describe("check-head-css bootstrap CJK stylesheet audit", () => {
+  it("only audits the expected HTML document and keeps the deliberate 404", async () => {
+    const html = "<html><head></head><body>test</body></html>"
+    const page = (status: number) => new Response(html, {
+      status,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })
+    expect(await readAuditHtml("/", page(200))).toBe(html)
+    expect(await readAuditHtml("/_not-found", page(404))).toBe(html)
+    await expect(readAuditHtml("/", page(404))).rejects.toThrow("Unexpected audit response")
+    await expect(readAuditHtml("/", page(500))).rejects.toThrow("Unexpected audit response")
+    await expect(readAuditHtml("/", Response.json({}))).rejects.toThrow("Unexpected audit response")
+  })
+
   async function writeFixtureSite(
     rootDir: string,
     hrefs: string[],

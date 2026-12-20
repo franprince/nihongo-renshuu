@@ -61,7 +61,7 @@ describe("HomeReviewDeckCard", () => {
     expect(kanjiLink.getAttribute("href")).toBe("/kanji?review=1")
 
     fireEvent.click(within(card).getByRole("button", { name: "Manage" }))
-    const dialog = screen.getByRole("dialog")
+    const dialog = await screen.findByRole("dialog")
     expect(within(dialog).getByText("Review Deck · Words")).toBeTruthy()
   })
 
@@ -73,5 +73,21 @@ describe("HomeReviewDeckCard", () => {
     const card = screen.getByTestId("home-review-deck-card")
     expect(within(card).getByText("1 elemento guardado o fallado para repasar")).toBeTruthy()
     expect(within(card).getByRole("link", { name: "Practicar kanji (1)" }).getAttribute("href")).toBe("/kanji?review=1")
+  })
+
+  it("forwards the selected source filter from ReviewDeckManagerDialog to onStartReview", async () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu"), "missed", 2)
+
+    await act(async () => { renderHomeCard("en") })
+
+    const card = screen.getByTestId("home-review-deck-card")
+    fireEvent.click(within(card).getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Missed (1)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review missed (1)" }))
+
+    expect(startReviewMock).toHaveBeenCalledWith("words", "missed")
   })
 })

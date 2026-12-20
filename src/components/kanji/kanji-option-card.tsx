@@ -5,9 +5,8 @@ import { Info } from "lucide-react"
 
 import { cn } from "@/lib/core"
 import { LangText } from "@/components/ui/lang-text"
-import { kanaToRomaji } from "@/lib/japanese/words"
-import { getKanaRomajiMap } from "@/lib/japanese/shared"
-import type { KanjiEntry, KanjiDifficulty } from "@/lib/japanese/kanji"
+import { getKanaRomajiMap, kanaToRomaji } from "@/lib/japanese/shared"
+import { resolveKanjiMeaning, type KanjiEntry, type KanjiDifficulty } from "@/lib/japanese/kanji"
 import { useI18n, type Language } from "@/lib/i18n"
 import { OptionStateIndicator } from "@/components/game/primitives"
 
@@ -23,6 +22,7 @@ interface KanjiOptionCardProps {
   isRevealed: boolean
   onClick: () => void
   disabled: boolean
+  shortcutNumber?: number
   ref?: Ref<HTMLButtonElement>
 }
 
@@ -35,16 +35,13 @@ export function KanjiOptionCard({
   isRevealed,
   onClick,
   disabled,
+  shortcutNumber,
   ref,
 }: KanjiOptionCardProps) {
   const { t } = useI18n()
   const showMeaning = difficulty === "easy" || difficulty === "medium"
   const showReading = difficulty === "easy"
-  const hasSpanishMeaning = language === "es" && Boolean(kanji.meaning_es)
-  const meaning = hasSpanishMeaning ? kanji.meaning_es : kanji.meaning_en
-  const usedEnglishMeaning = language === "es" && !kanji.meaning_es && Boolean(kanji.meaning_en)
-  const meaningLang: Language | undefined =
-    !hasSpanishMeaning && language !== "en" && Boolean(kanji.meaning_en) ? "en" : undefined
+  const resolvedMeaning = resolveKanjiMeaning(kanji, language, { fallbackToSpanish: false })
 
   const [resolvedRomaji, setResolvedRomaji] = useState<{ reading: string; value: string } | null>(null)
 
@@ -80,6 +77,7 @@ export function KanjiOptionCard({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={isSelected}
+      aria-keyshortcuts={shortcutNumber !== undefined ? String(shortcutNumber) : undefined}
       data-result={resultState}
       className={cn(
         "choice-card flex min-h-11 w-full flex-col justify-start rounded-xl border-2 px-3 py-2 text-left transition-all duration-200 sm:px-3.5 sm:py-2.5",
@@ -100,8 +98,8 @@ export function KanjiOptionCard({
               {showReading && <LangText lang={readingLang} className="min-w-0 break-words">{displayReading}</LangText>}
               {showMeaning && (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words">
-                  <LangText lang={meaningLang} className="min-w-0 break-words">{meaning ?? "—"}</LangText>
-                  {usedEnglishMeaning && (
+                  <LangText lang={resolvedMeaning.lang} className="min-w-0 break-words">{resolvedMeaning.text ?? "—"}</LangText>
+                  {resolvedMeaning.usedEnglishFallback && (
                     <span
                       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/50 px-1.5 py-[1px] text-[10px] text-muted-foreground"
                       title={t("kanji.fallback.englishMeaning")}
@@ -115,8 +113,22 @@ export function KanjiOptionCard({
             </div>
           )}
         </div>
-        {(resultState === "correct" || resultState === "wrong") && (
-          <OptionStateIndicator state={resultState} t={t} className="mt-0.5 shrink-0" />
+        {(resultState === "correct" || resultState === "wrong" || shortcutNumber !== undefined) && (
+          <div className="mt-0.5 flex shrink-0 items-center gap-1.5">
+            {(resultState === "correct" || resultState === "wrong") && (
+              <OptionStateIndicator state={resultState} t={t} className="shrink-0" />
+            )}
+            {shortcutNumber !== undefined && (
+              <span className="hidden sm:block leading-none">
+                <kbd
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-b-2 border-border bg-background px-1 font-mono text-[11px] font-medium leading-none text-muted-foreground select-none"
+                >
+                  {shortcutNumber}
+                </kbd>
+              </span>
+            )}
+          </div>
         )}
       </div>
     </button>

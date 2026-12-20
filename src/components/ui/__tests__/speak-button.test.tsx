@@ -67,7 +67,9 @@ describe("SpeakButton", () => {
     }
   })
 
-  it("disables the button with a localized no-Japanese-voice label when only non-Japanese voices exist", () => {
+  it("marks the button aria-disabled with a localized no-Japanese-voice label when only non-Japanese voices exist", () => {
+    const cancel = mock()
+    const speak = mock()
     const originalSpeechDescriptor = Object.getOwnPropertyDescriptor(window, "speechSynthesis")
 
     Object.defineProperty(window, "speechSynthesis", {
@@ -75,8 +77,8 @@ describe("SpeakButton", () => {
       writable: true,
       enumerable: true,
       value: {
-        cancel: mock(),
-        speak: mock(),
+        cancel,
+        speak,
         getVoices: () => [
           { lang: "en-US", name: "English" },
           { lang: "es-ES", name: "Spanish" },
@@ -94,8 +96,17 @@ describe("SpeakButton", () => {
       )
 
       const button = screen.getByRole("button", { name: "No Japanese voice installed" })
-      expect(button).toBeDisabled()
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute("aria-disabled", "true")
       expect(button.getAttribute("title")).toBe("No Japanese voice installed")
+      button.focus()
+      expect(document.activeElement === button).toBe(true)
+      // Inline label is already shown when showLabel is true -> no redundant tooltip
+      expect(screen.queryByRole("tooltip")).toBeNull()
+      fireEvent.click(button)
+      expect(screen.queryByRole("tooltip")).toBeNull()
+      expect(cancel).not.toHaveBeenCalled()
+      expect(speak).not.toHaveBeenCalled()
     } finally {
       if (originalSpeechDescriptor) {
         Object.defineProperty(window, "speechSynthesis", originalSpeechDescriptor)
@@ -141,17 +152,25 @@ describe("SpeakButton", () => {
       )
 
       // Initial empty voice list remains enabled while voices load asynchronously
-      expect(screen.getByRole("button", { name: "Escuchar" })).toBeEnabled()
+      const initialButton = screen.getByRole("button", { name: "Escuchar" })
+      expect(initialButton).toBeEnabled()
+      expect(initialButton).toHaveAttribute("aria-disabled", "false")
 
-      // Voices load without Japanese -> disables with Spanish localized notice
+      // Voices load without Japanese -> marks aria-disabled with Spanish localized notice while staying focusable
       voices = [{ lang: "en-US", name: "English" }]
       emitVoicesChanged()
-      expect(screen.getByRole("button", { name: "No hay voz japonesa instalada" })).toBeDisabled()
+      const unavailableButton = screen.getByRole("button", { name: "No hay voz japonesa instalada" })
+      expect(unavailableButton).toBeEnabled()
+      expect(unavailableButton).toHaveAttribute("aria-disabled", "true")
+      unavailableButton.focus()
+      expect(document.activeElement === unavailableButton).toBe(true)
 
       // Japanese voice (including underscore locale tag) becomes available -> re-enables
       voices = [{ lang: "en-US", name: "English" }, { lang: "ja_JP", name: "Japanese" }]
       emitVoicesChanged()
-      expect(screen.getByRole("button", { name: "Escuchar" })).toBeEnabled()
+      const reenabledButton = screen.getByRole("button", { name: "Escuchar" })
+      expect(reenabledButton).toBeEnabled()
+      expect(reenabledButton).toHaveAttribute("aria-disabled", "false")
 
       unmount()
       expect(listeners.size).toBe(0)
@@ -164,7 +183,7 @@ describe("SpeakButton", () => {
     }
   })
 
-  it("disables the button with noSpeech label when speechSynthesis is unsupported", () => {
+  it("marks the button aria-disabled with noSpeech label when speechSynthesis is unsupported", () => {
     const originalSpeechDescriptor = Object.getOwnPropertyDescriptor(window, "speechSynthesis")
     delete (window as unknown as Record<string, unknown>).speechSynthesis
 
@@ -176,7 +195,10 @@ describe("SpeakButton", () => {
       )
 
       const button = screen.getByRole("button", { name: "Speech is not available in this browser" })
-      expect(button).toBeDisabled()
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute("aria-disabled", "true")
+      button.focus()
+      expect(document.activeElement === button).toBe(true)
     } finally {
       if (originalSpeechDescriptor) {
         Object.defineProperty(window, "speechSynthesis", originalSpeechDescriptor)
@@ -364,8 +386,11 @@ describe("SpeakButton", () => {
       const disabledButtons = screen.getAllByRole("button", { name: "No Japanese voice installed" })
       expect(disabledButtons).toHaveLength(50)
       for (const btn of disabledButtons) {
-        expect(btn).toBeDisabled()
+        expect(btn).toBeEnabled()
+        expect(btn).toHaveAttribute("aria-disabled", "true")
       }
+      // No tooltip nodes mounted until a button is interacted with
+      expect(screen.queryByRole("tooltip")).toBeNull()
 
       // voiceschanged transitioning "no_ja_voice" -> "available" invokes getVoices once and re-enables all 50 buttons
       voices = [{ lang: "en-US", name: "English" }, { lang: "ja-JP", name: "Japanese" }]
@@ -448,12 +473,191 @@ describe("SpeakButton", () => {
       )
 
       expect(getVoicesB).toHaveBeenCalledTimes(1)
-      expect(screen.getByRole("button", { name: "No Japanese voice installed" })).toBeDisabled()
+      const replacedButton = screen.getByRole("button", { name: "No Japanese voice installed" })
+      expect(replacedButton).toBeEnabled()
+      expect(replacedButton).toHaveAttribute("aria-disabled", "true")
     } finally {
       if (originalSpeechDescriptor) {
         Object.defineProperty(window, "speechSynthesis", originalSpeechDescriptor)
       } else {
         delete (window as unknown as Record<string, unknown>).speechSynthesis
+      }
+    }
+  })
+
+  it("shows and announces a tooltip for icon-only SpeakButton when no Japanese voice is installed, and clears it on voiceschanged", () => {
+    const originalSpeechDescriptor = Object.getOwnPropertyDescriptor(window, "speechSynthesis")
+    const cancel = mock()
+    const speak = mock()
+    let voices: Array<{ lang: string; name: string }> = [{ lang: "en-US", name: "English" }]
+    const listeners = new Set<() => void>()
+
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      writable: true,
+      enumerable: true,
+      value: {
+        cancel,
+        speak,
+        getVoices: () => voices,
+        addEventListener: (event: string, listener: () => void) => {
+          if (event === "voiceschanged") listeners.add(listener)
+        },
+        removeEventListener: (event: string, listener: () => void) => {
+          if (event === "voiceschanged") listeners.delete(listener)
+        },
+      },
+    })
+
+    const emitVoicesChanged = () => {
+      act(() => {
+        for (const listener of listeners) listener()
+      })
+    }
+
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <SpeakButton text="日本語" label="Listen to line" />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const politeSlots = () =>
+        Array.from(container.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+          slot => slot.textContent,
+        )
+
+      const button = screen.getByRole("button", { name: "No Japanese voice installed" })
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute("aria-disabled", "true")
+      expect(button).not.toHaveAttribute("aria-describedby")
+      expect(screen.queryByRole("tooltip")).toBeNull()
+
+      // Focus opens tooltip linked via aria-describedby
+      act(() => {
+        button.focus()
+      })
+      expect(document.activeElement === button).toBe(true)
+      const tooltipOnFocus = screen.getByRole("tooltip")
+      expect(tooltipOnFocus).toHaveTextContent("No Japanese voice installed")
+      expect(button).toHaveAttribute("aria-describedby", tooltipOnFocus.id)
+
+      // Escape dismisses tooltip
+      fireEvent.keyDown(button, { key: "Escape" })
+      expect(screen.queryByRole("tooltip")).toBeNull()
+      expect(button).not.toHaveAttribute("aria-describedby")
+
+      // Hover opens, moving onto tooltip keeps it open, and leaving dismisses it
+      act(() => {
+        button.blur()
+      })
+      expect(document.activeElement === button).toBe(false)
+      fireEvent.mouseEnter(button)
+      const tooltipOnHover = screen.getByRole("tooltip")
+      expect(tooltipOnHover).toHaveTextContent("No Japanese voice installed")
+      expect(tooltipOnHover.className).not.toContain("pointer-events-none")
+      fireEvent.mouseLeave(button, { relatedTarget: tooltipOnHover })
+      fireEvent.mouseEnter(tooltipOnHover)
+      expect(screen.getByRole("tooltip")).toHaveTextContent("No Japanese voice installed")
+      fireEvent.mouseLeave(tooltipOnHover)
+      expect(screen.queryByRole("tooltip")).toBeNull()
+
+      // Escape dismisses hovered tooltip even without keyboard focus and stops propagation to ancestors
+      const parentEscape = mock()
+      container.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") parentEscape()
+      })
+      fireEvent.mouseEnter(button)
+      expect(screen.getByRole("tooltip")).toHaveTextContent("No Japanese voice installed")
+      expect(document.activeElement === button).toBe(false)
+      fireEvent.keyDown(document.body, { key: "Escape" })
+      expect(screen.queryByRole("tooltip")).toBeNull()
+      expect(button).not.toHaveAttribute("aria-describedby")
+      expect(parentEscape).not.toHaveBeenCalled()
+
+      // Subsequent Escape after tooltip is closed propagates normally
+      fireEvent.keyDown(container, { key: "Escape" })
+      expect(parentEscape).toHaveBeenCalledTimes(1)
+
+      // Click shows tooltip, announces via LiveAnnouncerProvider, and never calls speak/cancel
+      fireEvent.click(button)
+      expect(screen.getByRole("tooltip")).toHaveTextContent("No Japanese voice installed")
+      expect(cancel).not.toHaveBeenCalled()
+      expect(speak).not.toHaveBeenCalled()
+      expect(politeSlots()).toEqual(["No Japanese voice installed", ""])
+
+      const inlineStatuses = Array.from(container.querySelectorAll('[role="status"]')).filter(
+        el => !el.closest("[data-live-announcer]"),
+      )
+      expect(inlineStatuses).toHaveLength(0)
+
+      // Blur dismisses tooltip
+      fireEvent.blur(button)
+      expect(screen.queryByRole("tooltip")).toBeNull()
+
+      // Open tooltip again, then enable a Japanese voice via voiceschanged -> tooltip clears
+      fireEvent.click(button)
+      expect(screen.getByRole("tooltip")).toHaveTextContent("No Japanese voice installed")
+      voices = [{ lang: "en-US", name: "English" }, { lang: "ja-JP", name: "Japanese" }]
+      emitVoicesChanged()
+      expect(screen.queryByRole("tooltip")).toBeNull()
+      const enabledButton = screen.getByRole("button", { name: "Listen to line" })
+      expect(enabledButton).toHaveAttribute("aria-disabled", "false")
+      expect(enabledButton).not.toHaveAttribute("aria-describedby")
+    } finally {
+      if (originalSpeechDescriptor) {
+        Object.defineProperty(window, "speechSynthesis", originalSpeechDescriptor)
+      } else {
+        delete (window as unknown as Record<string, unknown>).speechSynthesis
+      }
+    }
+  })
+
+  it("shows and announces a tooltip for icon-only SpeakButton when speechSynthesis is unsupported", () => {
+    const originalSpeechDescriptor = Object.getOwnPropertyDescriptor(window, "speechSynthesis")
+    delete (window as unknown as Record<string, unknown>).speechSynthesis
+
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <SpeakButton text="こんにちは" />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const politeSlots = () =>
+        Array.from(container.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+          slot => slot.textContent,
+        )
+
+      const button = screen.getByRole("button", { name: "Speech is not available in this browser" })
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute("aria-disabled", "true")
+      expect(screen.queryByRole("tooltip")).toBeNull()
+
+      // Focus opens tooltip
+      act(() => {
+        button.focus()
+      })
+      expect(document.activeElement === button).toBe(true)
+      const tooltip = screen.getByRole("tooltip")
+      expect(tooltip).toHaveTextContent("Speech is not available in this browser")
+      expect(button).toHaveAttribute("aria-describedby", tooltip.id)
+
+      // Blur dismisses tooltip
+      fireEvent.blur(button)
+      expect(screen.queryByRole("tooltip")).toBeNull()
+
+      // Click opens tooltip and announces localized reason
+      fireEvent.click(button)
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Speech is not available in this browser")
+      expect(politeSlots()).toEqual(["Speech is not available in this browser", ""])
+    } finally {
+      if (originalSpeechDescriptor) {
+        Object.defineProperty(window, "speechSynthesis", originalSpeechDescriptor)
       }
     }
   })

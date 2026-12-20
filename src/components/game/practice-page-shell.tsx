@@ -1,10 +1,10 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { GamePageLayout } from "@/components/layouts/game-page-layout"
 import { PracticeSettings } from "@/components/game/practice-settings"
 import { ReviewDeckBanner } from "@/components/game/review-deck-banner"
-import { ReviewDeckManagerDialog } from "@/components/game/review-deck-manager-dialog"
 import { SessionProgress } from "@/components/game/session-progress"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
 import { StatsDisplay } from "@/components/game/stats-display"
@@ -17,6 +17,19 @@ import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
 import type { GameSessionProps } from "@/lib/core/game-session"
 import { useI18n, type TranslationKey } from "@/lib/i18n"
 import { hasSubjectSettingsChanged, type PracticeKind, type PracticeSettingsByKind } from "@/lib/practice-preferences"
+import {
+  filterReviewDeckQuestions,
+  getReviewStartedMessageKey,
+  parseReviewItemSource,
+  type ReviewDeckKind,
+  type ReviewItemSource,
+} from "@/lib/review-deck"
+
+const ReviewDeckManagerDialog = dynamic(
+  () => import("./review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
+  { ssr: false },
+)
+const preloadReviewDeckManagerDialog = () => { import("./review-deck-manager-dialog").catch(() => {}) }
 
 type PracticeCardSessionProps<Question> = GameSessionProps & PracticeReviewProps<Question> & { disableNext: boolean; focusOnMount?: boolean }
 
@@ -37,21 +50,38 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   const announce = useAnnounce()
   const [settings, saveSettings] = usePracticePreferences(kind)
   const deck = useReviewDeck<Question>(reviewDeck)
-  const { keyOf, save: saveToDeck, removeMissed: removeMissedFromDeck, questions: deckQuestions } = deck
-  const onPersistMissed = useCallback((question: Question) => saveToDeck(question, "missed"), [saveToDeck])
+  const { keyOf, save: saveToDeck, removeMissed: removeMissedFromDeck, items: deckItems, clearStorageError } = deck
+  const backgroundErrorDismissedRef = useRef(false)
+  const onPersistMissed = useCallback(
+    (question: Question) => {
+      saveToDeck(question, "missed", { recordError: !backgroundErrorDismissedRef.current })
+    },
+    [saveToDeck],
+  )
+  const handleDismissStorageError = useCallback(() => {
+    backgroundErrorDismissedRef.current = true
+    clearStorageError()
+  }, [clearStorageError])
   const session = useSessionProgress<Question>({
     t,
     defaultTargetCount: settings.targetCount,
     defaultPlayMode: settings.playMode,
     ...(reviewDeck && { questionKey: keyOf, onPersistMissed, onPersistMastered: removeMissedFromDeck }),
   })
-  const { startReviewWith } = session
+  const { startReviewWith, resetSession, updatePacing } = session
+  useEffect(() => {
+    backgroundErrorDismissedRef.current = false
+  }, [session.sessionId])
   const [managerOpen, setManagerOpen] = useState(false)
-  const startDeckReview = useCallback(() => {
-    if (!deckQuestions.length) return
-    startReviewWith(deckQuestions)
-    announce(t(deckQuestions.length === 1 ? "reviewDeck.reviewStartedOne" : "reviewDeck.reviewStarted", { count: deckQuestions.length }))
-  }, [deckQuestions, startReviewWith, announce, t])
+  const startDeckReview = useCallback((source?: ReviewItemSource) => {
+    const questions = filterReviewDeckQuestions(deckItems, source)
+    if (!questions.length) return
+    startReviewWith(questions)
+    announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
+  }, [deckItems, startReviewWith, announce, t])
+  const startDeckReviewFromDialog = useCallback((_kind: ReviewDeckKind, source?: ReviewItemSource) => {
+    startDeckReview(source)
+  }, [startDeckReview])
   const hydrated = useHydrated()
   const autoReviewedRef = useRef(false)
   useEffect(() => {
@@ -59,16 +89,35 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     const params = new URLSearchParams(window.location.search)
     if (params.get("review") !== "1") return
     autoReviewedRef.current = true
-    startDeckReview()
+    const source = parseReviewItemSource(params.get("source"))
+    startDeckReview(source)
     params.delete("review")
+    params.delete("source")
     const qs = params.toString()
     window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname)
   }, [hydrated, reviewDeck, startDeckReview])
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
-  const restart = () => {
+  const restart = useCallback(() => {
+    backgroundErrorDismissedRef.current = false
     setFocusCardOnMount(false)
-    session.resetSession(settings.playMode, settings.targetCount)
-  }
+    resetSession(settings.playMode, settings.targetCount)
+  }, [resetSession, settings.playMode, settings.targetCount])
+  const openManager = useCallback(() => setManagerOpen(true), [])
+  const handleApplySettings = useCallback((next: PracticeSettingsByKind[Kind]) => {
+    setFocusCardOnMount(false)
+    saveSettings(next)
+    if (hasSubjectSettingsChanged(settings, next)) resetSession(next.playMode, next.targetCount)
+    else updatePacing(next.playMode, next.targetCount)
+  }, [saveSettings, settings, resetSession, updatePacing])
+  const renderSettingsContent = useCallback(
+    (draft: PracticeSettingsByKind[Kind], update: (next: Partial<PracticeSettingsByKind[Kind]>) => void) => (
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium">{t("practice.subject")}</h3>
+        {renderSubjectSettings(draft, update, t)}
+      </div>
+    ),
+    [renderSubjectSettings, t],
+  )
   const cardSessionProps: PracticeCardSessionProps<Question> = { sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent, reviewQuestions: session.reviewQuestions, onQuestionMissed: session.onQuestionMissed, onQuestionCorrect: session.onQuestionCorrect, disableNext: session.sessionComplete, focusOnMount: focusCardOnMount }
   return <GamePageLayout
     kicker={kicker}
@@ -83,24 +132,19 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         inProgress={session.answeredCount > 0 && !session.sessionComplete}
         onStartReview={startDeckReview}
         onExitReview={restart}
-        onManage={() => setManagerOpen(true)}
+        onManage={openManager}
+        onPreload={preloadReviewDeckManagerDialog}
+        storageError={deck.storageError}
+        onDismissStorageError={handleDismissStorageError}
       />
     )}
     settingsTrigger={<PracticeSettings
       settings={settings}
       hasActiveSession={session.answeredCount > 0 && !session.sessionComplete}
       reviewing={session.reviewing}
-      onApply={next => {
-        setFocusCardOnMount(false)
-        saveSettings(next)
-        if (hasSubjectSettingsChanged(settings, next)) session.resetSession(next.playMode, next.targetCount)
-        else session.updatePacing(next.playMode, next.targetCount)
-      }}
+      onApply={handleApplySettings}
     >
-      {(draft, update) => <div className="space-y-3">
-        <h3 className="text-sm font-medium">{t("practice.subject")}</h3>
-        {renderSubjectSettings(draft, update, t)}
-      </div>}
+      {renderSettingsContent}
     </PracticeSettings>}
     stats={<StatsDisplay {...session} />}
   >
@@ -109,7 +153,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         open={managerOpen}
         onOpenChange={setManagerOpen}
         kind={reviewDeck}
-        onStartReview={startDeckReview}
+        onStartReview={startDeckReviewFromDialog}
       />
     )}
     {session.sessionComplete

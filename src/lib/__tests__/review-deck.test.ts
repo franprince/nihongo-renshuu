@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import {
   clearReviewDeck,
-  createKanjiReviewEntry,
-  createWordReviewQuestion,
   extractFirstKanji,
   hasReviewItem,
   MAX_REVIEW_DECK_ITEMS,
@@ -13,6 +11,8 @@ import {
   saveReviewItem,
   toggleReviewItem,
 } from "../review-deck"
+import { createKanjiReviewEntry, createWordReviewQuestion } from "../review-deck-analyzer"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { WordQuestion } from "@/lib/japanese/words"
 import type { KanjiEntry } from "@/types/japanese"
 
@@ -128,8 +128,90 @@ describe("review-deck storage", () => {
   it("clears a deck cleanly", () => {
     saveReviewItem("kanji", kanjiEntry("日"), "saved")
     expect(localStorage.getItem(reviewDeckKey("kanji"))).not.toBeNull()
-    clearReviewDeck("kanji")
+    const cleared = clearReviewDeck("kanji")
+    expect(cleared).toEqual({ items: [], persisted: true })
     expect(readReviewDeck("kanji")).toEqual([])
+  })
+
+  it("reports QuotaExceededError and SecurityError failures without mutating stored decks", () => {
+    const q1 = wordQuestion("としょかん", "toshokan", "図書館")
+    const q2 = wordQuestion("つき", "tsuki", "月")
+
+    const makeError = (name: string) => {
+      const err = new Error(name)
+      err.name = name
+      return err
+    }
+
+    for (const [errorName, expectedReason] of [
+      ["QuotaExceededError", "quota"],
+      ["SecurityError", "unavailable"],
+    ] as const) {
+      localStorage.clear()
+      let events = 0
+      const onDeckChange = () => { events++ }
+      window.addEventListener("nihongo-review-deck-updated", onDeckChange)
+
+      const setMock = mockLocalStorageSetItem(() => {
+        throw makeError(errorName)
+      })
+      try {
+        // Save failure on empty deck
+        const saveRes = saveReviewItem("words", q1, "saved", 100)
+        expect(saveRes).toEqual({ items: [], persisted: false, error: expectedReason })
+        expect(readReviewDeck("words")).toEqual([])
+
+        // Toggle-on failure on empty deck
+        const toggleOnRes = toggleReviewItem("words", q1, "saved", 100)
+        expect(toggleOnRes).toEqual({ saved: false, items: [], persisted: false, error: expectedReason })
+        expect(readReviewDeck("words")).toEqual([])
+        expect(events).toBe(0)
+      } finally {
+        setMock.restore()
+      }
+
+      // Seed one item while storage works
+      const seeded = saveReviewItem("words", q1, "saved", 100)
+      expect(seeded.persisted).toBe(true)
+      expect(readReviewDeck("words")).toHaveLength(1)
+      events = 0
+
+      const failMock = mockLocalStorageSetItem(() => {
+        throw makeError(errorName)
+      })
+      try {
+        // Save another item fails -> returns unchanged 1-item deck
+        const saveSecond = saveReviewItem("words", q2, "saved", 200)
+        expect(saveSecond.persisted).toBe(false)
+        expect(saveSecond.error).toBe(expectedReason)
+        expect(saveSecond.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+        // Remove existing item fails -> returns unchanged 1-item deck
+        const removeRes = removeReviewItem("words", q1)
+        expect(removeRes.persisted).toBe(false)
+        expect(removeRes.error).toBe(expectedReason)
+        expect(removeRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+        // Toggle-off existing item fails -> stays saved: true and unchanged
+        const toggleOffRes = toggleReviewItem("words", q1, "saved", 200)
+        expect(toggleOffRes.persisted).toBe(false)
+        expect(toggleOffRes.saved).toBe(true)
+        expect(toggleOffRes.error).toBe(expectedReason)
+        expect(toggleOffRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+        // Clear fails -> returns unchanged 1-item deck
+        const clearRes = clearReviewDeck("words")
+        expect(clearRes.persisted).toBe(false)
+        expect(clearRes.error).toBe(expectedReason)
+        expect(clearRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+        expect(readReviewDeck("words")).toHaveLength(1)
+        expect(events).toBe(0)
+      } finally {
+        failMock.restore()
+        window.removeEventListener("nihongo-review-deck-updated", onDeckChange)
+      }
+    }
   })
 })
 
@@ -150,6 +232,25 @@ describe("analyzer review item builders", () => {
     })
     expect(extractFirstKanji("図書館")).toBe("図")
     expect(extractFirstKanji("ひらがな")).toBeUndefined()
+  })
+
+  it("uses trimmed lowercased romaji override when provided and falls back to toRomaji when blank", () => {
+    const particle = createWordReviewQuestion({
+      kana: "は",
+      meaning: "topic marker",
+      romaji: " WA ",
+    })
+    expect(particle?.word).toMatchObject({
+      kana: "は",
+      romaji: "wa",
+      type: "hiragana",
+    })
+
+    const blankOverride = createWordReviewQuestion({
+      kana: "は",
+      romaji: "   ",
+    })
+    expect(blankOverride?.word?.romaji).toBe("ha")
   })
 
   it("builds a playable KanjiEntry cleaning okurigana dots", () => {

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import * as kanjiLib from "@/lib/japanese/kanji"
 import type { KanjiEntry } from "@/lib/japanese/kanji"
 import { KanjiGameCard } from "./kanji-game-card"
@@ -124,7 +125,33 @@ describe("KanjiGameCard", () => {
         dialog.remove()
       }
 
-      // Pressing "2" outside [data-game-card] (e.g. document.body) is ignored
+      // Option buttons expose aria-keyshortcuts and aria-hidden desktop keycap badges 1-3
+      const optionButtons = Array.from(container.querySelectorAll("#kanji-options button"))
+      expect(optionButtons).toHaveLength(3)
+      optionButtons.forEach((btn, idx) => {
+        expect(btn.getAttribute("aria-keyshortcuts")).toBe(String(idx + 1))
+        const kbd = btn.querySelector("kbd")
+        expect(kbd).not.toBeNull()
+        expect(kbd?.getAttribute("aria-hidden")).toBe("true")
+        expect(kbd?.textContent).toBe(String(idx + 1))
+      })
+
+      // Pressing "2" while focused on an outside interactive control is ignored
+      const outsideBtn = document.createElement("button")
+      outsideBtn.type = "button"
+      document.body.appendChild(outsideBtn)
+      try {
+        outsideBtn.focus()
+        act(() => {
+          outsideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+        })
+        expect(card.getAttribute("data-feedback")).toBeNull()
+        expect(onSessionEvent).not.toHaveBeenCalled()
+      } finally {
+        outsideBtn.remove()
+      }
+
+      // Pressing "2" on idle document.body focus is ignored
       ;(document.activeElement as HTMLElement | null)?.blur()
       act(() => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
@@ -132,9 +159,8 @@ describe("KanjiGameCard", () => {
       expect(card.getAttribute("data-feedback")).toBeNull()
       expect(onSessionEvent).not.toHaveBeenCalled()
 
-      // Pressing "2" while focused inside [data-game-card] selects the second option card
+      // Focusing [data-game-card] and pressing "2" selects the second option card
       card.focus()
-      expect(document.activeElement).toBe(card)
       act(() => {
         card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
       })
@@ -197,6 +223,64 @@ describe("KanjiGameCard", () => {
       expect(onSessionEvent).toHaveBeenCalledTimes(1)
     } finally {
       loadSpy.mockRestore()
+    }
+  })
+
+  it("announces loading politely and fetch errors assertively via LiveAnnouncerProvider without wrapping Retry in role=alert", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {})
+    let attempt = 0
+    let rejectFirst: ((err: Error) => void) | undefined
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockImplementation(() => {
+      attempt += 1
+      if (attempt === 1) {
+        return new Promise((_, reject) => {
+          rejectFirst = reject
+        })
+      }
+      return Promise.resolve(entries)
+    })
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <KanjiGameCard
+              difficulty="easy"
+              sessionId={1}
+              onSessionEvent={mock()}
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const inlineLive = () =>
+        Array.from(container.querySelectorAll('[role="status"], [role="alert"]')).filter(
+          (el) => !el.closest("[data-live-announcer]"),
+        )
+      const polite = () =>
+        Array.from(container.querySelectorAll('[data-live-announcer] [role="status"]')).map((el) => el.textContent)
+      const assertive = () =>
+        Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]')).map((el) => el.textContent)
+
+      expect(inlineLive()).toHaveLength(0)
+      expect(polite()).toContain("Loading...")
+
+      await act(async () => {
+        rejectFirst?.(new Error("kanji fetch failed"))
+      })
+
+      const retryButton = await screen.findByRole("button", { name: "Try again" })
+      expect(retryButton.closest('[role="alert"]')).toBeNull()
+      expect(retryButton.closest('[role="status"]')).toBeNull()
+      expect(inlineLive()).toHaveLength(0)
+      expect(assertive()).toContain("Could not load this practice. Try again.")
+
+      await act(async () => {
+        fireEvent.click(retryButton)
+      })
+      await waitFor(() => expect(screen.getByTestId("question-display")).toBeTruthy())
+    } finally {
+      loadSpy.mockRestore()
+      consoleError.mockRestore()
     }
   })
 
@@ -408,14 +492,18 @@ describe("KanjiGameCard", () => {
     }
     const { container, unmount } = render(
       <I18nProvider initialLang="en">
-        <KanjiGameCard
-          difficulty="easy"
-          sessionId={1}
-          onSessionEvent={onSessionEvent}
-          initialEasyQuestion={initialEasyQuestion}
-        />
+        <LiveAnnouncerProvider>
+          <KanjiGameCard
+            difficulty="easy"
+            sessionId={1}
+            onSessionEvent={onSessionEvent}
+            initialEasyQuestion={initialEasyQuestion}
+          />
+        </LiveAnnouncerProvider>
       </I18nProvider>
     )
+    const assertive = () =>
+      Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]')).map((el) => el.textContent)
     try {
       expect(screen.getByTestId("question-display").textContent).toBe("日")
 
@@ -425,7 +513,7 @@ describe("KanjiGameCard", () => {
       })
 
       // Question 1 must still be visible and answerable without crashing
-      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
       expect(screen.getByTestId("question-display").textContent).toBe("日")
 
       const correctOption = screen.getByRole("button", { name: /sun/i })
@@ -434,19 +522,20 @@ describe("KanjiGameCard", () => {
       })
       expect(container.querySelector(".ink-card")?.getAttribute("data-feedback")).toBe("correct")
 
-      // Advancing now surfaces the standard retryable error alert
+      // Advancing now surfaces the standard retryable error and announces assertively
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Next Kanji" }))
       })
-      expect(screen.getByRole("alert")).toBeTruthy()
+      expect(assertive()).toContain("Could not load this practice. Try again.")
       const retryButton = screen.getByRole("button", { name: "Try again" })
+      expect(retryButton.closest('[role="alert"]')).toBeNull()
 
       // Clicking Retry recovers cleanly
       await act(async () => {
         fireEvent.click(retryButton)
       })
       await waitFor(() => expect(screen.getByTestId("question-display")).toBeTruthy())
-      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
       expect(loadSpy).toHaveBeenCalledTimes(2)
     } finally {
       unmount()
@@ -467,16 +556,20 @@ describe("KanjiGameCard", () => {
       options: [entries[0]!, entries[1]!, entries[3]!],
       candidates: [],
     }
-    const { unmount } = render(
+    const { container, unmount } = render(
       <I18nProvider initialLang="en">
-        <KanjiGameCard
-          difficulty="easy"
-          sessionId={1}
-          onSessionEvent={onSessionEvent}
-          initialEasyQuestion={initialEasyQuestion}
-        />
+        <LiveAnnouncerProvider>
+          <KanjiGameCard
+            difficulty="easy"
+            sessionId={1}
+            onSessionEvent={onSessionEvent}
+            initialEasyQuestion={initialEasyQuestion}
+          />
+        </LiveAnnouncerProvider>
       </I18nProvider>
     )
+    const assertive = () =>
+      Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]')).map((el) => el.textContent)
     try {
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: /sun/i }))
@@ -484,12 +577,12 @@ describe("KanjiGameCard", () => {
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Next Kanji" }))
       })
-      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
 
       await act(async () => {
         rejectPool(new Error("Network error"))
       })
-      expect(screen.getByRole("alert")).toBeTruthy()
+      expect(assertive()).toContain("Could not load this practice. Try again.")
       expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
     } finally {
       unmount()
@@ -525,6 +618,7 @@ describe("KanjiGameCard", () => {
       loadSpy.mockRestore()
     }
   })
+
   it("redraws Question 1 from the server candidates at hydration and keeps it when the N5 pool arrives", async () => {
     let resolvePool!: (value: KanjiEntry[]) => void
     const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockImplementation(
@@ -553,6 +647,52 @@ describe("KanjiGameCard", () => {
     } finally {
       unmount()
       randomSpy.mockRestore()
+      loadSpy.mockRestore()
+    }
+  })
+
+  it("keeps bookmark unselected and announces assertively without Saved to review when storage write fails", async () => {
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockResolvedValue(entries)
+    const { container, unmount } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <KanjiGameCard
+            difficulty="easy"
+            sessionId={21}
+            onSessionEvent={mock()}
+            reviewQuestions={[entries[0]!]}
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    try {
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("日"))
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /sun/i }))
+      })
+
+      const saveBtn = await screen.findByRole("button", { name: "Save to review" })
+      expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+
+      const securityErr = new Error("blocked")
+      securityErr.name = "SecurityError"
+      const setMock = mockLocalStorageSetItem(() => {
+        throw securityErr
+      })
+      try {
+        fireEvent.click(saveBtn)
+        expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+        expect(screen.queryByText("Saved to review")).toBeNull()
+        const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
+          .map((el) => el.textContent)
+          .join(" ")
+        expect(assertiveText).toContain("Could not save your review deck because browser storage is unavailable.")
+      } finally {
+        setMock.restore()
+      }
+    } finally {
+      unmount()
       loadSpy.mockRestore()
     }
   })

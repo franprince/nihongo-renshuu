@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Trash2, X } from "lucide-react"
 import {
   Dialog,
@@ -11,11 +11,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { LangText } from "@/components/ui/lang-text"
+import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { useAnnounce } from "@/components/ui/live-region"
 import { useReviewDeck, type ReviewDeckEntry } from "@/hooks/use-review-deck"
-import { useI18n, type Language } from "@/lib/i18n"
+import {
+  getReviewDeckStorageErrorAnnouncement,
+  ReviewDeckErrorNotice,
+} from "./review-deck-error-notice"
+import { useI18n } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
+import { resolveKanjiMeaning } from "@/lib/japanese/kanji"
 import type { WordQuestion } from "@/lib/japanese/words"
+import { normalizeLang } from "@/lib/japanese/wordsets"
 import type { KanjiEntry } from "@/types/japanese"
 import { cn } from "@/lib/core"
 
@@ -26,13 +34,8 @@ export interface ReviewDeckManagerDialogProps {
   onOpenChange: (open: boolean) => void
   /** Lock to a single deck on practice pages. Omit on Home to switch between Words and Kanji. */
   kind?: ReviewDeckKind
-  /** Launch review for the active deck. */
-  onStartReview?: (kind: ReviewDeckKind) => void
-}
-
-function resolveKanjiMeaning(entry: KanjiEntry, lang: Language): string | undefined {
-  if (lang === "es") return entry.meaning_es || entry.meaning_en
-  return entry.meaning_en || entry.meaning_es
+  /** Launch review for the active deck, optionally filtered by source. */
+  onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void
 }
 
 export function ReviewDeckManagerDialog({
@@ -50,11 +53,50 @@ export function ReviewDeckManagerDialog({
   const [selectedKind, setSelectedKind] = useState<ReviewDeckKind | null>(null)
   const [filter, setFilter] = useState<SourceFilter>("all")
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [lastFailedAction, setLastFailedAction] = useState<
+    | { kind: ReviewDeckKind; type: "remove"; key: string }
+    | { kind: ReviewDeckKind; type: "clear" }
+    | null
+  >(null)
+
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
+  const allFilterButtonRef = useRef<HTMLButtonElement | null>(null)
+  const clearDeckButtonRef = useRef<HTMLButtonElement | null>(null)
+  const cancelClearButtonRef = useRef<HTMLButtonElement | null>(null)
+  const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>())
+  const focusFrameRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (focusFrameRef.current !== null) {
+        cancelAnimationFrame(focusFrameRef.current)
+      }
+    }
+  }, [])
+
+  const scheduleFocus = (getTarget: () => HTMLElement | null | undefined) => {
+    if (focusFrameRef.current !== null) {
+      cancelAnimationFrame(focusFrameRef.current)
+    }
+    focusFrameRef.current = requestAnimationFrame(() => {
+      focusFrameRef.current = null
+      const target = getTarget()
+      if (
+        target &&
+        target.isConnected &&
+        !("disabled" in target && Boolean((target as HTMLButtonElement).disabled))
+      ) {
+        target.focus()
+      }
+    })
+  }
 
   const defaultKind: ReviewDeckKind = kind ?? (wordsDeck.count > 0 ? "words" : kanjiDeck.count > 0 ? "kanji" : "words")
   const activeKind: ReviewDeckKind = kind ?? selectedKind ?? defaultKind
 
-  const activeItems = activeKind === "words" ? wordsDeck.items : kanjiDeck.items
+  const activeDeck = activeKind === "words" ? wordsDeck : kanjiDeck
+  const activeItems = activeDeck.items
+  const activeStorageError = activeDeck.storageError
   const totalCount = activeItems.length
   const savedCount = activeItems.filter((item) => item.source === "saved").length
   const missedCount = activeItems.filter((item) => item.source === "missed").length
@@ -62,12 +104,24 @@ export function ReviewDeckManagerDialog({
   const filteredItems = filter === "all"
     ? activeItems
     : activeItems.filter((item) => item.source === filter)
+  const activeSource: ReviewItemSource | undefined = filter === "all" ? undefined : filter
+  const reviewButtonKey =
+    filter === "saved"
+      ? "reviewDeck.reviewSaved"
+      : filter === "missed"
+        ? "reviewDeck.reviewMissed"
+        : "reviewDeck.reviewNow"
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
+      if (focusFrameRef.current !== null) {
+        cancelAnimationFrame(focusFrameRef.current)
+        focusFrameRef.current = null
+      }
       setConfirmingClear(false)
       setFilter("all")
       setSelectedKind(null)
+      setLastFailedAction(null)
     }
     onOpenChange(nextOpen)
   }
@@ -76,6 +130,7 @@ export function ReviewDeckManagerDialog({
     setSelectedKind(nextKind)
     setFilter("all")
     setConfirmingClear(false)
+    setLastFailedAction(null)
   }
 
   const handleSelectFilter = (nextFilter: SourceFilter) => {
@@ -84,10 +139,35 @@ export function ReviewDeckManagerDialog({
   }
 
   const handleRemove = (key: string) => {
-    if (activeKind === "words") wordsDeck.remove(key)
-    else kanjiDeck.remove(key)
+    const removedIndex = filteredItems.findIndex((item) => item.key === key)
+    const remainingFiltered = filteredItems.filter((item) => item.key !== key)
+    const nextTotalCount = activeItems.filter((item) => item.key !== key).length
+    const nextKey =
+      remainingFiltered.length > 0
+        ? remainingFiltered[Math.min(Math.max(0, removedIndex), remainingFiltered.length - 1)]?.key
+        : undefined
+
+    const result = activeKind === "words" ? wordsDeck.remove(key) : kanjiDeck.remove(key)
     setConfirmingClear(false)
+    if (!result.persisted) {
+      if (result.error) {
+        setLastFailedAction({ kind: activeKind, type: "remove", key })
+        announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+      }
+      scheduleFocus(() => removeButtonRefs.current.get(key) ?? closeButtonRef.current)
+      return
+    }
+
+    setLastFailedAction(null)
     announce(t("reviewDeck.removedFromReview"))
+
+    scheduleFocus(() => {
+      if (nextKey) {
+        const nextRowButton = removeButtonRefs.current.get(nextKey)
+        if (nextRowButton) return nextRowButton
+      }
+      return nextTotalCount > 0 ? allFilterButtonRef.current : closeButtonRef.current
+    })
   }
 
   const clearConfirmPrompt = t(
@@ -99,15 +179,48 @@ export function ReviewDeckManagerDialog({
     if (totalCount === 0) return
     setConfirmingClear(true)
     announce(clearConfirmPrompt)
+    scheduleFocus(() => cancelClearButtonRef.current)
+  }
+
+  const handleCancelClear = () => {
+    setConfirmingClear(false)
+    scheduleFocus(() => clearDeckButtonRef.current)
   }
 
   const handleConfirmClear = () => {
-    if (activeKind === "words") wordsDeck.clear()
-    else kanjiDeck.clear()
+    const result = activeKind === "words" ? wordsDeck.clear() : kanjiDeck.clear()
     setConfirmingClear(false)
+    if (!result.persisted) {
+      if (result.error) {
+        setLastFailedAction({ kind: activeKind, type: "clear" })
+        announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
+      }
+      scheduleFocus(() => clearDeckButtonRef.current ?? closeButtonRef.current)
+      return
+    }
+
+    setLastFailedAction(null)
     setFilter("all")
     announce(t("reviewDeck.deckCleared"))
+    scheduleFocus(() => closeButtonRef.current)
   }
+
+  const handleDismissStorageError = () => {
+    activeDeck.clearStorageError()
+    setLastFailedAction(null)
+    scheduleFocus(() => closeButtonRef.current)
+  }
+
+  const retryFailedAction =
+    lastFailedAction && lastFailedAction.kind === activeKind
+      ? () => {
+          if (lastFailedAction.type === "remove") {
+            handleRemove(lastFailedAction.key)
+          } else {
+            handleConfirmClear()
+          }
+        }
+      : undefined
 
   const title = activeKind === "words"
     ? t("reviewDeck.dialogTitleWords")
@@ -137,11 +250,12 @@ export function ReviewDeckManagerDialog({
               </DialogDescription>
             </div>
             <Button
+              ref={closeButtonRef}
               type="button"
               variant="ghost"
               size="icon"
               className="size-9 shrink-0 rounded-xl"
-              aria-label={t("practice.close")}
+              aria-label={t("reviewDeck.closeDialog")}
               onClick={() => handleOpenChange(false)}
             >
               <X className="size-4" aria-hidden="true" />
@@ -149,36 +263,29 @@ export function ReviewDeckManagerDialog({
           </header>
 
           {!kind && (
-            <div
-              role="tablist"
-              aria-label={t("reviewDeck.dialogTitle")}
-              className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-muted/25 px-6 py-2.5"
-            >
-              {(["words", "kanji"] as const).map((tabKind) => {
-                const count = tabKind === "words" ? wordsDeck.count : kanjiDeck.count
-                const selected = activeKind === tabKind
-                return (
-                  <button
-                    key={tabKind}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => handleSelectKind(tabKind)}
-                    className={cn(
-                      "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                      selected
-                        ? "bg-card text-foreground shadow-xs ring-1 ring-border"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {t(tabKind === "words" ? "reviewDeck.tabWords" : "reviewDeck.tabKanji", { count })}
-                  </button>
-                )
-              })}
+            <div className="shrink-0 border-b border-border/60 bg-muted/25 px-6 py-2.5">
+              <RadioOptionGroup<ReviewDeckKind>
+                value={activeKind}
+                onValueChange={handleSelectKind}
+                ariaLabel={t("reviewDeck.deckTypeLabel")}
+                className="flex items-center gap-2"
+                optionClassName={(_, selected) =>
+                  cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    selected
+                      ? "bg-card text-foreground shadow-xs ring-1 ring-border"
+                      : "text-muted-foreground hover:text-foreground",
+                  )
+                }
+                options={[
+                  { value: "words", content: t("reviewDeck.tabWords", { count: wordsDeck.count }) },
+                  { value: "kanji", content: t("reviewDeck.tabKanji", { count: kanjiDeck.count }) },
+                ]}
+              />
             </div>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-3 pt-4" role="group" aria-label={t("reviewDeck.dialogTitle")}>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-3 pt-4" role="group" aria-label={t("reviewDeck.filterLabel")}>
             {(
               [
                 { id: "all", label: t("reviewDeck.filterAll", { count: totalCount }) },
@@ -190,6 +297,7 @@ export function ReviewDeckManagerDialog({
               return (
                 <button
                   key={tab.id}
+                  ref={tab.id === "all" ? allFilterButtonRef : undefined}
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectFilter(tab.id)}
@@ -206,6 +314,16 @@ export function ReviewDeckManagerDialog({
             })}
           </div>
 
+          {activeStorageError && (
+            <div className="shrink-0 px-6 pb-2">
+              <ReviewDeckErrorNotice
+                error={activeStorageError}
+                onDismiss={handleDismissStorageError}
+                onRetry={retryFailedAction}
+              />
+            </div>
+          )}
+
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6">
             {filteredItems.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
@@ -217,6 +335,8 @@ export function ReviewDeckManagerDialog({
                   ? (filteredItems as readonly ReviewDeckEntry<WordQuestion>[]).map((item) => {
                       const { word } = item.question
                       if (!word) return null
+                      const resolvedMeaningLang = word.meaningLang ?? normalizeLang(lang)
+                      const meaningLang = resolvedMeaningLang !== lang ? resolvedMeaningLang : undefined
                       return (
                         <li key={item.key} className="flex items-center justify-between gap-4 py-3.5">
                           <div className="min-w-0">
@@ -235,13 +355,17 @@ export function ReviewDeckManagerDialog({
                             </div>
                             {word.meaning && (
                               <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                {word.meaning}
+                                <LangText lang={meaningLang}>{word.meaning}</LangText>
                               </p>
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2.5">
                             <SourceBadge source={item.source} />
                             <Button
+                              ref={(node) => {
+                                if (node) removeButtonRefs.current.set(item.key, node)
+                                else removeButtonRefs.current.delete(item.key)
+                              }}
                               type="button"
                               variant="ghost"
                               size="icon"
@@ -271,15 +395,19 @@ export function ReviewDeckManagerDialog({
                                 </span>
                               )}
                             </div>
-                            {meaning && (
+                            {meaning.text && (
                               <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                {meaning}
+                                <LangText lang={meaning.lang}>{meaning.text}</LangText>
                               </p>
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2.5">
                             <SourceBadge source={item.source} />
                             <Button
+                              ref={(node) => {
+                                if (node) removeButtonRefs.current.set(item.key, node)
+                                else removeButtonRefs.current.delete(item.key)
+                              }}
                               type="button"
                               variant="ghost"
                               size="icon"
@@ -315,17 +443,19 @@ export function ReviewDeckManagerDialog({
                     {t("reviewDeck.clearDeckConfirmAction")}
                   </Button>
                   <Button
+                    ref={cancelClearButtonRef}
                     type="button"
                     variant="ghost"
                     size="sm"
                     className="min-h-9 text-xs"
-                    onClick={() => setConfirmingClear(false)}
+                    onClick={handleCancelClear}
                   >
                     {t("common.cancel")}
                   </Button>
                 </>
               ) : (
                 <Button
+                  ref={clearDeckButtonRef}
                   type="button"
                   variant="outline"
                   size="sm"
@@ -342,13 +472,15 @@ export function ReviewDeckManagerDialog({
               <Button
                 type="button"
                 size="sm"
+                disabled={filteredItems.length === 0}
                 className="ink-button min-h-9 px-4 text-xs font-semibold"
                 onClick={() => {
+                  if (filteredItems.length === 0) return
                   handleOpenChange(false)
-                  onStartReview(activeKind)
+                  onStartReview(activeKind, activeSource)
                 }}
               >
-                {t("reviewDeck.reviewNow", { count: totalCount })}
+                {t(reviewButtonKey, { count: filteredItems.length })}
               </Button>
             )}
           </footer>

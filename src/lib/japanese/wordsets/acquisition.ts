@@ -13,6 +13,30 @@ const downloadingPercent = (received: number, total: number | null) =>
   total && total > 0 ? Math.max(0, Math.min(99, Math.floor((received / total) * 100))) : 0
 const DEFAULT_MANIFEST_CACHE_TTL_MS = 30_000
 
+function areBytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true
+  const { byteLength } = a
+  if (byteLength !== b.byteLength) return false
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const wordCount = Math.floor(byteLength / 4)
+    if (wordCount > 0) {
+      const aWords = new Uint32Array(a.buffer, a.byteOffset, wordCount)
+      const bWords = new Uint32Array(b.buffer, b.byteOffset, wordCount)
+      for (let i = 0; i < wordCount; i++) {
+        if (aWords[i] !== bWords[i]) return false
+      }
+    }
+    for (let i = wordCount * 4; i < byteLength; i++) {
+      if (a[i] !== b[i]) return false
+    }
+    return true
+  }
+  for (let i = 0; i < byteLength; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
 type Options = { consent?: boolean; signal?: AbortSignal; verifyCache?: boolean; tier?: WordsetTier }
 type Operation = { controller: AbortController; promise: Promise<WordSets>; users: number }
 type ManifestOperation = { controller: AbortController; promise: Promise<WordsetManifest>; users: number }
@@ -181,10 +205,11 @@ export class WordsetAcquisition {
     checkAbort(signal)
     if (
       !hasValidEnvelopeShape(saved) ||
+      saved.format !== envelope.format ||
       saved.version !== envelope.version ||
       saved.assetChecksum !== envelope.assetChecksum ||
       saved.bytes.byteLength !== envelope.bytes.byteLength ||
-      !saved.bytes.every((byte, index) => byte === envelope.bytes[index])
+      !areBytesEqual(saved.bytes, envelope.bytes)
     ) {
       this.memory.delete(lang)
       this.confirm(lang, false)

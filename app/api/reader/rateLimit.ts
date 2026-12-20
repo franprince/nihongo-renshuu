@@ -3,6 +3,7 @@
 // for standalone deployments and local development.
 
 import { createHash } from 'node:crypto'
+import { isIP } from 'node:net'
 
 export interface RateLimitRule {
   /** Logical route name used to namespace buckets (e.g. "translate", "spotify"). */
@@ -46,6 +47,8 @@ export const REDIS_FAILURE_THRESHOLD = 3
 export const REDIS_COOLDOWN_BASE_MS = 10_000
 export const REDIS_COOLDOWN_MAX_MS = 60_000
 const MAX_IP_LENGTH = 128
+const DEFAULT_TRUSTED_PROXY_HOPS = 1
+const MAX_TRUSTED_PROXY_HOPS = 16
 
 // Check both bounded windows before charging either. Use a common Redis hash slot.
 const RATE_LIMIT_LUA_SCRIPT = `
@@ -102,16 +105,68 @@ export function hasUnexpectedParams(params: URLSearchParams, allowed: ReadonlySe
   return false
 }
 
+function parseTrustedProxyHops(raw?: string): number {
+  if (!raw) return DEFAULT_TRUSTED_PROXY_HOPS
+  const trimmed = raw.trim()
+  if (!trimmed || !/^\d+$/.test(trimmed)) return DEFAULT_TRUSTED_PROXY_HOPS
+  const hops = Number(trimmed)
+  if (!Number.isSafeInteger(hops) || hops < 1 || hops > MAX_TRUSTED_PROXY_HOPS) {
+    return DEFAULT_TRUSTED_PROXY_HOPS
+  }
+  return hops
+}
+
+function extractRightmostHop(headerValue: string, hops: number): string | null {
+  let end = headerValue.length
+  let remaining = hops
+  while (end > 0) {
+    const comma = headerValue.lastIndexOf(',', end - 1)
+    const token = headerValue.slice(comma + 1, end).trim()
+    if (token.length > 0) {
+      remaining -= 1
+      if (remaining === 0) return token
+    }
+    if (comma === -1) break
+    end = comma
+  }
+  return null
+}
+
+function normalizeValidatedIp(raw: string): string | null {
+  if (raw.length === 0 || raw.length > MAX_IP_LENGTH) return null
+  let candidate = raw.toLowerCase()
+  if (candidate.startsWith('[') && candidate.endsWith(']')) {
+    const unbracketed = candidate.slice(1, -1)
+    if (isIP(unbracketed) !== 6) return null
+    candidate = unbracketed
+  } else if (isIP(candidate) === 0) {
+    return null
+  }
+  if (candidate.startsWith('::ffff:')) {
+    const mappedV4 = candidate.slice(7)
+    if (isIP(mappedV4) === 4) return mappedV4
+  }
+  return candidate
+}
+
 /**
- * Extracts the client IP from trusted platform headers only (ignoring spoofable `X-Forwarded-For`).
- * Falls back to `"unknown"` when running without a trusted proxy (e.g. standalone/local).
+ * Extracts and validates the client IP from trusted proxy headers only.
+ * On Vercel (`VERCEL=1`), reads `x-vercel-forwarded-for` (1 hop). In standalone deployments with
+ * `READER_TRUSTED_IP_HEADER`, parses comma-separated values right-to-left using
+ * `READER_TRUSTED_PROXY_HOPS` (default `1`) so client-supplied leftmost entries cannot be spoofed.
+ * Falls back to `"unknown"` when unconfigured, missing enough hops, or invalid.
  */
-function getClientIp(request?: Request): string {
+export function getClientIp(request?: Request): string {
   if (!request) return 'unknown'
-  const header = process.env.VERCEL === '1' ? 'x-vercel-forwarded-for' : process.env.READER_TRUSTED_IP_HEADER
+  const isVercel = process.env.VERCEL === '1'
+  const header = isVercel ? 'x-vercel-forwarded-for' : process.env.READER_TRUSTED_IP_HEADER?.trim()
   if (!header) return 'unknown'
-  const first = request.headers.get(header)?.split(',')[0]?.trim().toLowerCase()
-  return first && first.length <= MAX_IP_LENGTH ? first : 'unknown'
+  const rawHeader = request.headers.get(header)
+  if (!rawHeader) return 'unknown'
+  const hops = isVercel ? DEFAULT_TRUSTED_PROXY_HOPS : parseTrustedProxyHops(process.env.READER_TRUSTED_PROXY_HOPS)
+  const selected = extractRightmostHop(rawHeader, hops)
+  if (!selected) return 'unknown'
+  return normalizeValidatedIp(selected) ?? 'unknown'
 }
 
 function pruneExpired(entries: WindowEntry[], cutoff: number): void {

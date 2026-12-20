@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { KanjiEntry } from "@/types/japanese"
 import { PracticePageShell } from "../practice-page-shell"
 
@@ -44,6 +45,7 @@ function renderKanjiShell() {
           renderGameCard={sessionProps => (
             <div>
               <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
+              <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
               <button
                 type="button"
                 onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
@@ -96,6 +98,24 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByTestId("review-size").textContent).toBe("1")
   })
 
+  it("restores focus to Start review button when cancelling inline confirmation", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+    const start = screen.getByRole("button", { name: "Review saved & missed" })
+    start.focus()
+    fireEvent.click(start)
+
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    fireEvent.click(cancel)
+
+    await waitFor(() => {
+      expect(document.activeElement === screen.getByRole("button", { name: "Review saved & missed" })).toBe(true)
+    })
+  })
+
   it("persists misses into the kanji deck", async () => {
     await act(async () => { renderKanjiShell() })
     fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
@@ -137,5 +157,111 @@ describe("PracticePageShell review deck", () => {
 
     expect(screen.getByText("1 elemento guardado o fallado para repasar")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Gestionar" })).toBeTruthy()
+  })
+
+  it("shows a single non-intrusive inline warning when background missed-item saves fail and stays dismissed for subsequent misses", async () => {
+    await act(async () => { renderKanjiShell() })
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.getAllByTestId("review-deck-storage-error")).toHaveLength(1)
+      expect(screen.getByTestId("review-deck-storage-error").textContent).toContain(
+        "Could not save your review deck because browser storage is full.",
+      )
+
+      // Dismissing suppresses repeat background warnings during the same session
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("resurfaces the background storage warning after restarting a completed session", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 1, difficulty: "easy" }))
+    await act(async () => { renderKanjiShell() })
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+
+      // Complete the 1-question session and restart via SessionSummaryCard
+      fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
+
+      // A miss in the restarted session should resurface the warning
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("filters ?review=1&source=saved and ?review=1&source=missed and strips both params", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+    window.history.replaceState(null, "", "/kanji?review=1&source=missed")
+
+    await act(async () => { renderKanjiShell() })
+
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("水")
+    expect(window.location.search).toBe("")
+  })
+
+  it("falls back to all deck items for invalid source query values", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+    window.history.replaceState(null, "", "/kanji?review=1&source=invalid")
+
+    await act(async () => { renderKanjiShell() })
+
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(window.location.search).toBe("")
+  })
+
+  it("skips auto-starting review and strips query params when a valid source filter matches zero items", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    window.history.replaceState(null, "", "/kanji?review=1&source=missed")
+
+    await act(async () => { renderKanjiShell() })
+
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(window.location.search).toBe("")
+  })
+
+  it("starts a filtered review inline from ReviewDeckManagerDialog without reloading", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Saved (1)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review saved (1)" }))
+
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("日")
   })
 })

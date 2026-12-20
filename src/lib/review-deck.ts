@@ -1,9 +1,21 @@
-import { isKana, isKatakana, toHiragana, toRomaji } from "wanakana"
 import type { JapaneseWord, KanjiEntry } from "@/types/japanese"
 import type { WordQuestion } from "@/lib/japanese/words"
 
 export type ReviewDeckKind = "words" | "kanji"
 export type ReviewItemSource = "saved" | "missed"
+export type ReviewDeckStorageError = "quota" | "unavailable"
+
+export interface ReviewDeckMutationResult<Kind extends ReviewDeckKind = ReviewDeckKind> {
+  items: ReviewDeckItem<Kind>[]
+  persisted: boolean
+  wrote?: boolean
+  error?: ReviewDeckStorageError
+}
+
+export interface ReviewDeckToggleResult<Kind extends ReviewDeckKind = ReviewDeckKind>
+  extends ReviewDeckMutationResult<Kind> {
+  saved: boolean
+}
 
 export interface ReviewDeckQuestionByKind {
   words: WordQuestion
@@ -17,7 +29,7 @@ export interface ReviewDeckItem<Kind extends ReviewDeckKind = ReviewDeckKind> {
   question: ReviewDeckQuestionByKind[Kind]
 }
 
-export interface ReviewDeckStore<Kind extends ReviewDeckKind = ReviewDeckKind> {
+interface ReviewDeckStore<Kind extends ReviewDeckKind = ReviewDeckKind> {
   version: 1
   items: ReviewDeckItem<Kind>[]
 }
@@ -27,13 +39,39 @@ export const REVIEW_DECK_EVENT = "nihongo-review-deck-updated"
 
 export const reviewDeckKey = (kind: ReviewDeckKind) => `review-deck-${kind}-v1`
 
+export function parseReviewItemSource(value: string | null | undefined): ReviewItemSource | undefined {
+  return value === "saved" || value === "missed" ? value : undefined
+}
+
+export function buildReviewDeckUrl(kind: ReviewDeckKind, source?: ReviewItemSource): string {
+  return source ? `/${kind}?review=1&source=${source}` : `/${kind}?review=1`
+}
+
+export function filterReviewDeckQuestions<Question>(
+  items: readonly { source: ReviewItemSource; question: Question }[],
+  source?: ReviewItemSource,
+): Question[] {
+  const matching = source ? items.filter((item) => item.source === source) : items
+  return matching.map((item) => item.question)
+}
+
+export function getReviewStartedMessageKey(count: number, source?: ReviewItemSource) {
+  if (source === "saved") {
+    return count === 1 ? "reviewDeck.reviewStartedSavedOne" : "reviewDeck.reviewStartedSaved"
+  }
+  if (source === "missed") {
+    return count === 1 ? "reviewDeck.reviewStartedMissedOne" : "reviewDeck.reviewStartedMissed"
+  }
+  return count === 1 ? "reviewDeck.reviewStartedOne" : "reviewDeck.reviewStarted"
+}
+
 export function wordReviewKey(question: WordQuestion): string {
   const word = question.word
   if (!word) return ""
   return `${word.type}:${word.kana}:${word.kanji ?? ""}`
 }
 
-export function kanjiReviewKey(entry: KanjiEntry): string {
+function kanjiReviewKey(entry: KanjiEntry): string {
   return entry.char.trim()
 }
 
@@ -68,7 +106,7 @@ function isValidJapaneseWord(value: unknown): value is JapaneseWord {
   return true
 }
 
-export function isValidWordQuestion(value: unknown): value is WordQuestion {
+function isValidWordQuestion(value: unknown): value is WordQuestion {
   if (!value || typeof value !== "object") return false
   const q = value as Record<string, unknown>
   if (!isValidJapaneseWord(q.word)) return false
@@ -158,8 +196,32 @@ export function readReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewD
   }
 }
 
-function writeReviewDeck<Kind extends ReviewDeckKind>(kind: Kind, items: ReviewDeckItem<Kind>[]): boolean {
-  if (typeof window === "undefined") return false
+type WriteReviewDeckResult =
+  | { persisted: true }
+  | { persisted: false; error: ReviewDeckStorageError }
+
+function classifyStorageError(err: unknown): ReviewDeckStorageError {
+  if (err && typeof err === "object") {
+    const record = err as { name?: unknown; code?: unknown }
+    if (
+      record.name === "QuotaExceededError" ||
+      record.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      record.code === 22 ||
+      record.code === 1014
+    ) {
+      return "quota"
+    }
+  }
+  return "unavailable"
+}
+
+function writeReviewDeck<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  items: ReviewDeckItem<Kind>[],
+): WriteReviewDeckResult {
+  if (typeof window === "undefined") {
+    return { persisted: false, error: "unavailable" }
+  }
   const payload: ReviewDeckStore<Kind> = {
     version: 1,
     items: items.slice(0, MAX_REVIEW_DECK_ITEMS),
@@ -167,9 +229,9 @@ function writeReviewDeck<Kind extends ReviewDeckKind>(kind: Kind, items: ReviewD
   try {
     window.localStorage.setItem(reviewDeckKey(kind), JSON.stringify(payload))
     notifyDeckChange(kind)
-    return true
-  } catch {
-    return false
+    return { persisted: true }
+  } catch (err) {
+    return { persisted: false, error: classifyStorageError(err) }
   }
 }
 
@@ -178,11 +240,11 @@ export function saveReviewItem<Kind extends ReviewDeckKind>(
   question: ReviewDeckQuestionByKind[Kind],
   source: ReviewItemSource,
   now = Date.now(),
-): ReviewDeckItem<Kind>[] {
+): ReviewDeckMutationResult<Kind> {
   const key = reviewItemKey(kind, question)
-  if (!key) return readReviewDeck(kind)
+  if (!key) return { items: readReviewDeck(kind), persisted: false }
   const valid = kind === "words" ? isValidWordQuestion(question) : isValidKanjiEntry(question)
-  if (!valid) return readReviewDeck(kind)
+  if (!valid) return { items: readReviewDeck(kind), persisted: false }
 
   const current = readReviewDeck(kind)
   const keepSaved = current.some((item) => item.key === key && item.source === "saved")
@@ -193,8 +255,11 @@ export function saveReviewItem<Kind extends ReviewDeckKind>(
     question,
   }
   const next = capReviewDeck([nextItem, ...current.filter((item) => item.key !== key)])
-  writeReviewDeck(kind, next)
-  return next
+  const write = writeReviewDeck(kind, next)
+  if (!write.persisted) {
+    return { items: current, persisted: false, error: write.error }
+  }
+  return { items: next, persisted: true }
 }
 
 /** Drops the oldest missed items first, so manual saves outlive a run of misses. */
@@ -217,15 +282,19 @@ export function removeReviewItem<Kind extends ReviewDeckKind>(
   kind: Kind,
   keyOrQuestion: string | ReviewDeckQuestionByKind[Kind],
   onlySource?: ReviewItemSource,
-): ReviewDeckItem<Kind>[] {
+): ReviewDeckMutationResult<Kind> {
   const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
-  if (!key) return readReviewDeck(kind)
+  if (!key) return { items: readReviewDeck(kind), persisted: false }
   const current = readReviewDeck(kind)
   const next = current.filter((item) => item.key !== key || (onlySource !== undefined && item.source !== onlySource))
-  if (next.length !== current.length) {
-    writeReviewDeck(kind, next)
+  if (next.length === current.length) {
+    return { items: current, persisted: true, wrote: false }
   }
-  return next
+  const write = writeReviewDeck(kind, next)
+  if (!write.persisted) {
+    return { items: current, persisted: false, error: write.error }
+  }
+  return { items: next, persisted: true }
 }
 
 export function toggleReviewItem<Kind extends ReviewDeckKind>(
@@ -233,14 +302,16 @@ export function toggleReviewItem<Kind extends ReviewDeckKind>(
   question: ReviewDeckQuestionByKind[Kind],
   source: ReviewItemSource = "saved",
   now = Date.now(),
-): { saved: boolean; items: ReviewDeckItem<Kind>[] } {
+): ReviewDeckToggleResult<Kind> {
   const key = reviewItemKey(kind, question)
-  if (!key) return { saved: false, items: readReviewDeck(kind) }
+  if (!key) return { saved: false, items: readReviewDeck(kind), persisted: false }
   const current = readReviewDeck(kind)
   if (current.some((item) => item.key === key)) {
-    return { saved: false, items: removeReviewItem(kind, key) }
+    const result = removeReviewItem(kind, key)
+    return { ...result, saved: !result.persisted }
   }
-  return { saved: true, items: saveReviewItem(kind, question, source, now) }
+  const result = saveReviewItem(kind, question, source, now)
+  return { ...result, saved: result.persisted }
 }
 
 export function hasReviewItem<Kind extends ReviewDeckKind>(
@@ -252,61 +323,16 @@ export function hasReviewItem<Kind extends ReviewDeckKind>(
   return readReviewDeck(kind).some((item) => item.key === key)
 }
 
-export function clearReviewDeck(kind: ReviewDeckKind): void {
-  writeReviewDeck(kind, [])
+export function clearReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewDeckMutationResult<Kind> {
+  const current = readReviewDeck(kind)
+  const write = writeReviewDeck(kind, [])
+  if (!write.persisted) {
+    return { items: current, persisted: false, error: write.error }
+  }
+  return { items: [], persisted: true }
 }
 
 const KANJI_RE = /[\u4e00-\u9faf\u3400-\u4dbf]/
-
-/** Build a playable WordQuestion from Text Analyzer word data. */
-export function createWordReviewQuestion(input: {
-  kana: string
-  kanji?: string
-  meaning?: string
-}): WordQuestion | null {
-  const kana = input.kana.trim()
-  if (!kana || !isKana(kana)) return null
-  const romaji = toRomaji(kana).trim().toLowerCase()
-  if (!romaji) return null
-  const type: "hiragana" | "katakana" = isKatakana(kana) ? "katakana" : "hiragana"
-  const kanji = input.kanji && KANJI_RE.test(input.kanji) ? input.kanji.trim() : undefined
-  const meaning = input.meaning?.trim() || undefined
-  return {
-    word: {
-      kana,
-      romaji,
-      type,
-      groups: [],
-      ...(kanji ? { kanji } : {}),
-      ...(meaning ? { meaning, meaningLang: "en" as const } : {}),
-    },
-    options: null,
-  }
-}
-
-/** Build a playable KanjiEntry from Text Analyzer kanji data. */
-export function createKanjiReviewEntry(input: {
-  char: string
-  meanings?: string[]
-  onyomi?: string[]
-  kunyomi?: string[]
-  jlpt?: string
-}): KanjiEntry | null {
-  const char = input.char.trim()
-  if (!char) return null
-  const cleanReading = (list?: string[]) =>
-    list?.map((r) => r.replace(/[.-]/g, "").trim()).find((r) => r.length > 0)
-  const onyomi = cleanReading(input.onyomi)
-  const reading = cleanReading(input.kunyomi) ?? (onyomi ? toHiragana(onyomi) : undefined)
-  const meaning_en = input.meanings?.slice(0, 3).join(", ").trim() || undefined
-  const jlpt = input.jlpt ? `jlpt-${input.jlpt.toLowerCase()}` : undefined
-  return {
-    char,
-    ...(meaning_en ? { meaning_en } : {}),
-    ...(reading ? { reading } : {}),
-    ...(jlpt ? { jlpt } : {}),
-  }
-}
 
 /** Find the first kanji character in a string, if any. */
 export function extractFirstKanji(text: string | undefined): string | undefined {
