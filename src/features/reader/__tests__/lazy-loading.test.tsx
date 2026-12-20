@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -113,8 +114,13 @@ describe('ReaderApp lazy dictionary & Kuromoji bootstrap and restCount gating', 
     expect(warmUpSpy).not.toHaveBeenCalled()
   })
 
-  it('triggers loadCore without warmUp when opened with a ?kanji= deep link', async () => {
+  it('triggers loadKanji then background loadCore without warmUp when opened with a ?kanji= deep link', async () => {
     setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    const loadKanjiSpy = spyOn(dictionary, 'loadKanji').mockResolvedValue({
+      words: 'JMdict common',
+      kanji: 'KANJIDIC2',
+      restCount: 0,
+    })
     const loadCoreSpy = spyOn(dictionary, 'loadCore').mockResolvedValue({
       words: 'JMdict common',
       kanji: 'KANJIDIC2',
@@ -131,6 +137,7 @@ describe('ReaderApp lazy dictionary & Kuromoji bootstrap and restCount gating', 
     )
 
     await waitFor(() => {
+      expect(loadKanjiSpy).toHaveBeenCalledTimes(1)
       expect(loadCoreSpy).toHaveBeenCalledTimes(1)
       expect(container.querySelector('[role="progressbar"]') === null).toBe(true)
     })
@@ -782,5 +789,240 @@ describe('compact IME tuple handoff and worker recovery', () => {
     const expected = commonWordTuples(rawCommon)
     expect(derived).toEqual(expected)
     expect(derived.some(([surface]) => surface === '稀語')).toBe(false)
+  })
+})
+
+describe('split loadKanji and ?kanji= deep-link fast path', () => {
+  const sampleKanji = [
+    ['本', ['book', 'present', 'main', 'origin'], ['ホン'], ['もと'], 5, 1, 'N5'],
+  ]
+  const sampleWords: dictionary.RawWord[] = [
+    [['日本'], ['にほん'], [[['noun'], ['Japan'], []]], 1, 'N5'],
+    [['本屋'], ['ほんや'], [[['noun'], ['bookstore'], []]], 1, 'N5'],
+  ]
+  const sampleMeta: dictionary.Meta = { words: 'JMdict common', kanji: 'KANJIDIC2', restCount: 0 }
+
+  function stubNarrowViewport() {
+    const mm = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    vi.stubGlobal('matchMedia', mm)
+    window.matchMedia = mm
+  }
+
+  it('fetches only kanji.json and meta.json in loadKanji, reuses the cached promise in loadCore, and resets on failure or resetDictionary', async () => {
+    let failKanji = true
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      fetched.push(url)
+      if (failKanji && url.endsWith('kanji.json')) return Promise.resolve(new Response('', { status: 503 }))
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleWords))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    // First attempt fails and clears kanjiReady so a retry can succeed.
+    await expect(dictionary.loadKanji()).rejects.toThrow()
+    expect(dictionary.getKanji('本')).toBeUndefined()
+    expect(fetched.some((u) => u.endsWith('words-common.json'))).toBe(false)
+
+    failKanji = false
+    fetched.length = 0
+
+    const meta = await dictionary.loadKanji()
+    expect(meta).toEqual(sampleMeta)
+    expect(dictionary.getKanji('本')?.meanings).toEqual(['book', 'present', 'main', 'origin'])
+    expect(fetched.filter((u) => u.endsWith('kanji.json'))).toHaveLength(1)
+    expect(fetched.filter((u) => u.endsWith('meta.json'))).toHaveLength(1)
+    expect(fetched.some((u) => u.endsWith('words-common.json'))).toBe(false)
+
+    // Subsequent loadCore() reuses kanjiReady and fetches only words-common.json.
+    const coreMeta = await dictionary.loadCore()
+    expect(coreMeta).toEqual(sampleMeta)
+    expect(fetched.filter((u) => u.endsWith('kanji.json'))).toHaveLength(1)
+    expect(fetched.filter((u) => u.endsWith('meta.json'))).toHaveLength(1)
+    expect(fetched.filter((u) => u.endsWith('words-common.json'))).toHaveLength(1)
+
+    // resetDictionary() clears kanjiReady so loadKanji() fetches again.
+    dictionary.resetDictionary()
+    expect(dictionary.getKanji('本')).toBeUndefined()
+    await dictionary.loadKanji()
+    expect(fetched.filter((u) => u.endsWith('kanji.json'))).toHaveLength(2)
+    expect(dictionary.getKanji('本')?.char).toBe('本')
+  })
+
+  it('renders KanjiDetails for ?kanji= while loadCore is pending, then populates example words once loadCore resolves', async () => {
+    stubNarrowViewport()
+    setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    mockLanguages()
+    const warmUpSpy = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    const loadRestSpy = spyOn(dictionary, 'loadRest').mockResolvedValue(0)
+
+    let resolveWords!: (res: Response) => void
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      fetched.push(url)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) {
+        return new Promise<Response>((resolve) => { resolveWords = resolve })
+      }
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Kanji metadata renders and progressbar clears before words-common.json resolves.
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+      expect(container.querySelector('[role="progressbar"]') === null).toBe(true)
+    })
+    expect(screen.getByText('JLPT N5')).toBeInTheDocument()
+    expect(screen.queryByText('bookstore')).toBeNull()
+    expect(warmUpSpy).not.toHaveBeenCalled()
+    expect(loadRestSpy).not.toHaveBeenCalled()
+
+    // Background loadCore starts after kanjiReady, reusing kanji.json and meta.json.
+    await waitFor(() => {
+      expect(fetched.filter((u) => u.endsWith('words-common.json'))).toHaveLength(1)
+    })
+    expect(fetched.filter((u) => u.endsWith('kanji.json'))).toHaveLength(1)
+    expect(fetched.filter((u) => u.endsWith('meta.json'))).toHaveLength(1)
+
+    // Resolving words-common.json populates example words in KanjiDetails.
+    await act(async () => {
+      resolveWords(Response.json(sampleWords))
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('Japan')).toBeInTheDocument()
+      expect(screen.getByText('bookstore')).toBeInTheDocument()
+    })
+  })
+
+  it('keeps rendered kanji metadata visible without loadError if background loadCore fails on a kanji-only link', async () => {
+    stubNarrowViewport()
+    setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(new Response('', { status: 503 }))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
+    expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    expect(screen.queryByText(/dictionary could not be loaded/i)).toBeNull()
+  })
+
+  it('still waits for loadCore before running ?q= analysis even when ?kanji= is also present', async () => {
+    stubNarrowViewport()
+    setUrl('http://localhost/analyzer?q=%E6%9C%AC&kanji=%E6%9C%AC')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    const tokenizeSpy = spyOn(tokenizer, 'tokenize').mockResolvedValue([
+      {
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: '本',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: '本',
+        reading: 'ホン',
+        pronunciation: 'ホン',
+      },
+    ])
+
+    let resolveWords!: (res: Response) => void
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) {
+        return new Promise<Response>((resolve) => { resolveWords = resolve })
+      }
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Kanji metadata renders, but progressbar stays visible and tokenize does not run until loadCore finishes.
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
+    expect(container.querySelector('[role="progressbar"]') !== null).toBe(true)
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveWords(Response.json(sampleWords))
+    })
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalled()
+      expect(container.querySelector('[role="progressbar"]') === null).toBe(true)
+    })
+  })
+
+  it('reduces gzipped payload required before first kanji render from ~810 KB to ~71 KB', async () => {
+    const kanjiBytes = readFileSync('public/reader/data/kanji.json')
+    const metaBytes = readFileSync('public/reader/data/meta.json')
+    const wordsBytes = readFileSync('public/reader/data/words-common.json')
+
+    const kanjiGzip = gzipSync(kanjiBytes).byteLength
+    const metaGzip = gzipSync(metaBytes).byteLength
+    const wordsGzip = gzipSync(wordsBytes).byteLength
+
+    const beforeSplitGzip = wordsGzip + kanjiGzip + metaGzip
+    const afterSplitGzip = kanjiGzip + metaGzip
+
+    expect(afterSplitGzip).toBeLessThan(100 * 1024)
+    expect(beforeSplitGzip).toBeGreaterThan(700 * 1024)
+    expect(beforeSplitGzip - afterSplitGzip).toBe(wordsGzip)
   })
 })

@@ -24,7 +24,7 @@ import {
 } from './components/ResultSkeletons'
 import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
-import { getKanji, loadCore, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
+import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
 import { detectLanguages, hasCachedLanguages, readCachedLanguages, type DetectedLanguages } from './lib/languages'
 import {
@@ -183,6 +183,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const [mode, setMode] = useState<Mode>('auto')
   const [fromModule, setFromModule] = useState<StudyBridgeSource | undefined>(undefined)
   const [meta, setMeta] = useState<Meta>()
+  const [kanjiReady, setKanjiReady] = useState(false)
   const [tokenizerReady, setTokenizerReady] = useState(false)
   const [loadError, setLoadError] = useState<ReaderTranslationKey>()
   const [bootAttempt, setBootAttempt] = useState(0)
@@ -250,9 +251,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }, [])
   // A ?kanji= link is only honoured once the dictionary knows the character.
   const knownLinkKanji = useMemo(() => {
+    void kanjiReady
     void dictVersion
     return linkKanji && getKanji(linkKanji) ? linkKanji : undefined
-  }, [linkKanji, dictVersion])
+  }, [linkKanji, kanjiReady, dictVersion])
   const shownKanji = kanji ?? knownLinkKanji
 
   const retryLoad = () => {
@@ -320,20 +322,20 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       : undefined
   // Empty input or a Spotify link (valid or invalid) shows no analysis; derived here rather than reset from an effect.
   const suppressAnalysis = !input || Boolean(spotifyLink) || Boolean(invalidSpotify)
-  const needsDictionary = ime || Boolean(linkKanji) || Boolean(kanji) || !suppressAnalysis
+  const needsKanji = Boolean(linkKanji) || Boolean(kanji)
+  const needsCore = ime || !suppressAnalysis
   const needsTokenizer = ime || (Boolean(input) && !spotifyLink && !invalidSpotify && resolved !== 'english')
   // In Auto mode, the tab of the detected input type is tinted.
   const detected = mode === 'auto' && input && !spotifyLink && !invalidSpotify ? resolved : undefined
 
-  // Defer dictionary bootstrap until analysis, kanji inspection, or the Japanese IME is active.
+  // Load lightweight kanji metadata first when inspecting a kanji or opening a ?kanji= deep link.
   useEffect(() => {
-    if (!needsDictionary || meta) return
+    if (!needsKanji || kanjiReady) return
     let cancelled = false
-    loadCore()
-      .then((m) => {
+    loadKanji()
+      .then(() => {
         if (cancelled) return
-        setMeta(m)
-        setDictVersion((v) => v + 1)
+        setKanjiReady(true)
       })
       .catch(() => {
         if (!cancelled) setLoadError('reader.dictionaryFailed')
@@ -341,7 +343,27 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     return () => {
       cancelled = true
     }
-  }, [needsDictionary, meta, bootAttempt])
+  }, [needsKanji, kanjiReady, bootAttempt])
+
+  // Defer dictionary bootstrap until analysis or the Japanese IME is active, or load it in the background after kanji metadata is ready for example words.
+  const shouldLoadCore = needsCore || (needsKanji && kanjiReady)
+  useEffect(() => {
+    if (!shouldLoadCore || meta) return
+    let cancelled = false
+    loadCore()
+      .then((m) => {
+        if (cancelled) return
+        setMeta(m)
+        setKanjiReady(true)
+        setDictVersion((v) => v + 1)
+      })
+      .catch(() => {
+        if (!cancelled && needsCore) setLoadError('reader.dictionaryFailed')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [shouldLoadCore, needsCore, meta, bootAttempt])
 
   useEffect(() => {
     if (!meta || meta.restCount === 0) return
@@ -689,7 +711,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     [result],
   )
   const sentenceTranscriptions = result?.kind === 'analysis' ? result.transcriptions : undefined
-  const loading = !loadError && ((needsDictionary && !meta) || (needsTokenizer && !tokenizerReady))
+  const loading = !loadError && ((needsCore && !meta) || (needsKanji && !kanjiReady) || (needsTokenizer && !tokenizerReady))
   const showInputSpinner = loading || busy || spotifyView?.status === 'loading'
   const liveStatus = loading
     ? t('reader.loadingDictionary')
@@ -742,15 +764,16 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
 
   // Wide screens keep the kanji in a side panel; narrow ones open it as a sheet.
   const wide = useSyncExternalStore(subscribeWide, getWideSnapshot, getWideServerSnapshot)
-  // Recomputed when result or dictionary version changes: getKanji only answers once the dictionary has loaded.
+  // Recomputed when result, kanji metadata, or dictionary version changes: getKanji only answers once kanji metadata has loaded.
   const firstKanji = useMemo(() => {
+    void kanjiReady
     void dictVersion
     return result?.kind === 'analysis'
       ? [...result.text].find((c) => getKanji(c))
       : result?.kind === 'english'
         ? [...(result.words[0]?.kanji[0] ?? '')].find((c) => getKanji(c))
         : undefined
-  }, [result, dictVersion])
+  }, [result, kanjiReady, dictVersion])
   const panelKanji = shownKanji ?? firstKanji
   const shouldPreloadKanji = !suppressAnalysis || Boolean(panelKanji ?? linkKanji)
   useEffect(() => {
