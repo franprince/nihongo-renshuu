@@ -122,8 +122,34 @@ async function addWordsChunked(raw: RawWord[], gen: number, budgetMs = INDEX_SLI
 }
 
 // Loads are shared, so a second caller (React StrictMode runs effects twice in development) can't add every word twice.
+let kanjiReady: Promise<Meta> | undefined
 let core: Promise<Meta> | undefined
 let restCount: Promise<number> | undefined
+
+/** Loads the kanji dictionary and metadata; resolves once getKanji() works. */
+export function loadKanji(): Promise<Meta> {
+  if (!kanjiReady) {
+    const promise = loadKanjiOnce().catch((e) => {
+      if (kanjiReady === promise) kanjiReady = undefined
+      throw e
+    })
+    kanjiReady = promise
+  }
+  return kanjiReady
+}
+
+async function loadKanjiOnce(): Promise<Meta> {
+  const gen = dictionaryGeneration
+  const [kanji, meta] = await Promise.all([
+    getJSON<RawKanji[]>('kanji.json'),
+    getJSON<Meta>('meta.json'),
+  ])
+  if (gen !== dictionaryGeneration) return meta
+  for (const [char, meanings, onyomi, kunyomi, strokeCount, grade, jlpt] of kanji) {
+    kanjiByChar.set(char, { char, meanings, onyomi, kunyomi, strokeCount, grade, jlpt })
+  }
+  return meta
+}
 
 /** Loads the common vocabulary and the kanji; resolves once lookups work. */
 export function loadCore(): Promise<Meta> {
@@ -136,19 +162,15 @@ export function loadCore(): Promise<Meta> {
 
 async function loadCoreOnce(): Promise<Meta> {
   const gen = dictionaryGeneration
-  const [common, kanji, meta] = await Promise.all([
+  const [common, meta] = await Promise.all([
     getJSON<RawWord[]>('words-common.json'),
-    getJSON<RawKanji[]>('kanji.json'),
-    getJSON<Meta>('meta.json'),
+    loadKanji(),
   ])
   const start = words.length
   if (!(await addWordsChunked(common, gen))) return meta
   coreWordCount = words.length
   if (common.length > 0 && words.length === start + common.length) {
     coreGlossBatch = { file: 'gloss-common.json', start, count: common.length, status: 'pending' }
-  }
-  for (const [char, meanings, onyomi, kunyomi, strokeCount, grade, jlpt] of kanji) {
-    kanjiByChar.set(char, { char, meanings, onyomi, kunyomi, strokeCount, grade, jlpt })
   }
   return meta
 }
@@ -212,6 +234,7 @@ export function resetDictionary(): void {
   wordsByKanji.clear()
   glossIndexer.reset()
   kanjiIndexer.reset()
+  kanjiReady = undefined
   core = undefined
   restCount = undefined
   strokeBuckets.clear()
