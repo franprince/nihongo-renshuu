@@ -21,3 +21,6 @@ export function normalizeGlossTrimmed(g: string): string
 export function buildPreNormalizedGlosses(
   rawWords: [string[], string[], [string[], string[], string[]][], number, string, string[]?][],
 ): string[][][]
+export function buildGlossArtifact(
+  rawWords: [string[], string[], [string[], string[], string[]][], number, string, string[]?][],
+): { source: string; json: string }

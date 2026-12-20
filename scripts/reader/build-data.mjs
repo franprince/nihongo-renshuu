@@ -178,10 +178,13 @@ export function buildPreNormalizedGlosses(rawWords) {
 }
 
 // The word and gloss files can be cached independently across deployments.
-function glossFile(rawWords) {
+export function buildGlossArtifact(rawWords) {
   const original = rawWords.map((word) => word[2].map((sense) => sense[1]))
   const source = createHash('sha256').update(JSON.stringify(original)).digest('hex')
-  return JSON.stringify({ source, glosses: buildPreNormalizedGlosses(rawWords) })
+  return {
+    source,
+    json: JSON.stringify({ source, glosses: buildPreNormalizedGlosses(rawWords) }),
+  }
 }
 
 async function main() {
@@ -297,10 +300,12 @@ async function main() {
   // Common words load first; the rest of JMdict streams in afterwards.
   const common = words.filter((w) => w[3] & COMMON)
   const rest = words.filter((w) => !(w[3] & COMMON))
+  const commonGloss = buildGlossArtifact(common)
+  const restGloss = buildGlossArtifact(rest)
   writeFileSync(join(out, 'words-common.json'), JSON.stringify(common))
   writeFileSync(join(out, 'words-rest.json'), JSON.stringify(rest))
-  writeFileSync(join(out, 'gloss-common.json'), glossFile(common))
-  writeFileSync(join(out, 'gloss-rest.json'), glossFile(rest))
+  writeFileSync(join(out, 'gloss-common.json'), commonGloss.json)
+  writeFileSync(join(out, 'gloss-rest.json'), restGloss.json)
 
   const { kanji } = bundled.datasets
   writeFileSync(
@@ -328,6 +333,10 @@ async function main() {
       words: source,
       kanji: `KANJIDIC2 / KanjiVG (${bundled.version.split(' / ')[1]})`,
       restCount: rest.length,
+      glossDigests: {
+        common: commonGloss.source,
+        rest: restGloss.source,
+      },
     }),
   )
 
