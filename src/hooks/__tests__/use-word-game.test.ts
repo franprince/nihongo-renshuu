@@ -649,7 +649,7 @@ describe("Words load errors and retry", () => {
 })
 
 describe("Words keyboard shortcuts", () => {
-    it("selects options with keys 1-3 on idle body focus or inside [data-game-card], ignores outside controls, and advances with Enter in guess mode", async () => {
+    it("selects options with keys 1-3 only when focused inside [data-game-card], ignores idle body focus and outside controls, and advances with Enter in guess mode", async () => {
         const getChar = spyOn(words, "getRandomCharacter")
             .mockResolvedValueOnce(word("a"))
             .mockResolvedValueOnce(word("i"))
@@ -679,29 +679,36 @@ describe("Words keyboard shortcuts", () => {
             expect(result.current.feedback).toBeNull()
             expect(result.current.selectedOption).toBeNull()
 
-            // Idle focus on document.body; out-of-range digits and modifier keys are ignored
+            // Digits on idle document.body focus are ignored
             ;(document.activeElement as HTMLElement | null)?.blur()
             await act(async () => {
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }))
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }))
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true }))
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "3", altKey: true, bubbles: true }))
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
             })
             expect(result.current.feedback).toBeNull()
             expect(result.current.selectedOption).toBeNull()
 
-            // Key "2" selects and submits options[1] on idle document.body focus
+            // Focus inside [data-game-card]; out-of-range digits and modifier keys are ignored
+            card.focus()
+            await act(async () => {
+                card.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }))
+                card.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
+                card.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }))
+                card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true }))
+                card.dispatchEvent(new KeyboardEvent("keydown", { key: "3", altKey: true, bubbles: true }))
+            })
+            expect(result.current.feedback).toBeNull()
+            expect(result.current.selectedOption).toBeNull()
+
+            // Key "2" selects and submits options[1] when focused inside [data-game-card]
             const secondOption = result.current.options![1]!
             await act(async () => {
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+                card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
             })
             expect(result.current.selectedOption).toBe(secondOption)
             expect(result.current.userInput).toBe(secondOption)
             expect(result.current.feedback).toBe(secondOption === "a" ? "correct" : "incorrect")
 
             // Digits after feedback do not change selection
-            card.focus()
             await act(async () => {
                 card.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
             })
