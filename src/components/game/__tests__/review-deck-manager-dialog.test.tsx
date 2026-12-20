@@ -34,11 +34,13 @@ const kanji = (char: string, reading: string, meaning_en?: string, meaning_es?: 
 function renderDialog({
   lang = "en",
   kind,
+  initialFilter,
   onStartReview = mock(),
   onOpenChange = mock(),
 }: {
   lang?: Language
   kind?: "words" | "kanji"
+  initialFilter?: "all" | "saved" | "missed"
   onStartReview?: (kind: "words" | "kanji", source?: "saved" | "missed") => void
   onOpenChange?: (open: boolean) => void
 } = {}) {
@@ -49,6 +51,7 @@ function renderDialog({
           open
           onOpenChange={onOpenChange}
           kind={kind}
+          initialFilter={initialFilter}
           onStartReview={onStartReview}
         />
       </LiveAnnouncerProvider>
@@ -444,5 +447,40 @@ describe("ReviewDeckManagerDialog", () => {
     } finally {
       clearMock.restore()
     }
+  })
+
+  it("pre-selects the filter tab matching initialFilter on mount and when reopened", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu", "beef / cow"), "missed", 2)
+
+    renderDialog({ kind: "words", initialFilter: "saved" })
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Saved (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(dialog).getByText("れんしゅう")).toBeTruthy()
+    expect(within(dialog).queryByText("ぎゅう")).toBeNull()
+
+    cleanup()
+
+    const onOpenChange = mock()
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReviewDeckManagerDialog open={false} onOpenChange={onOpenChange} kind="words" initialFilter="all" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReviewDeckManagerDialog open onOpenChange={onOpenChange} kind="words" initialFilter="missed" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    const reopenedDialog = screen.getByRole("dialog")
+    expect(within(reopenedDialog).getByRole("button", { name: "Missed (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(reopenedDialog).getByText("ぎゅう")).toBeTruthy()
+    expect(within(reopenedDialog).queryByText("れんしゅう")).toBeNull()
   })
 })

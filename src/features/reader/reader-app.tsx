@@ -706,6 +706,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setKanji(undefined)
     setLinkKanji(undefined)
   }, [])
+  const closeStandaloneKanji = useCallback(() => {
+    closeKanji()
+    textarea.current?.focus()
+  }, [closeKanji])
 
   const words = useMemo(
     () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
@@ -1206,7 +1210,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               <h2 id={standaloneKanjiHeadingId} className="font-hand text-lg font-semibold">{t('reader.kanji')}</h2>
               {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[15px] text-primary">漢字</span>}
             </div>
-            <IconButton label={t('reader.close')} onClick={closeKanji}>
+            <IconButton label={t('reader.close')} onClick={closeStandaloneKanji}>
               <X className="size-4" />
             </IconButton>
           </div>
