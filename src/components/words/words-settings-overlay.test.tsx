@@ -210,4 +210,21 @@ describe("Words settings drafts", () => {
         expect(alertRegion!.compareDocumentPosition(kanaButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(screen.getByRole("button", { name: "Save Settings" })).toBeDisabled()
     })
+
+    it("renders a flat four-section h3 hierarchy in Custom mode", () => {
+        render(
+            <I18nProvider initialLang="en">
+                <WordsSettingsOverlay {...base} mode="custom" open onOpenChange={mock()} onApply={mock()} />
+            </I18nProvider>,
+        )
+
+        const level3Headings = screen.getAllByRole("heading", { level: 3 }).map(heading => heading.textContent)
+        expect(level3Headings).toEqual([
+            en["practice.subject"],
+            en["practice.advanced"],
+            en["practice.format"],
+            en["practice.length"],
+        ])
+        expect(screen.getByRole("heading", { level: 4, name: en.characters })).toBeTruthy()
+    })
 })
