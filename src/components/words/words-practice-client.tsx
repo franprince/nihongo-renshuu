@@ -26,6 +26,7 @@ import {
 } from "@/lib/review-deck"
 import { usePracticePreferences } from "@/hooks/use-practice-preferences"
 import { useHydrated } from "@/hooks/use-hydrated"
+import { useMissedReviewPersistence } from "@/hooks/use-missed-review-persistence"
 import { useReviewDeck } from "@/hooks/use-review-deck"
 import { useSessionProgress } from "@/hooks/use-session-progress"
 import { useMobileWordset } from "@/hooks/use-mobile-wordset"
@@ -100,18 +101,16 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     persisting, wordsetSizeLabel, setGameType, confirmWordMode, cancelConfirm,
   } = useMobileWordset(lang, undefined, settings.gameType)
   const wordsDeck = useReviewDeck("words")
-  const { save: saveWord, removeMissed: removeMissedWord, items: deckItems, clearStorageError } = wordsDeck
-  const backgroundErrorDismissedRef = useRef(false)
+  const { removeMissed: removeMissedWord, items: deckItems } = wordsDeck
   const initialWord = initialQuestion?.question.word
-  const onPersistMissed = useCallback((question: WordQuestion) => {
-    if (gameType === "words" && question.word !== initialWord) {
-      saveWord(question, "missed", { recordError: !backgroundErrorDismissedRef.current })
-    }
-  }, [gameType, saveWord, initialWord])
-  const handleDismissStorageError = useCallback(() => {
-    backgroundErrorDismissedRef.current = true
-    clearStorageError()
-  }, [clearStorageError])
+  const shouldPersistMissed = useCallback(
+    (question: WordQuestion) => gameType === "words" && question.word !== initialWord,
+    [gameType, initialWord],
+  )
+  const { onPersistMissed, handleDismissStorageError, resetDismissal } = useMissedReviewPersistence({
+    deck: wordsDeck,
+    shouldPersist: shouldPersistMissed,
+  })
   const session = useSessionProgress<WordQuestion>({
     t,
     basePoints: 1,
@@ -123,8 +122,8 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   })
   const { startReviewWith, resetSession, updatePacing } = session
   useEffect(() => {
-    backgroundErrorDismissedRef.current = false
-  }, [session.sessionId])
+    resetDismissal()
+  }, [session.sessionId, resetDismissal])
 
   const [characterGroups, setCharacterGroups] = useState<CharacterGroup[]>(() => initialCharacterGroups ?? [])
   const [groupsReady, setGroupsReady] = useState(() => Boolean(initialCharacterGroups?.length))
@@ -178,10 +177,10 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   const currentPlayMode = session.reviewing ? settings.playMode : session.playMode
 
   const reset = useCallback((mode?: "infinite" | "session", count?: number) => {
-    backgroundErrorDismissedRef.current = false
+    resetDismissal()
     resetSession(mode, count)
     setIncorrectChars(new Map())
-  }, [resetSession])
+  }, [resetDismissal, resetSession])
 
   const exitReview = useCallback(() => {
     reset(settings.playMode, settings.targetCount)

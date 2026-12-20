@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
@@ -34,30 +35,32 @@ function renderKanjiShell() {
   return render(
     <ThemeProvider>
       <I18nProvider initialLang="en">
-        <PracticePageShell<"kanji", KanjiEntry>
-          kind="kanji"
-          kicker="漢字の練習"
-          titleKey="kanjiTitle"
-          subtitleKey="kanjiSubtitle"
-          reviewDeck="kanji"
-          formatConfiguration={settings => settings.difficulty}
-          renderSubjectSettings={() => null}
-          renderGameCard={sessionProps => (
-            <div>
-              <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
-              <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
-              <button
-                type="button"
-                onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
-              >
-                Answer once
-              </button>
-              <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
-                Miss 月
-              </button>
-            </div>
-          )}
-        />
+        <LiveAnnouncerProvider>
+          <PracticePageShell<"kanji", KanjiEntry>
+            kind="kanji"
+            kicker="漢字の練習"
+            titleKey="kanjiTitle"
+            subtitleKey="kanjiSubtitle"
+            reviewDeck="kanji"
+            formatConfiguration={settings => settings.difficulty}
+            renderSubjectSettings={() => null}
+            renderGameCard={sessionProps => (
+              <div>
+                <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
+                <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
+                <button
+                  type="button"
+                  onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
+                >
+                  Answer once
+                </button>
+                <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
+                  Miss 月
+                </button>
+              </div>
+            )}
+          />
+        </LiveAnnouncerProvider>
       </I18nProvider>
     </ThemeProvider>,
   )
@@ -210,6 +213,52 @@ describe("PracticePageShell review deck", () => {
       // A miss in the restarted session should resurface the warning
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("announces background missed-item storage errors politely once and suppresses repeats until restart", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 1, difficulty: "easy" }))
+    let rendered!: ReturnType<typeof renderKanjiShell>
+    await act(async () => { rendered = renderKanjiShell() })
+    const politeTexts = () =>
+      Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+        slot => slot.textContent ?? "",
+      )
+    const assertiveTexts = () =>
+      Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="alert"]')).map(
+        slot => slot.textContent ?? "",
+      )
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    const expectedAnnouncement =
+      "Could not save your review deck because browser storage is full. Remove items from your review deck that you no longer need, then try again. Clearing site data would delete the entire deck."
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+      expect(assertiveTexts()).toEqual(["", ""])
+
+      // A second miss while the same warning is visible does not repeat the announcement
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+
+      // Dismissing suppresses further announcements for the session
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+
+      // Restarting the session allows the warning to announce again
+      fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toContain(expectedAnnouncement)
     } finally {
       setMock.restore()
     }

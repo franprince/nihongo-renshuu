@@ -38,6 +38,7 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
   }))
   const selectAll = () => update(current => ({ ...current, selectedGroups: characterGroups.map(group => group.id) }))
   const deselectAll = () => update(current => ({ ...current, selectedGroups: [] }))
+  const isUnlimited = filter.maxLength > 10
 
   return (
     <section
@@ -49,7 +50,7 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2">
-          <h3 className="text-xs font-medium tracking-[0.2em]">{t("characters")}</h3>
+          <h4 className="text-sm font-medium">{t("characters")}</h4>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={selectAll} className="text-sm min-h-11 px-3 bg-secondary hover:bg-muted">{t("selectAll")}</Button>
@@ -74,21 +75,23 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
                 {gameType === "words" ? t("settings.wordLength") : t("settings.characterLength")}
               </h4>
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    update(prev => ({ ...prev, minLength: 1, maxLength: 100 }));
-                  }}
-                  className="text-sm min-h-11 px-3 bg-secondary hover:bg-muted"
-                >
-                  {t("settings.any") || "Any"}
-                </Button>
+                {!isUnlimited && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      update(prev => ({ ...prev, minLength: 1, maxLength: 100 }));
+                    }}
+                    className="text-sm min-h-11 px-3 bg-secondary hover:bg-muted"
+                  >
+                    {t("settings.any") || "Any"}
+                  </Button>
+                )}
                 <span className="flex items-center gap-1 text-sm font-medium tabular-nums bg-primary-soft text-primary-soft-foreground px-2 py-1.5 rounded-lg border border-primary/20 transition-all duration-300">
-                  {filter.maxLength > 10 ? (
+                  {isUnlimited ? (
                     <>
                       <LucideInfinity className="w-3 h-3" />
                       <span className="text-sm">{t("settings.any") || "Any"}</span>
@@ -141,7 +144,7 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
                     className={cn(
                       "flex aspect-square w-full items-center justify-center p-0 rounded-2xl border transition-all relative overflow-hidden",
                       isSelected
-                        ? "bg-primary text-primary-foreground border-primary z-10"
+                        ? "bg-primary text-primary-foreground border-primary"
                         : "bg-secondary border-border text-muted-foreground hover:bg-muted"
                     )}
                   >
