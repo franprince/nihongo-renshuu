@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
@@ -1089,6 +1090,51 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
       expect(screen.queryByText('day, sun, Japan')).toBeNull()
       expect(screen.queryByRole('heading', { name: 'Kanji' })).toBeNull()
     })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+  })
+
+  it('restores focus to the reader textarea when closing the standalone desktop kanji card via keyboard', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleWords))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    })
+
+    const user = userEvent.setup()
+    const closeButton = screen.getByRole('button', { name: 'Close' })
+    const textarea = screen.getByRole('textbox')
+
+    closeButton.focus()
+    expect(document.activeElement === closeButton).toBe(true)
+
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Kanji' })).toBeNull()
+    })
+    expect(document.activeElement === textarea).toBe(true)
     await waitFor(() => {
       expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
     })
