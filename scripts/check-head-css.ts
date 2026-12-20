@@ -1,6 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process"
 import { access, readFile } from "node:fs/promises"
-import { createServer } from "node:net"
 import path from "node:path"
 import { gzipSync } from "node:zlib"
 
@@ -95,72 +93,6 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.unref()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      const port = typeof address === "object" && address ? address.port : 0
-      server.close(err => (err ? reject(err) : resolve(port)))
-    })
-  })
-}
-
-async function startTempServer(rootDir: string): Promise<{ baseUrl: string; stop: () => Promise<void> }> {
-  const port = await getFreePort()
-  const baseUrl = `http://127.0.0.1:${port}`
-  const standaloneServer = path.join(rootDir, ".next", "standalone", "server.js")
-  const child: ChildProcess = spawn("node", [standaloneServer], {
-    cwd: rootDir,
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      HOSTNAME: "127.0.0.1",
-      PORT: String(port),
-    },
-    stdio: "ignore",
-  })
-
-  const stop = async () => {
-    if (child.exitCode === null && !child.killed) {
-      child.kill("SIGTERM")
-      await new Promise<void>(resolve => {
-        const timer = setTimeout(() => {
-          if (child.exitCode === null) child.kill("SIGKILL")
-          resolve()
-        }, 5000)
-        child.once("exit", () => {
-          clearTimeout(timer)
-          resolve()
-        })
-      })
-    }
-  }
-
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`Temporary Next.js server exited early with code ${child.exitCode}`)
-    }
-    try {
-      const res = await fetch(`${baseUrl}/api/health`, {
-        signal: AbortSignal.timeout(Math.max(1, Math.min(2000, deadline - Date.now()))),
-        redirect: "error",
-      })
-      await res.body?.cancel()
-      if (res.ok) return { baseUrl, stop }
-    } catch {
-      // server still starting
-    }
-    await new Promise(resolve => setTimeout(resolve, 150))
-  }
-
-  await stop()
-  throw new Error("Timed out waiting for temporary Next.js server to start")
-}
-
 export async function readAuditHtml(route: string, response: Response): Promise<string> {
   const expected = route === "/_not-found" ? 404 : 200
   const contentType = response.headers.get("content-type") ?? ""
@@ -177,25 +109,25 @@ export async function auditPrerenderedHeadCss(rootDir = process.cwd()): Promise<
   const appServerDir = path.join(rootDir, ".next", "server", "app")
   const publicFontsDir = path.resolve(rootDir, "public", "fonts")
   const results: RouteCssAudit[] = []
-  let tempServer: { baseUrl: string; stop: () => Promise<void> } | null = null
 
-  try {
-    for (const { route, htmlFile } of PRERENDERED_ROUTES) {
-      const htmlPath = path.join(appServerDir, htmlFile)
-      let html: string
-      if (await fileExists(htmlPath)) {
-        html = await readFile(htmlPath, "utf8")
-      } else {
-        if (!tempServer) {
-          tempServer = await startTempServer(rootDir)
-        }
-        const requestPath = route === "/_not-found" ? "/__head_css_audit_not_found__" : route
-        const response = await fetch(`${tempServer.baseUrl}${requestPath}`, {
-          redirect: "error",
-          signal: AbortSignal.timeout(15000),
-        })
-        html = await readAuditHtml(route, response)
-      }
+  for (const { route, htmlFile } of PRERENDERED_ROUTES) {
+    const htmlPath = path.join(appServerDir, htmlFile)
+    if (!(await fileExists(htmlPath))) {
+      results.push({
+        route,
+        stylesheets: [],
+        rawBytes: 0,
+        gzipBytes: 0,
+        bootstrapCjkHrefs: [],
+        bootstrapCjkCoreRawBytes: 0,
+        bootstrapCjkCoreGzipBytes: 0,
+        bootstrapCjkExtendedRawBytes: 0,
+        bootstrapCjkExtendedGzipBytes: 0,
+        violations: [`Missing prerendered HTML file on disk: .next/server/app/${htmlFile}`],
+      })
+      continue
+    }
+    const html = await readFile(htmlPath, "utf8")
       const hrefs = extractHeadStylesheetHrefs(html)
       const bootstrapCjkHrefs = extractBootstrapCjkStylesheetHrefs(html)
       const violations: string[] = []
@@ -291,23 +223,18 @@ export async function auditPrerenderedHeadCss(rootDir = process.cwd()): Promise<
         }
       }
 
-      results.push({
-        route,
-        stylesheets: hrefs,
-        rawBytes,
-        gzipBytes,
-        bootstrapCjkHrefs,
-        bootstrapCjkCoreRawBytes,
-        bootstrapCjkCoreGzipBytes,
-        bootstrapCjkExtendedRawBytes,
-        bootstrapCjkExtendedGzipBytes,
-        violations,
-      })
-    }
-  } finally {
-    if (tempServer) {
-      await tempServer.stop()
-    }
+    results.push({
+      route,
+      stylesheets: hrefs,
+      rawBytes,
+      gzipBytes,
+      bootstrapCjkHrefs,
+      bootstrapCjkCoreRawBytes,
+      bootstrapCjkCoreGzipBytes,
+      bootstrapCjkExtendedRawBytes,
+      bootstrapCjkExtendedGzipBytes,
+      violations,
+    })
   }
 
   return results

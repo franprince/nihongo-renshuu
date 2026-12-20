@@ -13,7 +13,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN bun run wordset:publish && bun run reader:data && bun run fonts:publish && bun --bun next build
+RUN bun run wordset:publish && bun run reader:data && bun run fonts:publish && bun --bun next build && bun run csp:hashes
 
 # ---- Stage 3: Production runner ----
 FROM oven/bun:1.4.2-slim AS runner
@@ -31,6 +31,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/.next/csp-hashes.json ./.next/csp-hashes.json
 
 USER nextjs
 

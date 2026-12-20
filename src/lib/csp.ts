@@ -1,30 +1,39 @@
-export const NONCE_HEADER = "x-nonce"
+export const CSP_HASH_MANIFEST_FILENAME = "csp-hashes.json"
 
-/**
- * Generates a cryptographically random 128-bit base64 nonce for CSP.
- */
-export function generateCspNonce(): string {
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  let binary = ""
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]!)
-  }
-  return btoa(binary)
+export interface CspHashManifest {
+  generatedAt: string
+  routes: Record<string, string[]>
+}
+
+export interface RouteCspLookup {
+  routes: Map<string, string>
+  fallback: string
 }
 
 /**
- * Builds the per-request Content-Security-Policy header value using a nonce
- * and `'strict-dynamic'` for script execution.
+ * Normalizes a request pathname so it matches keys in the build-time CSP manifest.
+ */
+export function normalizeRoutePathname(pathname: string): string {
+  if (!pathname || pathname === "/") return "/"
+  const trimmed = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname
+  return trimmed || "/"
+}
+
+/**
+ * Builds a Content-Security-Policy header value using build-time SHA-256 hashes
+ * for inline scripts and `'self'` for same-origin external script chunks.
  */
 export function buildContentSecurityPolicy(
-  nonce: string,
+  scriptHashes: readonly string[] = [],
   isDev = process.env.NODE_ENV === "development",
 ): string {
+  const formattedHashes = scriptHashes.map(hash =>
+    hash.startsWith("'") && hash.endsWith("'") ? hash : `'${hash}'`,
+  )
+
   const scriptSrc = [
     "'self'",
-    `'nonce-${nonce}'`,
-    "'strict-dynamic'",
+    ...formattedHashes,
     ...(isDev ? ["'unsafe-eval'"] : []),
     "https://va.vercel-scripts.com",
   ].join(" ")
@@ -41,4 +50,26 @@ export function buildContentSecurityPolicy(
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
   ].join("; ")
+}
+
+/**
+ * Precomputes per-route Content-Security-Policy headers from a build-time hash manifest.
+ */
+export function buildRouteCspLookup(
+  manifest: CspHashManifest | null,
+  isDev = process.env.NODE_ENV === "development",
+): RouteCspLookup {
+  const routes = new Map<string, string>()
+
+  if (manifest?.routes) {
+    for (const [route, hashes] of Object.entries(manifest.routes)) {
+      const normalized = normalizeRoutePathname(route)
+      routes.set(normalized, buildContentSecurityPolicy(hashes, isDev))
+    }
+  }
+
+  const fallback =
+    routes.get("/_not-found") ?? buildContentSecurityPolicy([], isDev)
+
+  return { routes, fallback }
 }

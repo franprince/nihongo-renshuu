@@ -1,11 +1,16 @@
-import { describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it } from "bun:test"
+import { createHash } from "node:crypto"
 import { NextRequest } from "next/server"
 import nextConfig from "../../../next.config.mjs"
-import { config, proxy } from "../../../proxy"
+import { config, proxy, setCspManifestForTests } from "../../../proxy"
+import {
+    extractInlineScriptHashes,
+    htmlFileToRoute,
+} from "../../../scripts/generate-csp-hashes"
 import {
     buildContentSecurityPolicy,
-    generateCspNonce,
-    NONCE_HEADER,
+    normalizeRoutePathname,
+    type CspHashManifest,
 } from "../csp"
 
 const setNodeEnv = (value: string | undefined) => {
@@ -15,8 +20,9 @@ const setNodeEnv = (value: string | undefined) => {
 }
 
 describe("next.config.mjs security headers", () => {
-    it("disables the X-Powered-By header", () => {
+    it("disables the X-Powered-By header and enables SHA-256 SRI", () => {
         expect(nextConfig.poweredByHeader).toBe(false)
+        expect(nextConfig.experimental?.sri).toEqual({ algorithm: "sha256" })
     })
 
     it("configures baseline security headers and HSTS in production while preserving static cache rules", async () => {
@@ -65,33 +71,76 @@ describe("next.config.mjs security headers", () => {
     })
 })
 
-describe("per-request nonce-based CSP and proxy", () => {
-    it("covers HTML routes independently of prefetch hints and preserves the asset exclusions", () => {
+describe("build-time SHA-256 hash-based CSP and proxy", () => {
+    afterEach(() => {
+        setCspManifestForTests(undefined)
+    })
+
+    it("excludes static metadata routes, static assets, and prefetch requests in proxy matcher", () => {
         expect(config.matcher).toHaveLength(1)
-        const source = config.matcher[0]
-        if (typeof source !== "string") throw new Error("Expected a path-only matcher")
-        const route = new RegExp(`^${source}$`)
-        for (const path of ["/", "/analyzer", "/apiary", "/words"]) {
+        const matcher = config.matcher[0]
+        if (!matcher || typeof matcher === "string") {
+            throw new Error("Expected an object matcher with missing prefetch headers")
+        }
+
+        const route = new RegExp(`^${matcher.source}$`)
+        for (const path of ["/", "/words", "/kanji", "/numbers", "/dates", "/analyzer", "/apiary"]) {
             expect(route.test(path)).toBe(true)
         }
-        for (const path of ["/api/health", "/_next/static/site.js", "/fonts/core.css", "/kanji-n5.json"]) {
+        for (const path of [
+            "/api/health",
+            "/_next/static/site.js",
+            "/_next/image",
+            "/favicon.ico",
+            "/robots.txt",
+            "/sitemap.xml",
+            "/manifest.webmanifest",
+            "/icon.svg",
+            "/opengraph-image",
+            "/wordsets/manifest.json",
+            "/fonts/core.css",
+            "/reader/data/jmdict.json",
+            "/kanji-n5.json",
+        ]) {
             expect(route.test(path)).toBe(false)
         }
+
+        expect(matcher.missing).toEqual([
+            { type: "header", key: "next-router-prefetch" },
+            { type: "header", key: "purpose", value: "prefetch" },
+        ])
     })
 
-    it("generates distinct base64 nonces on consecutive calls", () => {
-        const first = generateCspNonce()
-        const second = generateCspNonce()
+    it("extracts SHA-256 hashes only for executable inline scripts", () => {
+        const themeScript = "document.documentElement.dataset.theme='notebook';"
+        const rscScript = "self.__next_f.push([1,\"hello\"]);"
+        const expectedThemeHash = `sha256-${createHash("sha256").update(themeScript, "utf8").digest("base64")}`
+        const expectedRscHash = `sha256-${createHash("sha256").update(rscScript, "utf8").digest("base64")}`
 
-        expect(first).toMatch(/^[A-Za-z0-9+/]+=*$/)
-        expect(second).toMatch(/^[A-Za-z0-9+/]+=*$/)
-        expect(first.length).toBeGreaterThanOrEqual(22)
-        expect(first).not.toBe(second)
+        const html = [
+            "<!doctype html><html><head>",
+            `<script>${themeScript}</script>`,
+            `<script src="/_next/static/chunks/main.js" integrity="sha256-external"></script>`,
+            `<script type="application/ld+json">{"@context":"https://schema.org"}</script>`,
+            `<script type="application/json">{"ignored":true}</script>`,
+            `<script></script>`,
+            "</head><body>",
+            `<script>${rscScript}</script>`,
+            `<script type="text/javascript">${rscScript}</script>`,
+            "</body></html>",
+        ].join("")
+
+        expect(extractInlineScriptHashes(html)).toEqual([expectedThemeHash, expectedRscHash])
+        expect(htmlFileToRoute("index.html")).toBe("/")
+        expect(htmlFileToRoute("words.html")).toBe("/words")
+        expect(htmlFileToRoute("_not-found.html")).toBe("/_not-found")
+        expect(normalizeRoutePathname("/words/")).toBe("/words")
+        expect(normalizeRoutePathname("/")).toBe("/")
     })
 
-    it("builds a strict production CSP without unsafe-inline or unsafe-eval in script-src", () => {
-        const nonce = "testNonceValue123456=="
-        const csp = buildContentSecurityPolicy(nonce, false)
+    it("builds a strict production CSP with SHA-256 hashes and without unsafe-inline, unsafe-eval, or strict-dynamic", () => {
+        const hashes = ["sha256-abc123==", "sha256-def456=="]
+        const csp = buildContentSecurityPolicy(hashes, false)
 
         expect(csp).toContain("default-src 'self'")
         expect(csp).toContain("frame-ancestors 'none'")
@@ -106,9 +155,11 @@ describe("per-request nonce-based CSP and proxy", () => {
             "connect-src 'self' https://open.spotify.com https://va.vercel-scripts.com",
         )
         expect(csp).toContain(
-            `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://va.vercel-scripts.com`,
+            "script-src 'self' 'sha256-abc123==' 'sha256-def456==' https://va.vercel-scripts.com",
         )
         expect(csp).not.toContain("'unsafe-eval'")
+        expect(csp).not.toContain("'strict-dynamic'")
+        expect(csp).not.toContain("'nonce-")
         expect(csp).toContain("style-src 'self' 'unsafe-inline'")
 
         const scriptSrc = csp
@@ -120,42 +171,48 @@ describe("per-request nonce-based CSP and proxy", () => {
     })
 
     it("allows unsafe-eval in script-src only in development mode", () => {
-        const nonce = "devNonceValue123456=="
-        const csp = buildContentSecurityPolicy(nonce, true)
+        const hashes = ["sha256-devHash123=="]
+        const csp = buildContentSecurityPolicy(hashes, true)
 
         expect(csp).toContain(
-            `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-eval' https://va.vercel-scripts.com`,
+            "script-src 'self' 'sha256-devHash123==' 'unsafe-eval' https://va.vercel-scripts.com",
         )
     })
 
-    it("emits a fresh per-request CSP nonce and forwards x-nonce in proxy", () => {
+    it("serves precomputed per-route CSP headers from the manifest without x-nonce or cache mutation", () => {
         const originalEnv = process.env.NODE_ENV
         setNodeEnv("production")
+        const manifest: CspHashManifest = {
+            generatedAt: "2026-01-01T00:00:00.000Z",
+            routes: {
+                "/": ["sha256-homeHash=="],
+                "/analyzer": ["sha256-analyzerHash=="],
+                "/_not-found": ["sha256-notFoundHash=="],
+            },
+        }
+        setCspManifestForTests(manifest)
         try {
-            const firstResponse = proxy(new NextRequest("http://127.0.0.1/"))
-            const secondResponse = proxy(new NextRequest("http://127.0.0.1/analyzer"))
+            const homeFirst = proxy(new NextRequest("http://127.0.0.1/"))
+            const homeSecond = proxy(new NextRequest("http://127.0.0.1/"))
+            const analyzerResponse = proxy(new NextRequest("http://127.0.0.1/analyzer/"))
+            const unknownResponse = proxy(new NextRequest("http://127.0.0.1/does-not-exist"))
 
-            const firstCsp = firstResponse.headers.get("Content-Security-Policy") ?? ""
-            const secondCsp = secondResponse.headers.get("Content-Security-Policy") ?? ""
-            const firstNonce = firstResponse.headers.get(`x-middleware-request-${NONCE_HEADER}`)
-            const secondNonce = secondResponse.headers.get(`x-middleware-request-${NONCE_HEADER}`)
+            const homeCsp = homeFirst.headers.get("Content-Security-Policy") ?? ""
+            expect(homeCsp).toBe(homeSecond.headers.get("Content-Security-Policy") ?? "")
+            expect(homeCsp).toContain(
+                "script-src 'self' 'sha256-homeHash==' https://va.vercel-scripts.com",
+            )
+            expect(analyzerResponse.headers.get("Content-Security-Policy")).toContain(
+                "script-src 'self' 'sha256-analyzerHash==' https://va.vercel-scripts.com",
+            )
+            expect(unknownResponse.headers.get("Content-Security-Policy")).toContain(
+                "script-src 'self' 'sha256-notFoundHash==' https://va.vercel-scripts.com",
+            )
 
-            expect(firstNonce).toBeTruthy()
-            expect(secondNonce).toBeTruthy()
-            expect(firstNonce).not.toBe(secondNonce)
-
-            expect(firstCsp).toContain(
-                `script-src 'self' 'nonce-${firstNonce}' 'strict-dynamic' https://va.vercel-scripts.com`,
-            )
-            expect(secondCsp).toContain(
-                `script-src 'self' 'nonce-${secondNonce}' 'strict-dynamic' https://va.vercel-scripts.com`,
-            )
-            expect(firstResponse.headers.get("x-middleware-request-content-security-policy")).toBe(
-                firstCsp,
-            )
-            expect(secondResponse.headers.get("x-middleware-request-content-security-policy")).toBe(
-                secondCsp,
-            )
+            expect(homeFirst.headers.get("x-nonce")).toBeNull()
+            expect(homeFirst.headers.get("x-middleware-request-x-nonce")).toBeNull()
+            expect(homeFirst.headers.get("x-middleware-request-content-security-policy")).toBeNull()
+            expect(homeFirst.headers.get("Cache-Control")).toBeNull()
         } finally {
             setNodeEnv(originalEnv)
         }

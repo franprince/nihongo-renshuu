@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { headers } from "next/headers";
 import { Inter, Inter_Tight } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next"
 import { SpeedInsights } from "@vercel/speed-insights/next"
@@ -90,17 +89,14 @@ export const viewport: Viewport = {
   themeColor: NOTEBOOK.paper,
 };
 
-import { NONCE_HEADER } from "@/lib/csp"
 import { Footer } from "@/components/layouts/footer"
 import { SkipLink } from "@/components/layouts/skip-link"
 
-export default async function RootLayout({ children }: { children: ReactNode }) {
-  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined
-
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang={DEFAULT_LANG} data-theme={DEFAULT_THEME} className={`${inter.variable} ${interTight.variable}`} suppressHydrationWarning>
       <head>
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased flex flex-col">
         <ThemeProvider>

@@ -6,6 +6,9 @@ const nextConfig = {
         turbopackChunking: {
             minChunkSize: 10000,
         },
+        sri: {
+            algorithm: "sha256",
+        },
     },
     // kuromoji (the reader's tokenizer) imports Node's "path" and zlibjs in the browser; swap in small shims there.
     turbopack: {
