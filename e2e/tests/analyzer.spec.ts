@@ -108,4 +108,66 @@ test.describe('Text Analyzer', () => {
         await expect(otherLang).toBeVisible({ timeout: 30_000 })
         await expect(otherLang).toHaveAttribute('placeholder', 'Other...')
     })
+
+    test('keeps SpeakButton tooltip open on hover and dismisses it on Escape without focus', async ({ page }) => {
+        await page.addInitScript(() => {
+            const synth = window.speechSynthesis
+            if (synth) {
+                Object.defineProperty(synth, 'getVoices', {
+                    configurable: true,
+                    value: () => [{ lang: 'en-US', name: 'English' }],
+                })
+            } else {
+                Object.defineProperty(window, 'speechSynthesis', {
+                    configurable: true,
+                    value: {
+                        getVoices: () => [{ lang: 'en-US', name: 'English' }],
+                        addEventListener: () => {},
+                        removeEventListener: () => {},
+                        cancel: () => {},
+                        speak: () => {},
+                    },
+                })
+            }
+        })
+
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}`)
+
+        const speakButton = page.getByRole('button', { name: 'No Japanese voice installed' }).first()
+        await expect(speakButton).toBeVisible({ timeout: 30_000 })
+        await expect(speakButton).toHaveAttribute('aria-disabled', 'true')
+
+        // Hover opens tooltip linked via aria-describedby
+        await speakButton.hover()
+        const tooltip = page.getByRole('tooltip')
+        await expect(tooltip).toBeVisible()
+        await expect(tooltip).toHaveText('No Japanese voice installed')
+        const tooltipId = await tooltip.getAttribute('id')
+        expect(tooltipId).toBeTruthy()
+        await expect(speakButton).toHaveAttribute('aria-describedby', tooltipId!)
+
+        // Moving pointer across the gap onto the tooltip keeps it open (WCAG 2.2 SC 1.4.13 Hoverable)
+        const btnBox = await speakButton.boundingBox()
+        const tipBox = await tooltip.boundingBox()
+        expect(btnBox).not.toBeNull()
+        expect(tipBox).not.toBeNull()
+        await page.mouse.move(btnBox!.x + btnBox!.width / 2, tipBox!.y + tipBox!.height / 2, { steps: 5 })
+        await expect(tooltip).toBeVisible()
+        await page.mouse.move(tipBox!.x + tipBox!.width / 2, tipBox!.y + tipBox!.height / 2, { steps: 5 })
+        await expect(tooltip).toBeVisible()
+
+        // Pressing Escape while hovering without focus dismisses the tooltip (WCAG 2.2 SC 1.4.13 Dismissible)
+        await expect(speakButton).not.toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(tooltip).toHaveCount(0)
+        await expect(speakButton).not.toHaveAttribute('aria-describedby')
+
+        // Re-hovering opens tooltip again and leaving dismisses it
+        await page.mouse.move(0, 0)
+        await speakButton.hover()
+        await expect(tooltip).toBeVisible()
+        await page.mouse.move(0, 0)
+        await expect(tooltip).toHaveCount(0)
+    })
 })
