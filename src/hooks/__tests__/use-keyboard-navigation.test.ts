@@ -44,94 +44,80 @@ describe("useKeyboardNavigation", () => {
         ;(document.activeElement as HTMLElement | null)?.blur()
     })
 
-    it("activates onDigit on idle document.body/documentElement focus and inside [data-game-card], while suppressing outside controls", () => {
+    it("suppresses onDigit on idle document.body/documentElement focus and outside controls, and activates only inside [data-game-card]", () => {
         const fixture = mountFixture()
         cleanup = fixture.cleanup
         const onDigit = mock()
 
         renderHook(() => useKeyboardNavigation({ onDigit }))
 
-        // Idle focus on document.body
+        // Idle focus on document.body -> suppressed
         ;(document.activeElement as HTMLElement | null)?.blur()
         act(() => {
             window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(1)
-        expect(onDigit).toHaveBeenLastCalledWith("1")
+        expect(onDigit).not.toHaveBeenCalled()
 
-        // Idle focus event dispatched from document.documentElement
+        // Idle focus event dispatched from document.documentElement -> suppressed
         act(() => {
             document.documentElement.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(2)
-        expect(onDigit).toHaveBeenLastCalledWith("2")
+        expect(onDigit).not.toHaveBeenCalled()
 
         // Focus on header home link -> suppressed
         fixture.homeLink.focus()
         act(() => {
             fixture.homeLink.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(2)
+        expect(onDigit).not.toHaveBeenCalled()
 
         // Focus on outside button -> suppressed
         fixture.outsideBtn.focus()
         act(() => {
             fixture.outsideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(2)
+        expect(onDigit).not.toHaveBeenCalled()
 
-        // Focus on the [data-game-card] container itself (tabIndex=-1)
+        // Focus on the [data-game-card] container itself (tabIndex=-1) -> activates
         fixture.card.focus()
         act(() => {
             fixture.card.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(3)
+        expect(onDigit).toHaveBeenCalledTimes(1)
         expect(onDigit).toHaveBeenLastCalledWith("4")
 
-        // Focus on an interactive button inside [data-game-card]
+        // Focus on an interactive button inside [data-game-card] -> activates
         fixture.insideBtn.focus()
         act(() => {
             fixture.insideBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "5", bubbles: true }))
         })
-        expect(onDigit).toHaveBeenCalledTimes(4)
+        expect(onDigit).toHaveBeenCalledTimes(2)
         expect(onDigit).toHaveBeenLastCalledWith("5")
     })
 
-    it("blocks idle-focus onDigit when a dialog, menu, or listbox overlay is open", () => {
+    it("suppresses onDigit when focus is inside dialog, alertdialog, menu, or listbox overlays even within [data-game-card]", () => {
         const fixture = mountFixture()
         cleanup = fixture.cleanup
         const onDigit = mock()
 
         renderHook(() => useKeyboardNavigation({ onDigit }))
-        ;(document.activeElement as HTMLElement | null)?.blur()
 
         for (const role of ["dialog", "alertdialog", "menu", "listbox"] as const) {
             const overlay = document.createElement("div")
             overlay.setAttribute("role", role)
-            document.body.appendChild(overlay)
+            const overlayBtn = document.createElement("button")
+            overlayBtn.type = "button"
+            overlay.appendChild(overlayBtn)
+            fixture.card.appendChild(overlay)
             try {
+                overlayBtn.focus()
                 act(() => {
-                    window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
+                    overlayBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))
                 })
                 expect(onDigit).not.toHaveBeenCalled()
             } finally {
                 overlay.remove()
             }
-        }
-
-        // Closed or hidden overlays do not block idle-focus onDigit
-        const closedDialog = document.createElement("div")
-        closedDialog.setAttribute("role", "dialog")
-        closedDialog.setAttribute("data-state", "closed")
-        document.body.appendChild(closedDialog)
-        try {
-            act(() => {
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }))
-            })
-            expect(onDigit).toHaveBeenCalledTimes(1)
-            expect(onDigit).toHaveBeenLastCalledWith("3")
-        } finally {
-            closedDialog.remove()
         }
     })
 
