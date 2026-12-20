@@ -151,10 +151,18 @@ describe("KanjiGameCard", () => {
         outsideBtn.remove()
       }
 
-      // Pressing "2" on idle document.body focus selects the second option card immediately
+      // Pressing "2" on idle document.body focus is ignored
       ;(document.activeElement as HTMLElement | null)?.blur()
       act(() => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
+      })
+      expect(card.getAttribute("data-feedback")).toBeNull()
+      expect(onSessionEvent).not.toHaveBeenCalled()
+
+      // Focusing [data-game-card] and pressing "2" selects the second option card
+      card.focus()
+      act(() => {
+        card.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }))
       })
       expect(card.getAttribute("data-feedback")).not.toBeNull()
       expect(onSessionEvent).toHaveBeenCalledTimes(1)
