@@ -43,31 +43,37 @@ export function KanjiOptionCard({
   const showReading = difficulty === "easy"
   const resolvedMeaning = resolveKanjiMeaning(kanji, language, { fallbackToSpanish: false })
 
-  const [resolvedRomaji, setResolvedRomaji] = useState<{ reading: string; value: string } | null>(null)
+  const reading = kanji.reading
+  const syncRomaji = showReading && reading ? kanaToRomaji(reading) : ""
+  const [, setRomajiMapVersion] = useState(0)
 
   useEffect(() => {
-    const reading = kanji.reading
-    if (!reading) return
+    if (!showReading || !reading || syncRomaji) return
     let cancelled = false
 
     if (!romajiMapPromise) {
-      romajiMapPromise = getKanaRomajiMap().then(() => { })
+      const pending = getKanaRomajiMap()
+        .then(() => {})
+        .finally(() => {
+          if (romajiMapPromise === pending) {
+            romajiMapPromise = null
+          }
+        })
+      romajiMapPromise = pending
     }
 
-    romajiMapPromise.then(() => {
-      if (!cancelled) {
-        setResolvedRomaji({ reading, value: kanaToRomaji(reading) })
-      }
-    })
+    romajiMapPromise
+      .then(() => {
+        if (!cancelled) {
+          setRomajiMapVersion((version) => version + 1)
+        }
+      })
+      .catch(() => {})
 
     return () => {
       cancelled = true
     }
-  }, [kanji.reading])
-
-  const hasResolvedRomaji = Boolean(kanji.reading && resolvedRomaji?.reading === kanji.reading)
-  const displayReading = hasResolvedRomaji ? resolvedRomaji!.value : (kanji.reading || "—")
-  const readingLang: Language | undefined = !hasResolvedRomaji && Boolean(kanji.reading) ? "ja" : undefined
+  }, [showReading, reading, syncRomaji])
 
   const resultState = isRevealed ? (isCorrect === true ? "correct" : isSelected ? "wrong" : "other") : undefined
 
@@ -95,7 +101,15 @@ export function KanjiOptionCard({
 
           {(showReading || showMeaning) && (
             <div className="flex flex-col gap-0.5 text-xs leading-tight text-muted-foreground">
-              {showReading && <LangText lang={readingLang} className="min-w-0 break-words">{displayReading}</LangText>}
+              {showReading && (
+                !reading ? (
+                  <LangText className="min-w-0 break-words">—</LangText>
+                ) : syncRomaji ? (
+                  <LangText className="min-w-0 break-words">{syncRomaji}</LangText>
+                ) : (
+                  <span aria-hidden="true" className="min-w-0 break-words">{"\u00a0"}</span>
+                )
+              )}
               {showMeaning && (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words">
                   <LangText lang={resolvedMeaning.lang} className="min-w-0 break-words">{resolvedMeaning.text ?? "—"}</LangText>
