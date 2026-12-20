@@ -802,9 +802,9 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
   ]
   const sampleMeta: dictionary.Meta = { words: 'JMdict common', kanji: 'KANJIDIC2', restCount: 0 }
 
-  function stubNarrowViewport() {
+  function stubViewport(wide: boolean) {
     const mm = ((query: string) => ({
-      matches: false,
+      matches: wide,
       media: query,
       onchange: null,
       addEventListener() {},
@@ -815,6 +815,14 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     })) as unknown as typeof window.matchMedia
     vi.stubGlobal('matchMedia', mm)
     window.matchMedia = mm
+  }
+
+  function stubNarrowViewport() {
+    stubViewport(false)
+  }
+
+  function stubWideViewport() {
+    stubViewport(true)
   }
 
   it('fetches only kanji.json and meta.json in loadKanji, reuses the cached promise in loadCore, and resets on failure or resetDictionary', async () => {
@@ -1007,6 +1015,174 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
       expect(tokenizeSpy).toHaveBeenCalled()
       expect(container.querySelector('[role="progressbar"]') === null).toBe(true)
     })
+  })
+
+  it('renders standalone desktop kanji card on wide viewports for ?kanji= before loadCore resolves, updates on compound kanji click, and dismisses cleanly', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    mockLanguages()
+    const warmUpSpy = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    const loadRestSpy = spyOn(dictionary, 'loadRest').mockResolvedValue(0)
+    const twoKanji = [
+      ...sampleKanji,
+      ['日', ['day', 'sun', 'Japan'], ['ニチ', 'ジツ'], ['ひ'], 4, 1, 'N5'],
+    ]
+
+    let resolveWords!: (res: Response) => void
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(twoKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) {
+        return new Promise<Response>((resolve) => { resolveWords = resolve })
+      }
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Standalone card renders inline without mounting KanjiSheet dialog before loadCore resolves.
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+      expect(container.querySelector('[role="progressbar"]') === null).toBe(true)
+    })
+    expect(screen.getByRole('heading', { name: 'Kanji' })).toBeInTheDocument()
+    expect(screen.getByText('JLPT N5')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(container.querySelector('aside')).toBeNull()
+    expect(screen.queryByText('bookstore')).toBeNull()
+    expect(warmUpSpy).not.toHaveBeenCalled()
+    expect(loadRestSpy).not.toHaveBeenCalled()
+
+    // Resolving background loadCore populates compound words.
+    await act(async () => {
+      resolveWords(Response.json(sampleWords))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Japan')).toBeInTheDocument()
+      expect(screen.getByText('bookstore')).toBeInTheDocument()
+    })
+
+    // Clicking another kanji inside compound words updates the standalone card and syncs ?kanji=.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '日' }))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('day, sun, Japan')).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('日')
+    })
+
+    // Clicking Close removes the standalone card and strips ?kanji= from the URL.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    })
+    await waitFor(() => {
+      expect(screen.queryByText('day, sun, Japan')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Kanji' })).toBeNull()
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+  })
+
+  it('keeps standalone desktop kanji card visible without loadError if background loadCore fails', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(new Response('', { status: 503 }))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
+    expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText(/dictionary could not be loaded/i)).toBeNull()
+  })
+
+  it('transitions from standalone desktop kanji card to split-pane aside without duplicating the kanji panel when text is analyzed', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?kanji=%E6%9C%AC')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    spyOn(tokenizer, 'tokenize').mockResolvedValue([
+      {
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: '本',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: '本',
+        reading: 'ホン',
+        pronunciation: 'ホン',
+      },
+    ])
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(sampleKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleWords))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Starts as a standalone card with no aside.
+    await waitFor(() => {
+      expect(screen.getByText('book, present, main, origin')).toBeInTheDocument()
+    })
+    expect(container.querySelector('aside')).toBeNull()
+    expect(screen.getAllByRole('heading', { name: 'Kanji' })).toHaveLength(1)
+
+    // Clicking a sample sentence transitions to the split-pane aside with only one kanji panel.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '私は昨日、図書館で日本語の本を読んでいました。' }))
+    })
+
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]')).not.toBeNull()
+    })
+    expect(screen.getAllByRole('heading', { name: 'Kanji' })).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('reduces gzipped payload required before first kanji render from ~810 KB to ~71 KB', async () => {

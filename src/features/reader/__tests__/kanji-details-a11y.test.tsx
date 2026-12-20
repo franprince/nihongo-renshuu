@@ -40,13 +40,20 @@ describe('KanjiDetails StrokeOrder accessibility', () => {
   it('preserves role="img" and accessible name after clicking the replay button', async () => {
     const strokesSpy = spyOn(dictionary, 'getStrokes').mockResolvedValue(SAMPLE_STROKES)
     try {
-      render(<KanjiDetails char="日" onKanji={() => {}} />)
+      const { container } = render(<KanjiDetails char="日" onKanji={() => {}} />)
 
       const svg = await screen.findByRole('img', { name: 'Stroke order of 日' })
       const initialAnimGroup = svg.querySelector('.stroke-anim')
       expect(initialAnimGroup).not.toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Replay stroke order' }))
+      const replayButton = screen.getByRole('button', { name: 'Replay stroke order' })
+      const genkoCell = container.querySelector('.genko-cell')
+      expect(genkoCell).not.toBeNull()
+      expect(genkoCell?.contains(replayButton)).toBe(false)
+      expect(replayButton.closest('.absolute')).toBeNull()
+      expect(replayButton.closest('[class*="-right-"], [class*="-bottom-"]')).toBeNull()
+
+      fireEvent.click(replayButton)
 
       const updatedSvg = screen.getByRole('img', { name: 'Stroke order of 日' })
       expect(updatedSvg).toBe(svg)
@@ -57,7 +64,7 @@ describe('KanjiDetails StrokeOrder accessibility', () => {
     }
   })
 
-  it('does not render an img role when getStrokes returns undefined', async () => {
+  it('does not render an img role or replay button when getStrokes returns undefined', async () => {
     const strokesSpy = spyOn(dictionary, 'getStrokes').mockResolvedValue(undefined)
     try {
       let container!: HTMLElement
@@ -66,6 +73,7 @@ describe('KanjiDetails StrokeOrder accessibility', () => {
       })
 
       expect(screen.queryByRole('img')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Replay stroke order' })).toBeNull()
       const fallback = container.querySelector('.font-hand.text-8xl')
       expect(fallback).not.toBeNull()
       expect(fallback?.textContent).toBe('日')
