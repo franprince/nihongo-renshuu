@@ -67,7 +67,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   const startDeckReview = useCallback((source?: ReviewItemSource) => {
     const questions = filterReviewDeckQuestions(deckItems, source)
     if (!questions.length) return
-    startReviewWith(questions)
+    startReviewWith(questions, "deck", source)
     announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
   }, [deckItems, startReviewWith, announce, t])
   const startDeckReviewFromDialog = useCallback((_kind: ReviewDeckKind, source?: ReviewItemSource) => {
@@ -120,6 +120,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
       <ReviewDeckBanner
         count={deck.count}
         reviewing={session.reviewing}
+        reviewSource={session.reviewItemSource}
         inProgress={session.answeredCount > 0 && !session.sessionComplete}
         onStartReview={startDeckReview}
         onExitReview={restart}
@@ -144,6 +145,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         open={managerOpen}
         onOpenChange={setManagerOpen}
         kind={reviewDeck}
+        initialFilter={session.reviewItemSource ?? "all"}
         onStartReview={startDeckReviewFromDialog}
       />
     )}

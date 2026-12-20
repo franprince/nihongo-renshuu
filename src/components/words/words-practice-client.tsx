@@ -147,7 +147,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     const questions = filterReviewDeckQuestions(deckItems, source)
     if (!questions.length) return
     setIncorrectChars(new Map())
-    startReviewWith(questions)
+    startReviewWith(questions, "deck", source)
     announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
   }, [deckItems, startReviewWith, announce, t])
 
@@ -219,6 +219,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
       <ReviewDeckBanner
         count={wordsDeck.count}
         reviewing={session.reviewing}
+        reviewSource={session.reviewItemSource}
         inProgress={session.answeredCount > 0 && !session.sessionComplete}
         onStartReview={startDeckReview}
         onExitReview={exitReview}
@@ -241,6 +242,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
         open={managerOpen}
         onOpenChange={setManagerOpen}
         kind="words"
+        initialFilter={session.reviewItemSource ?? "all"}
         onStartReview={startDeckReviewFromDialog}
       />
     )}

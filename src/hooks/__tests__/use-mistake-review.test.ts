@@ -91,4 +91,37 @@ describe("useMistakeReview", () => {
     act(() => result.current.onQuestionCorrect?.(q1))
     expect(onPersistMastered).toHaveBeenCalledWith(q1)
   })
+
+  it("persists and clears reviewItemSource across filtered deck reviews and resets", () => {
+    const { result } = renderHook(() =>
+      useSessionProgress<Question>({
+        defaultPlayMode: "session",
+        defaultTargetCount: 5,
+        questionKey: item => item.id,
+      }),
+    )
+
+    const q1 = question("saved-1")
+    const q2 = question("missed-1")
+
+    expect(result.current.reviewItemSource).toBeUndefined()
+
+    act(() => result.current.startReviewWith([q1], "deck", "saved"))
+    expect(result.current.reviewing).toBe(true)
+    expect(result.current.reviewSource).toBe("deck")
+    expect(result.current.reviewItemSource).toBe("saved")
+
+    act(() => result.current.startReviewWith([q2], "deck", "missed"))
+    expect(result.current.reviewItemSource).toBe("missed")
+
+    act(() => result.current.startReviewWith([q1, q2], "deck"))
+    expect(result.current.reviewItemSource).toBeUndefined()
+
+    act(() => result.current.startReviewWith([q1], "deck", "saved"))
+    expect(result.current.reviewItemSource).toBe("saved")
+
+    act(() => result.current.resetSession())
+    expect(result.current.reviewing).toBe(false)
+    expect(result.current.reviewItemSource).toBeUndefined()
+  })
 })

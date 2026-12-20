@@ -34,6 +34,8 @@ export interface ReviewDeckManagerDialogProps {
   onOpenChange: (open: boolean) => void
   /** Lock to a single deck on practice pages. Omit on Home to switch between Words and Kanji. */
   kind?: ReviewDeckKind
+  /** Pre-select a source filter tab when the dialog opens. */
+  initialFilter?: SourceFilter
   /** Launch review for the active deck, optionally filtered by source. */
   onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void
 }
@@ -42,6 +44,7 @@ export function ReviewDeckManagerDialog({
   open,
   onOpenChange,
   kind,
+  initialFilter = "all",
   onStartReview,
 }: ReviewDeckManagerDialogProps) {
   const { t, lang } = useI18n()
@@ -51,7 +54,14 @@ export function ReviewDeckManagerDialog({
   const kanjiDeck = useReviewDeck("kanji")
 
   const [selectedKind, setSelectedKind] = useState<ReviewDeckKind | null>(null)
-  const [filter, setFilter] = useState<SourceFilter>("all")
+  const [filter, setFilter] = useState<SourceFilter>(initialFilter)
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setFilter(initialFilter)
+    }
+  }
   const [confirmingClear, setConfirmingClear] = useState(false)
   const [lastFailedAction, setLastFailedAction] = useState<
     | { kind: ReviewDeckKind; type: "remove"; key: string }
@@ -119,7 +129,7 @@ export function ReviewDeckManagerDialog({
         focusFrameRef.current = null
       }
       setConfirmingClear(false)
-      setFilter("all")
+      setFilter(initialFilter)
       setSelectedKind(null)
       setLastFailedAction(null)
     }
