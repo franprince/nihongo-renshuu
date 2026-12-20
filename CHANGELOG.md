@@ -1,3 +1,42 @@
+# [3.29.0](https://github.com/franprince/nihongo-renshuu/compare/v3.28.1...v3.29.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **a11y:** extend DialogContent fallback and add review deck focus handoffs ([#312](https://github.com/franprince/nihongo-renshuu/issues/312)) ([0a25a30](https://github.com/franprince/nihongo-renshuu/commit/0a25a30b9a29bd9ecbda611a999cbd08d0dca5ea))
+* **a11y:** prefix visible language codes in LanguageSwitcher aria-labels ([52846c9](https://github.com/franprince/nihongo-renshuu/commit/52846c9acc4362249cce9969b45af41fd31c5ca2))
+* **a11y:** route remaining status messages through root useAnnounce and add live-region guard ([39b7ee0](https://github.com/franprince/nihongo-renshuu/commit/39b7ee0ec81ec62266c871badb88f5395361884d))
+* **a11y:** tag cross-language review deck meanings with LangText ([#307](https://github.com/franprince/nihongo-renshuu/issues/307)) ([3da2c4d](https://github.com/franprince/nihongo-renshuu/commit/3da2c4dfb0792916f6e98594bb1340d2766b79f3))
+* **a11y:** use RadioOptionGroup and distinct ARIA labels in ReviewDeckManagerDialog ([#311](https://github.com/franprince/nihongo-renshuu/issues/311)) ([959922e](https://github.com/franprince/nihongo-renshuu/commit/959922e8203838f4c9d1d18892404e6a426ed508))
+* announce unavailable translations in the shared live region ([ae144eb](https://github.com/franprince/nihongo-renshuu/commit/ae144eb7930ceb3fddc10e5b61746bed4a326e41))
+* **i18n:** align error fallbacks, number formatting, and reader error state with locale ([#309](https://github.com/franprince/nihongo-renshuu/issues/309)) ([eb6ccbb](https://github.com/franprince/nihongo-renshuu/commit/eb6ccbb7825310fd0c1185997b0b61eb07233795))
+* **numbers:** enforce strict kanji grammar, scope keypad keys, and persist shuffle ([#301](https://github.com/franprince/nihongo-renshuu/issues/301)) ([fbd7cb6](https://github.com/franprince/nihongo-renshuu/commit/fbd7cb6e289b8499f13da81ce5b6d8cf8dbf83c6))
+* preserve Spanish coverage, refresh stale kanji data and verify the offline build ([48ca662](https://github.com/franprince/nihongo-renshuu/commit/48ca66241a04bb4f384067bf495c0e4339c105e3))
+* **reader:** preserve particle romaji on save and unify analyzer controls ([#306](https://github.com/franprince/nihongo-renshuu/issues/306)) ([767519f](https://github.com/franprince/nihongo-renshuu/commit/767519ff8d2b3ea7907fe12e0a19f200adc0febb))
+* reconcile dictionary cleanup with the current review and translation interfaces ([cc037cd](https://github.com/franprince/nihongo-renshuu/commit/cc037cd980f22313e8c31c33e6bb0f1cb135e889))
+* reject corrupted cache data and preserve mobile persistence and UTF-8 fields ([151bab4](https://github.com/franprince/nihongo-renshuu/commit/151bab4d6d4224c83a62be4b6fbc529612f64708))
+* **review-deck:** preserve storage errors on no-op removals and reset dismissal on session restart ([865c820](https://github.com/franprince/nihongo-renshuu/commit/865c82060007424b9a455f0a2c660af96559dd9c))
+* **ui:** use readable button hover defaults and disabled primary tokens ([#303](https://github.com/franprince/nihongo-renshuu/issues/303)) ([3dd02de](https://github.com/franprince/nihongo-renshuu/commit/3dd02deeab818ad9b49c3f1ca216f24c7eb68ba5))
+* verify cached gloss data against the loaded dictionary ([a77c4fc](https://github.com/franprince/nihongo-renshuu/commit/a77c4fc8477e94a89d4dbfeaf8d2bc2475b50b1d))
+* **words:** gate vocabulary actions by prompt provenance ([#300](https://github.com/franprince/nihongo-renshuu/issues/300)) ([f77ad14](https://github.com/franprince/nihongo-renshuu/commit/f77ad141d0c2d48501c2fb749e2f1c4bc59f36c8))
+
+
+### Features
+
+* **kanji:** rebuild datasets offline from KANJIDIC2 with curated glosses and CI checks ([66b7159](https://github.com/franprince/nihongo-renshuu/commit/66b7159ead30c87dc12f0abd36957947fc17d894))
+* **review-deck:** surface storage write errors with inline notices and announcements ([3ccdde2](https://github.com/franprince/nihongo-renshuu/commit/3ccdde21e000b0f7d37a8640ab10b04bf821a143))
+* **security:** add HSTS and per-request nonce-based CSP ([20b5710](https://github.com/franprince/nihongo-renshuu/commit/20b5710e9737e6f952afcb422a60e8783ccccbfc))
+
+
+### Performance Improvements
+
+* **fonts:** interleave extended CJK font rules and load asynchronously ([4b7f56c](https://github.com/franprince/nihongo-renshuu/commit/4b7f56c7a1c4be4b1460294ab5571cb9b36457ea))
+* lazy-load ReviewDeckManagerDialog and split analyzer review builders ([#305](https://github.com/franprince/nihongo-renshuu/issues/305)) ([279ee94](https://github.com/franprince/nihongo-renshuu/commit/279ee9485866ee9c9e24ab5629473f82fccd382a))
+* **reader:** decouple translation from analysis and bypass timers on discrete actions ([#310](https://github.com/franprince/nihongo-renshuu/issues/310)) ([3e57021](https://github.com/franprince/nihongo-renshuu/commit/3e5702138ee58c75b2bc62aaa6888de94409d4cf))
+* **reader:** pre-normalize English glosses at build time and eliminate Set allocations ([d8e0f8c](https://github.com/franprince/nihongo-renshuu/commit/d8e0f8cd4bdda34b898970ddb256197deb54f954))
+* **reader:** split loadKanji from loadCore for kanji deep links ([#336](https://github.com/franprince/nihongo-renshuu/issues/336)) ([de8b8f9](https://github.com/franprince/nihongo-renshuu/commit/de8b8f9bedf70a017bec9585f9d0c269d1d27da8))
+* **wordsets:** use transferable binary columnar buffer for worker IPC and cache ([a42855e](https://github.com/franprince/nihongo-renshuu/commit/a42855e633bfd9686b79417818f262f892961bab))
+
 ## [3.28.1](https://github.com/franprince/nihongo-renshuu/compare/v3.28.0...v3.28.1) (2026-12-19)
 
 
