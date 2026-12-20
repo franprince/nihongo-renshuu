@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
+import en from "@/locales/en.json"
 import type { CharacterGroup, WordFilter } from "@/types/japanese"
 import { ModeSection } from "./mode-section"
 import { SessionSection } from "@/components/game/session-settings-section"
@@ -108,5 +109,35 @@ describe("settings sections", () => {
 
     rerender(wrap(<FilterSection mode="custom" gameType="words" filter={changes[1]!} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
     expect(screen.getByRole("button", { name: "ア" })).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("hides the Any reset button when length is unlimited and reveals it for finite ranges", () => {
+    const { onFilterChange, changes } = captureFilterUpdates()
+    const ref = { current: null }
+    const unlimitedFilter: WordFilter = { selectedGroups: ["a"], minLength: 1, maxLength: 100 }
+
+    const { rerender } = render(wrap(<FilterSection mode="custom" gameType="words" filter={unlimitedFilter} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
+    expect(screen.queryByRole("button", { name: en["settings.any"] })).toBeNull()
+    expect(screen.getByText(en["settings.any"])).toBeTruthy()
+
+    rerender(wrap(<FilterSection mode="custom" gameType="words" filter={initialFilter} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
+    const anyButton = screen.getByRole("button", { name: en["settings.any"] })
+    expect(anyButton).toBeTruthy()
+
+    fireEvent.click(anyButton)
+    expect(changes[0]).toEqual({ ...initialFilter, minLength: 1, maxLength: 100 })
+  })
+
+  it("renders characters heading as h4 without wide tracking and omits z-10 on selected kana tiles", () => {
+    render(wrap(<FilterSection mode="custom" gameType="words" filter={initialFilter} characterGroups={groups} onFilterChange={mock()} sectionRef={{ current: null }} />))
+
+    const charactersHeading = screen.getByRole("heading", { level: 4, name: en.characters })
+    expect(charactersHeading.className).toContain("text-sm")
+    expect(charactersHeading.className).not.toContain("tracking-[0.2em]")
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull()
+
+    const selectedKana = screen.getByRole("button", { name: "あ" })
+    expect(selectedKana).toHaveAttribute("aria-pressed", "true")
+    expect(selectedKana.className).not.toContain("z-10")
   })
 })

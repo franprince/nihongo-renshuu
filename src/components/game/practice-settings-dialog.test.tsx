@@ -27,7 +27,9 @@ describe("PracticeSettingsDialog scroll cue", () => {
     await act(async () => {
       fireEvent.scroll(scrollContainer)
     })
-    expect(screen.getByTestId("settings-scroll-cue")).toBeTruthy()
+    const scrollCue = screen.getByTestId("settings-scroll-cue")
+    expect(scrollCue).toBeTruthy()
+    expect(scrollCue.className).toContain("z-20")
 
     scrollContainer.scrollTop = 600
     await act(async () => {

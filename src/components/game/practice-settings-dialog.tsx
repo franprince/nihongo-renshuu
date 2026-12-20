@@ -72,7 +72,7 @@ export function PracticeSettingsDialog({ open, onOpenChange, children, onApply, 
             <div
               aria-hidden="true"
               data-testid="settings-scroll-cue"
-              className="pointer-events-none absolute inset-x-0 bottom-0 flex h-14 items-end justify-center bg-gradient-to-t from-card via-card/90 to-transparent pb-2"
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-14 items-end justify-center bg-gradient-to-t from-card via-card/90 to-transparent pb-2"
             >
               <span className="flex size-7 items-center justify-center rounded-full border border-border bg-card/95 text-muted-foreground shadow-sm">
                 <ChevronDown className="size-4" />

@@ -189,7 +189,7 @@
 [data-theme^="notebook"] .practice-settings > footer { border-color: var(--foreground); border-width: 0 0 2px; }
 [data-theme^="notebook"] .practice-settings > footer { border-width: 2px 0 0; background: var(--background); }
 [data-theme^="notebook"] .practice-settings > div { counter-reset: worksheet; }
-[data-theme^="notebook"] .practice-settings h3 { font-size: 0.95rem; font-weight: 700; }
+[data-theme^="notebook"] .practice-settings h3 { font-size: 0.95rem; font-weight: 700; letter-spacing: normal; }
 [data-theme^="notebook"] .practice-settings h3::before {
   counter-increment: worksheet; content: counter(worksheet, cjk-decimal); margin-right: 0.6em;
   font-family: var(--font-display); color: var(--primary); font-size: 1.15em;
