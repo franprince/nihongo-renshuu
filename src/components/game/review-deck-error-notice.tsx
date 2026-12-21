@@ -1,8 +1,9 @@
 "use client"
 
-import type { RefObject } from "react"
+import { useRef, type RefObject } from "react"
 import { AlertTriangle, RotateCcw, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { focusFirstAvailableTarget, type FocusTargetInput } from "@/lib/a11y/focus"
 import { useI18n, type TranslationKey } from "@/lib/i18n"
 import type { ReviewDeckStorageError } from "@/lib/review-deck"
 import { cn } from "@/lib/core"
@@ -36,6 +37,7 @@ export interface ReviewDeckErrorNoticeProps {
   onDismiss: () => void
   onRetry?: () => void
   dismissButtonRef?: RefObject<HTMLButtonElement | null>
+  returnFocusTarget?: FocusTargetInput
   className?: string
 }
 
@@ -44,13 +46,40 @@ export function ReviewDeckErrorNotice({
   onDismiss,
   onRetry,
   dismissButtonRef,
+  returnFocusTarget,
   className,
 }: ReviewDeckErrorNoticeProps) {
   const { t } = useI18n()
+  const noticeRef = useRef<HTMLDivElement | null>(null)
   const { messageKey, hintKey } = getReviewDeckStorageErrorKeys(error)
+
+  const handleDismiss = () => {
+    const activeElement = typeof document !== "undefined" ? document.activeElement : null
+    const focusWasInsideNotice = Boolean(
+      activeElement && noticeRef.current?.contains(activeElement),
+    )
+
+    onDismiss()
+
+    if (!focusWasInsideNotice) return
+
+    const restoreFocus = () => {
+      focusFirstAvailableTarget(returnFocusTarget, {
+        includeMainFallback: true,
+        onlyIfFocusLost: true,
+      })
+    }
+
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(restoreFocus)
+    } else {
+      restoreFocus()
+    }
+  }
 
   return (
     <div
+      ref={noticeRef}
       data-testid="review-deck-storage-error"
       className={cn(
         "flex w-full items-start justify-between gap-3 rounded-xl border border-destructive/35 bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive-soft-foreground",
@@ -84,7 +113,7 @@ export function ReviewDeckErrorNotice({
           size="icon"
           className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
           aria-label={t("reviewDeck.storageErrorDismiss")}
-          onClick={onDismiss}
+          onClick={handleDismiss}
         >
           <X className="size-3.5" aria-hidden="true" />
         </Button>

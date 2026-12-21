@@ -437,7 +437,9 @@ describe("ReviewDeckManagerDialog", () => {
       })
 
       // Dismissing removes notice and keeps focus valid
-      fireEvent.click(within(notice).getByRole("button", { name: "Dismiss storage warning" }))
+      const dismissBtn = within(notice).getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
       expect(within(dialog).queryByTestId("review-deck-storage-error")).toBeNull()
       await waitFor(() => {
         expect(document.activeElement === within(dialog).getByRole("button", { name: "Close review deck" })).toBe(true)

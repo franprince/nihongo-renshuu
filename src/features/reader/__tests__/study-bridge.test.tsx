@@ -1,6 +1,6 @@
 import { Profiler } from "react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { StudyBridgeBar } from "../components/StudyBridgeBar"
@@ -465,5 +465,110 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     )
 
     expect(screen.queryByRole("button", { name: "Manage" })).toBeNull()
+  })
+
+  it("moves focus to the back link when dismissing a storage error in StudyBridgeBar with fromModule", async () => {
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar fromModule="words" />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
+
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      await waitFor(() => {
+        expect(
+          document.activeElement === screen.getByRole("link", { name: /Back to Words Practice/i }),
+        ).toBe(true)
+      })
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("moves focus to Manage button when dismissing a storage error in StudyBridgeBar with saved items and no fromModule", async () => {
+    saveReviewItem("words", { word: { kana: "わたし", kanji: "私", romaji: "watashi", type: "hiragana", groups: [], meaning: "I; me" }, options: null }, "saved", 1)
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
+
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      await waitFor(() => {
+        expect(document.activeElement === screen.getByRole("button", { name: "Manage" })).toBe(true)
+      })
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("moves focus to #main-content when dismissing a storage error unmounts StudyBridgeBar", async () => {
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
+
+      expect(screen.queryByTestId("study-bridge-bar")).toBeNull()
+      const main = document.getElementById("main-content")
+      await waitFor(() => {
+        expect(document.activeElement === main).toBe(true)
+      })
+    } finally {
+      setMock.restore()
+    }
   })
 })

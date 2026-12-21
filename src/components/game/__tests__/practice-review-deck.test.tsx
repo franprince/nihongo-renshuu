@@ -178,9 +178,15 @@ describe("PracticePageShell review deck", () => {
         "Could not save your review deck because browser storage is full.",
       )
 
-      // Dismissing suppresses repeat background warnings during the same session
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      // Dismissing suppresses repeat background warnings during the same session and restores focus to #main-content
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      const main = document.getElementById("main-content")
+      await waitFor(() => {
+        expect(document.activeElement === main).toBe(true)
+      })
 
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
