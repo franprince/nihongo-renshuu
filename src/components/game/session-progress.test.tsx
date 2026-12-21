@@ -60,4 +60,50 @@ describe("SessionProgress", () => {
       }),
     ).toBeTruthy()
   })
+
+  it("renders filter-specific review deck badges for saved, missed, and combined reviews", () => {
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="saved"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="missed"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed")
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing deck")
+  })
 })

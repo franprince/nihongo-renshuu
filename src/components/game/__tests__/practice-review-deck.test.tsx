@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
@@ -34,30 +35,32 @@ function renderKanjiShell() {
   return render(
     <ThemeProvider>
       <I18nProvider initialLang="en">
-        <PracticePageShell<"kanji", KanjiEntry>
-          kind="kanji"
-          kicker="漢字の練習"
-          titleKey="kanjiTitle"
-          subtitleKey="kanjiSubtitle"
-          reviewDeck="kanji"
-          formatConfiguration={settings => settings.difficulty}
-          renderSubjectSettings={() => null}
-          renderGameCard={sessionProps => (
-            <div>
-              <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
-              <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
-              <button
-                type="button"
-                onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
-              >
-                Answer once
-              </button>
-              <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
-                Miss 月
-              </button>
-            </div>
-          )}
-        />
+        <LiveAnnouncerProvider>
+          <PracticePageShell<"kanji", KanjiEntry>
+            kind="kanji"
+            kicker="漢字の練習"
+            titleKey="kanjiTitle"
+            subtitleKey="kanjiSubtitle"
+            reviewDeck="kanji"
+            formatConfiguration={settings => settings.difficulty}
+            renderSubjectSettings={() => null}
+            renderGameCard={sessionProps => (
+              <div>
+                <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
+                <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
+                <button
+                  type="button"
+                  onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
+                >
+                  Answer once
+                </button>
+                <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
+                  Miss 月
+                </button>
+              </div>
+            )}
+          />
+        </LiveAnnouncerProvider>
       </I18nProvider>
     </ThemeProvider>,
   )
@@ -175,9 +178,15 @@ describe("PracticePageShell review deck", () => {
         "Could not save your review deck because browser storage is full.",
       )
 
-      // Dismissing suppresses repeat background warnings during the same session
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      // Dismissing suppresses repeat background warnings during the same session and restores focus to #main-content
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      const main = document.getElementById("main-content")
+      await waitFor(() => {
+        expect(document.activeElement === main).toBe(true)
+      })
 
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
@@ -210,6 +219,52 @@ describe("PracticePageShell review deck", () => {
       // A miss in the restarted session should resurface the warning
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("announces background missed-item storage errors politely once and suppresses repeats until restart", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 1, difficulty: "easy" }))
+    let rendered!: ReturnType<typeof renderKanjiShell>
+    await act(async () => { rendered = renderKanjiShell() })
+    const politeTexts = () =>
+      Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+        slot => slot.textContent ?? "",
+      )
+    const assertiveTexts = () =>
+      Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="alert"]')).map(
+        slot => slot.textContent ?? "",
+      )
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    const expectedAnnouncement =
+      "Could not save your review deck because browser storage is full. Remove items from your review deck that you no longer need, then try again. Clearing site data would delete the entire deck."
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+      expect(assertiveTexts()).toEqual(["", ""])
+
+      // A second miss while the same warning is visible does not repeat the announcement
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+
+      // Dismissing suppresses further announcements for the session
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+
+      // Restarting the session allows the warning to announce again
+      fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toContain(expectedAnnouncement)
     } finally {
       setMock.restore()
     }
@@ -263,5 +318,71 @@ describe("PracticePageShell review deck", () => {
 
     expect(screen.getByTestId("review-size").textContent).toBe("1")
     expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    const banner = screen.getByTestId("review-deck-banner")
+    expect(within(banner).getByText("Reviewing saved items")).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Back to practice" })).toBeTruthy()
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
+
+    // Clicking Manage during a Saved review pre-selects Saved and keeps the active review intact on close
+    fireEvent.click(within(banner).getByRole("button", { name: "Manage" }))
+    const activeDialog = await screen.findByRole("dialog")
+    expect(within(activeDialog).getByRole("button", { name: "Saved (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(activeDialog).getByRole("button", { name: "All (2)" }).getAttribute("aria-pressed")).toBe("false")
+
+    fireEvent.click(within(activeDialog).getByRole("button", { name: "Close review deck" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing saved items")).toBeTruthy()
+
+    // Exiting review clears the stored filter
+    fireEvent.click(within(screen.getByTestId("review-deck-banner")).getByRole("button", { name: "Back to practice" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const afterExitDialog = await screen.findByRole("dialog")
+    expect(within(afterExitDialog).getByRole("button", { name: "All (2)" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("renders localized active review banner and progress badge copy in en, es, and ja", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    const cases = [
+      { lang: "en" as const, source: "saved" as const, banner: "Reviewing saved items", badge: "Reviewing saved", manage: "Manage" },
+      { lang: "en" as const, source: "missed" as const, banner: "Reviewing missed items", badge: "Reviewing missed", manage: "Manage" },
+      { lang: "es" as const, source: "saved" as const, banner: "Repasando elementos guardados", badge: "Repasando guardados", manage: "Gestionar" },
+      { lang: "es" as const, source: "missed" as const, banner: "Repasando elementos fallados", badge: "Repasando fallados", manage: "Gestionar" },
+      { lang: "ja" as const, source: "saved" as const, banner: "保存した項目を復習中", badge: "保存項目を復習中", manage: "管理" },
+      { lang: "ja" as const, source: "missed" as const, banner: "間違えた項目を復習中", badge: "間違いを復習中", manage: "管理" },
+    ]
+
+    for (const testCase of cases) {
+      window.history.replaceState(null, "", `/kanji?review=1&source=${testCase.source}`)
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang={testCase.lang}>
+              <PracticePageShell<"kanji", KanjiEntry>
+                kind="kanji"
+                kicker="漢字の練習"
+                titleKey="kanjiTitle"
+                subtitleKey="kanjiSubtitle"
+                reviewDeck="kanji"
+                formatConfiguration={settings => settings.difficulty}
+                renderSubjectSettings={() => null}
+                renderGameCard={() => <div />}
+              />
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      const banner = screen.getByTestId("review-deck-banner")
+      expect(within(banner).getByText(testCase.banner)).toBeTruthy()
+      expect(within(banner).getByRole("button", { name: testCase.manage })).toBeTruthy()
+      expect(screen.getByTestId("session-progress").textContent).toContain(testCase.badge)
+      expect(window.location.search).toBe("")
+      cleanup()
+    }
   })
 })

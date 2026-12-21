@@ -1,6 +1,7 @@
 import { useMistakeReview, type ReviewSessionSource } from "./use-mistake-review"
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { TranslationKey } from "@/lib/i18n"
+import type { ReviewItemSource } from "@/lib/review-deck"
 import { createSession, pacingChangeRestartsSession, sessionReducer, type PlayMode, type SessionOutcomeEvent } from "@/lib/core/game-session"
 
 export type { PlayMode } from "@/lib/core/game-session"
@@ -79,10 +80,14 @@ export function useSessionProgress<Question = never>({
     const remainingLabel = playMode === "session"
         ? translate("roundsLeft").replace("{count}", String(remainingQuestions))
         : null
-    const startReviewWith = useCallback((questions: readonly Question[], source: ReviewSessionSource = "deck") => {
+    const startReviewWith = useCallback((
+        questions: readonly Question[],
+        source: ReviewSessionSource = "deck",
+        itemSource?: ReviewItemSource,
+    ) => {
         if (!questions.length) return
         questionIdOffsetRef.current = 0
-        setReview({ questions: [...questions], originalTarget: originalTarget ?? targetCount, source })
+        setReview({ questions: [...questions], originalTarget: originalTarget ?? targetCount, source, itemSource })
         dispatch({ type: "session-restarted", playMode: "session", targetCount: questions.length })
     }, [setReview, originalTarget, targetCount])
     const startReview = () => {
@@ -107,6 +112,7 @@ export function useSessionProgress<Question = never>({
         onQuestionCorrect: review.review && onPersistMastered ? review.onQuestionCorrect : undefined,
         reviewing,
         reviewSource: review.review?.source,
+        reviewItemSource: review.review?.itemSource,
         settingsTargetCount: review.review?.originalTarget ?? targetCount,
         accuracy, submittedCount, answerAccuracy, remainingQuestions,
         remainingLabel, sessionSummaryProps,

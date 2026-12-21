@@ -5,12 +5,13 @@ import { Bookmark, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAnnounce } from "@/components/ui/live-region"
 import { useI18n } from "@/lib/i18n"
-import type { ReviewDeckStorageError } from "@/lib/review-deck"
+import { getReviewingBannerKey, type ReviewDeckStorageError, type ReviewItemSource } from "@/lib/review-deck"
 import { ReviewDeckErrorNotice } from "./review-deck-error-notice"
 
 interface ReviewDeckBannerProps {
   count: number
   reviewing: boolean
+  reviewSource?: ReviewItemSource
   /** Starting a review would discard answers in the current session, so it asks first. */
   inProgress: boolean
   onStartReview: () => void
@@ -24,6 +25,7 @@ interface ReviewDeckBannerProps {
 export const ReviewDeckBanner = memo(function ReviewDeckBanner({
   count,
   reviewing,
+  reviewSource,
   inProgress,
   onStartReview,
   onExitReview,
@@ -37,6 +39,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
   const confirmId = useId()
   const [confirmRequested, setConfirmRequested] = useState(false)
   const startButtonRef = useRef<HTMLButtonElement | null>(null)
+  const exitButtonRef = useRef<HTMLButtonElement | null>(null)
   const focusFrameRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -91,21 +94,38 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
             />
             <span className="font-medium text-foreground">
               {reviewing
-                ? t("reviewDeck.reviewingBanner")
+                ? t(getReviewingBannerKey(reviewSource))
                 : t(count === 1 ? "reviewDeck.bannerCountOne" : "reviewDeck.bannerCount", { count })}
             </span>
           </div>
           {reviewing ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-9 gap-1.5 text-xs"
-              onClick={onExitReview}
-            >
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              {t("reviewDeck.exitReview")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onManage && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9 text-xs font-semibold"
+                  onClick={onManage}
+                  onPointerEnter={onPreload}
+                  onPointerDown={onPreload}
+                  onFocus={onPreload}
+                >
+                  {t("reviewDeck.manage")}
+                </Button>
+              )}
+              <Button
+                ref={exitButtonRef}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-9 gap-1.5 text-xs"
+                onClick={onExitReview}
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                {t("reviewDeck.exitReview")}
+              </Button>
+            </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               {confirming && (
@@ -155,7 +175,11 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
       )}
 
       {storageError && onDismissStorageError && (
-        <ReviewDeckErrorNotice error={storageError} onDismiss={onDismissStorageError} />
+        <ReviewDeckErrorNotice
+          error={storageError}
+          onDismiss={onDismissStorageError}
+          returnFocusTarget={reviewing ? exitButtonRef : startButtonRef}
+        />
       )}
     </div>
   )

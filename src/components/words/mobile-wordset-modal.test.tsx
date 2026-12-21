@@ -83,7 +83,7 @@ describe("MobileWordsetModal", () => {
         fireEvent.keyDown(dialog, { key: "Escape" })
         expect(screen.queryByRole("dialog")).toBeNull()
         await waitFor(() => {
-            expect(document.activeElement).toBe(trigger)
+            expect(document.activeElement === trigger).toBe(true)
         })
     })
 

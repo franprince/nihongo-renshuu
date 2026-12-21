@@ -170,4 +170,48 @@ test.describe('Text Analyzer', () => {
         await page.mouse.move(0, 0)
         await expect(tooltip).toHaveCount(0)
     })
+
+    test('renders standalone kanji card on desktop for ?kanji= links, supports compound navigation, dismissal, and split-pane transition', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto('/analyzer?kanji=%E7%A7%81')
+
+        // Standalone kanji card renders below the input card with no modal dialog.
+        const standaloneCard = page.locator('section.ink-card').filter({ has: page.getByRole('heading', { name: 'Kanji' }) })
+        await expect(standaloneCard).toBeVisible({ timeout: 30_000 })
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(page.locator('aside[aria-label="Kanji"]')).toHaveCount(0)
+
+        // Stroke order, JLPT badge, meanings, readings, review-deck toggle, and compound words render.
+        await expect(standaloneCard.getByRole('img', { name: /stroke order/i })).toBeVisible()
+        await expect(standaloneCard.getByText('JLPT N4')).toBeVisible()
+        await expect(standaloneCard.getByText(/private/i).first()).toBeVisible()
+        await expect(standaloneCard.getByRole('button', { name: /save to review/i })).toBeVisible()
+        const compoundList = standaloneCard.getByRole('list', { name: /words with 私/i })
+        await expect(compoundList).toBeVisible({ timeout: 30_000 })
+
+        // Clicking another kanji inside compound words updates the standalone card and syncs ?kanji=.
+        const relatedKanjiBtn = compoundList.locator('button').first()
+        const relatedChar = (await relatedKanjiBtn.textContent())?.trim()
+        expect(relatedChar).toBeTruthy()
+        expect(relatedChar).not.toBe('私')
+        await relatedKanjiBtn.click()
+        await expect(standaloneCard.getByRole('img', { name: new RegExp(relatedChar!) })).toBeVisible()
+        await expect(page).toHaveURL(new RegExp(`[?&]kanji=${encodeURIComponent(relatedChar!)}`))
+
+        // Clicking Close removes the standalone card and strips ?kanji= from the URL.
+        await standaloneCard.getByRole('button', { name: 'Close' }).click()
+        await expect(standaloneCard).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Re-opening ?kanji=私 and clicking a sample sentence transitions to the split-pane layout with one kanji panel.
+        await page.goto('/analyzer?kanji=%E7%A7%81')
+        await expect(standaloneCard).toBeVisible({ timeout: 30_000 })
+        await page.getByRole('button', { name: SENTENCE }).click()
+
+        const sidebar = page.locator('aside[aria-label="Kanji"]')
+        await expect(sidebar).toBeVisible({ timeout: 30_000 })
+        await expect(standaloneCard).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: 'Kanji' })).toHaveCount(1)
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+    })
 })

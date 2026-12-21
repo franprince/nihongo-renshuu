@@ -547,6 +547,11 @@ describe("Words review deck source filtering", () => {
             expect((await screen.findByTestId("question-display")).textContent).toBe("わたし")
             expect(screen.getByText("1 rounds left")).toBeTruthy()
             expect(replaceCalls).toContain("/words")
+            const banner = screen.getByTestId("review-deck-banner")
+            expect(within(banner).getByText("Reviewing saved items")).toBeTruthy()
+            expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+            expect(within(banner).getByRole("button", { name: "Back to practice" })).toBeTruthy()
+            expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
         } finally {
             unmount?.()
             load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
@@ -627,6 +632,15 @@ describe("Words review deck source filtering", () => {
                 expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
             })
             expect(screen.getByText("1 rounds left")).toBeTruthy()
+            const banner = screen.getByTestId("review-deck-banner")
+            expect(within(banner).getByText("Reviewing missed items")).toBeTruthy()
+            expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed")
+
+            fireEvent.click(within(banner).getByRole("button", { name: "Manage" }))
+            const activeDialog = await screen.findByRole("dialog")
+            expect(within(activeDialog).getByRole("button", { name: "Missed (1)" }).getAttribute("aria-pressed")).toBe("true")
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Close review deck" }))
+            expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
         } finally {
             unmount?.()
             load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()

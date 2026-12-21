@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react"
 import { useAnnounce } from "@/components/ui/live-region"
 import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
 import { resolveKanjiMeaning, type KanjiDifficulty, type KanjiEntry } from "@/lib/japanese/kanji"
+import { getKanaRomajiMap } from "@/lib/japanese/shared"
 
 import type { GameSessionProps } from "@/lib/core/game-session"
 
@@ -42,6 +43,11 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
   } = useKanjiGame({ difficulty, sessionId, onSessionEvent, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
 
   const status: "loading" | "error" | "ready" = error ? "error" : !currentKanji ? "loading" : "ready"
+  useEffect(() => {
+    if (difficulty !== "easy") return
+    void getKanaRomajiMap().catch(() => {})
+  }, [difficulty])
+
   useEffect(() => {
     if (lastStatusRef.current === status) return
     lastStatusRef.current = status
