@@ -1,3 +1,15 @@
+# [3.30.0](https://github.com/franprince/nihongo-renshuu/compare/v3.29.0...v3.30.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **a11y:** centralize dismiss focus handoff in ReviewDeckErrorNotice ([#349](https://github.com/franprince/nihongo-renshuu/issues/349)) ([19f8e29](https://github.com/franprince/nihongo-renshuu/commit/19f8e291a76ae2793c10338b2da2f097ee22647d))
+
+
+### Features
+
+* **review-deck:** show active review filter and inline Manage button in banner ([#340](https://github.com/franprince/nihongo-renshuu/issues/340)) ([efeacdd](https://github.com/franprince/nihongo-renshuu/commit/efeacdde547751b367b7da78d9626fb5a0600f65))
+
 # [3.29.0](https://github.com/franprince/nihongo-renshuu/compare/v3.28.1...v3.29.0) (2026-12-20)
 
 
