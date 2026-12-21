@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ArrowLeft } from "lucide-react"
 import { ReviewDeckErrorNotice } from "@/components/game/review-deck-error-notice"
 import { Button } from "@/components/ui/button"
@@ -27,6 +27,10 @@ export function StudyBridgeBar({ fromModule, onNavigate }: StudyBridgeBarProps) 
   const { t } = useI18n()
   const { wordsCount, kanjiCount, totalCount, storageError, clearStorageError } = useReviewDeckCounts()
   const [managerOpen, setManagerOpen] = useState(false)
+  const backLinkRef = useRef<HTMLAnchorElement | null>(null)
+  const manageButtonRef = useRef<HTMLButtonElement | null>(null)
+  const practiceWordsLinkRef = useRef<HTMLAnchorElement | null>(null)
+  const practiceKanjiLinkRef = useRef<HTMLAnchorElement | null>(null)
 
   if (!fromModule && totalCount === 0 && !storageError && !managerOpen) return null
 
@@ -52,6 +56,7 @@ export function StudyBridgeBar({ fromModule, onNavigate }: StudyBridgeBarProps) 
               <div className="flex items-center">
                 {fromModule && (
                   <Link
+                    ref={backLinkRef}
                     href={`/${fromModule}`}
                     className="inline-flex min-h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground"
                   >
@@ -72,6 +77,7 @@ export function StudyBridgeBar({ fromModule, onNavigate }: StudyBridgeBarProps) 
                   </span>
                   {wordsCount > 0 && (
                     <Link
+                      ref={practiceWordsLinkRef}
                       href="/words?review=1"
                       className="inline-flex min-h-8 items-center rounded-lg border border-primary bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft"
                     >
@@ -80,6 +86,7 @@ export function StudyBridgeBar({ fromModule, onNavigate }: StudyBridgeBarProps) 
                   )}
                   {kanjiCount > 0 && (
                     <Link
+                      ref={practiceKanjiLinkRef}
                       href="/kanji?review=1"
                       className={`inline-flex min-h-8 items-center rounded-lg border px-3 py-1.5 text-xs transition ${
                         wordsCount === 0
@@ -91,6 +98,7 @@ export function StudyBridgeBar({ fromModule, onNavigate }: StudyBridgeBarProps) 
                     </Link>
                   )}
                   <Button
+                    ref={manageButtonRef}
                     type="button"
                     variant="outline"
                     size="sm"
@@ -108,7 +116,16 @@ export function StudyBridgeBar({ fromModule, onNavigate }: StudyBridgeBarProps) 
           )}
 
           {storageError && (
-            <ReviewDeckErrorNotice error={storageError} onDismiss={clearStorageError} />
+            <ReviewDeckErrorNotice
+              error={storageError}
+              onDismiss={clearStorageError}
+              returnFocusTarget={[
+                backLinkRef,
+                manageButtonRef,
+                practiceWordsLinkRef,
+                practiceKanjiLinkRef,
+              ]}
+            />
           )}
         </section>
       )}

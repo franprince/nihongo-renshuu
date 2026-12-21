@@ -216,9 +216,12 @@ export function ReviewDeckManagerDialog({
   }
 
   const handleDismissStorageError = () => {
+    if (focusFrameRef.current !== null) {
+      cancelAnimationFrame(focusFrameRef.current)
+      focusFrameRef.current = null
+    }
     activeDeck.clearStorageError()
     setLastFailedAction(null)
-    scheduleFocus(() => closeButtonRef.current)
   }
 
   const retryFailedAction =
@@ -330,6 +333,7 @@ export function ReviewDeckManagerDialog({
                 error={activeStorageError}
                 onDismiss={handleDismissStorageError}
                 onRetry={retryFailedAction}
+                returnFocusTarget={closeButtonRef}
               />
             </div>
           )}
