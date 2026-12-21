@@ -1,11 +1,10 @@
 import Link from 'next/link'
-import { ArrowRight, Bookmark, RotateCcw, X } from 'lucide-react'
+import { ArrowRight, RotateCcw, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
+import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
-import { useAnnounce } from '@/components/ui/live-region'
 import { useI18n as useCoreI18n } from '@/lib/i18n'
 import { useReviewDeck } from '@/hooks/use-review-deck'
-import { getReviewDeckStorageErrorAnnouncement } from '@/components/game/review-deck-error-notice'
 import { createKanjiReviewEntry } from '@/lib/review-deck-analyzer'
 import { useReaderI18n as useI18n } from '../i18n'
 import { getKanji, getStrokes, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
@@ -107,7 +106,6 @@ export const KanjiDetails = memo(function KanjiDetails({
 }) {
   const { t } = useI18n()
   const { t: tCore } = useCoreI18n()
-  const announce = useAnnounce()
   const kanjiDeck = useReviewDeck('kanji')
   const k = useMemo(() => {
     void dictVersion
@@ -141,7 +139,6 @@ export const KanjiDetails = memo(function KanjiDetails({
         : null,
     [char, k],
   )
-  const saved = reviewEntry ? kanjiDeck.has(reviewEntry) : false
   return (
     <div className="space-y-5">
       <div className="flex items-start gap-4">
@@ -174,26 +171,7 @@ export const KanjiDetails = memo(function KanjiDetails({
       </div>
       {reviewEntry && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={saved}
-            onClick={() => {
-              const result = kanjiDeck.toggle(reviewEntry, 'saved')
-              if (result.persisted) {
-                announce(tCore(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
-              } else if (result.error) {
-                announce(getReviewDeckStorageErrorAnnouncement(result.error, tCore), 'assertive')
-              }
-            }}
-            className={
-              saved
-                ? 'inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3 py-1.5 text-left text-xs font-medium text-primary-soft-foreground transition hover:bg-primary-soft'
-                : 'inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground'
-            }
-          >
-            <Bookmark aria-hidden="true" className={saved ? 'size-3.5 shrink-0 fill-current' : 'size-3.5 shrink-0'} />
-            <span>{tCore(saved ? 'reviewDeck.removeFromReview' : 'reviewDeck.saveToReview')}</span>
-          </button>
+          <ReviewDeckSaveButton kind="kanji" question={reviewEntry} variant="pill" />
         </div>
       )}
       {k && (
