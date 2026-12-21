@@ -1,12 +1,13 @@
 import { useAnnounce } from "@/components/ui/live-region"
 import { Check, Copy } from 'lucide-react'
 import { useReaderI18n as useI18n } from '../i18n'
-import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { FuriganaPart } from '../lib/japanese'
 
 export { SpeakButton } from '@/components/ui/speak-button'
 
 export function IconButton({
+  ref,
   label,
   onClick,
   children,
@@ -14,6 +15,7 @@ export function IconButton({
   pressed,
   className = '',
 }: {
+  ref?: Ref<HTMLButtonElement>
   label: string
   onClick: () => void
   children: ReactNode
@@ -23,6 +25,7 @@ export function IconButton({
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       title={label}
       aria-label={label}

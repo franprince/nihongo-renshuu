@@ -35,6 +35,7 @@ export const Reading = memo(function Reading({
           <button
             key={s.index}
             type="button"
+            data-word-index={s.index}
             aria-pressed={selected === s.index}
             onClick={() => onSelect(s.index)}
             className={`mx-px mb-2 inline-flex max-w-full scroll-mt-2 flex-col items-center rounded-lg px-1 align-baseline transition hover:bg-primary/10 ${selected === s.index ? 'bg-primary/10' : ''}`}
