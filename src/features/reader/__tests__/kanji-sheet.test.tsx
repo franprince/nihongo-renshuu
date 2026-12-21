@@ -60,6 +60,82 @@ describe('KanjiSheet', () => {
       fetcher.mockRestore()
     }
   })
+
+  it('shows the scroll cue when content overflows, hides it at the bottom, and resets when char changes', async () => {
+    const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+    try {
+      const { rerender } = render(
+        <I18nProvider initialLang="en">
+          <KanjiSheet open={true} char="私" onClose={mock()} onKanji={mock()} />
+        </I18nProvider>,
+      )
+
+      const dialog = screen.getByRole('dialog', { name: 'Kanji 私' })
+      const scrollContainer = dialog.querySelector('.overflow-y-auto') as HTMLDivElement
+      expect(scrollContainer).toBeTruthy()
+
+      Object.defineProperty(scrollContainer, 'scrollHeight', { value: 900, configurable: true })
+      Object.defineProperty(scrollContainer, 'clientHeight', { value: 300, configurable: true })
+      Object.defineProperty(scrollContainer, 'scrollTop', { value: 0, writable: true, configurable: true })
+
+      await act(async () => {
+        fireEvent.scroll(scrollContainer)
+      })
+
+      const scrollCue = screen.getByTestId('kanji-sheet-scroll-cue')
+      expect(scrollCue).toBeTruthy()
+      expect(scrollCue).toHaveAttribute('aria-hidden', 'true')
+      expect(scrollCue.className).toContain('pointer-events-none')
+
+      scrollContainer.scrollTop = 600
+      await act(async () => {
+        fireEvent.scroll(scrollContainer)
+      })
+      expect(screen.queryByTestId('kanji-sheet-scroll-cue')).toBeNull()
+
+      rerender(
+        <I18nProvider initialLang="en">
+          <KanjiSheet open={true} char="日" onClose={mock()} onKanji={mock()} />
+        </I18nProvider>,
+      )
+
+      await waitFor(() => {
+        expect(scrollContainer.scrollTop).toBe(0)
+        expect(screen.getByTestId('kanji-sheet-scroll-cue')).toBeTruthy()
+      })
+    } finally {
+      cleanup()
+      fetcher.mockRestore()
+    }
+  })
+
+  it('does not show the scroll cue when content fits without overflowing', async () => {
+    const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <KanjiSheet open={true} char="本" onClose={mock()} onKanji={mock()} />
+        </I18nProvider>,
+      )
+
+      const dialog = screen.getByRole('dialog', { name: 'Kanji 本' })
+      const scrollContainer = dialog.querySelector('.overflow-y-auto') as HTMLDivElement
+      expect(scrollContainer).toBeTruthy()
+
+      Object.defineProperty(scrollContainer, 'scrollHeight', { value: 300, configurable: true })
+      Object.defineProperty(scrollContainer, 'clientHeight', { value: 300, configurable: true })
+      Object.defineProperty(scrollContainer, 'scrollTop', { value: 0, writable: true, configurable: true })
+
+      await act(async () => {
+        fireEvent.scroll(scrollContainer)
+      })
+
+      expect(screen.queryByTestId('kanji-sheet-scroll-cue')).toBeNull()
+    } finally {
+      cleanup()
+      fetcher.mockRestore()
+    }
+  })
 })
 
 describe('KanjiDetails async example words', () => {
