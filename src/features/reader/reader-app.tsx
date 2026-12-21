@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic'
 import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
+import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
 import { BookOpen, ClipboardPaste, Clock, ExternalLink, LoaderCircle, Music, PanelRightClose, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useReaderI18n, type ReaderTranslationKey } from './i18n'
@@ -1178,8 +1179,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             </div>
 
             {wide && panelKanji && !folded && !noMatches && (
-              <aside aria-label={t('reader.kanji')} className="ink-card sticky top-6 max-h-[calc(100dvh-3rem)] overflow-y-auto p-5">
-                <div className="mb-4 flex items-center justify-between gap-3">
+              <aside aria-label={t('reader.kanji')} className="ink-card sticky top-6 flex max-h-[calc(100dvh-3rem)] flex-col overflow-hidden">
+                <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-5 pb-4">
                   <div className="flex items-baseline gap-2">
                     <h2 className="font-hand text-lg font-semibold">{t('reader.kanji')}</h2>
                     {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[15px] text-primary">漢字</span>}
@@ -1190,10 +1191,16 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     </IconButton>
                   )}
                 </div>
-                {/* Keyed so a newly picked kanji fades in, which ties the click in a word card to this panel. */}
-                <div key={panelKanji} className="animate-in fade-in slide-in-from-right-2 duration-300">
-                  <KanjiDetails char={panelKanji} dictVersion={dictVersion} onKanji={setKanji} />
-                </div>
+                <ScrollCueContainer
+                  resetKey={panelKanji}
+                  data-testid="kanji-panel-scroll-cue"
+                  scrollClassName="px-5 pb-5"
+                >
+                  {/* Keyed so a newly picked kanji fades in, which ties the click in a word card to this panel. */}
+                  <div key={panelKanji} className="animate-in fade-in slide-in-from-right-2 duration-300">
+                    <KanjiDetails char={panelKanji} dictVersion={dictVersion} onKanji={setKanji} />
+                  </div>
+                </ScrollCueContainer>
               </aside>
             )}
           </div>
