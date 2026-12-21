@@ -1,3 +1,102 @@
+# [3.29.0](https://github.com/franprince/nihongo-renshuu/compare/v3.28.1...v3.29.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **a11y:** extend DialogContent fallback and add review deck focus handoffs ([#312](https://github.com/franprince/nihongo-renshuu/issues/312)) ([0a25a30](https://github.com/franprince/nihongo-renshuu/commit/0a25a30b9a29bd9ecbda611a999cbd08d0dca5ea))
+* **a11y:** prefix visible language codes in LanguageSwitcher aria-labels ([52846c9](https://github.com/franprince/nihongo-renshuu/commit/52846c9acc4362249cce9969b45af41fd31c5ca2))
+* **a11y:** route remaining status messages through root useAnnounce and add live-region guard ([39b7ee0](https://github.com/franprince/nihongo-renshuu/commit/39b7ee0ec81ec62266c871badb88f5395361884d))
+* **a11y:** tag cross-language review deck meanings with LangText ([#307](https://github.com/franprince/nihongo-renshuu/issues/307)) ([3da2c4d](https://github.com/franprince/nihongo-renshuu/commit/3da2c4dfb0792916f6e98594bb1340d2766b79f3))
+* **a11y:** use RadioOptionGroup and distinct ARIA labels in ReviewDeckManagerDialog ([#311](https://github.com/franprince/nihongo-renshuu/issues/311)) ([959922e](https://github.com/franprince/nihongo-renshuu/commit/959922e8203838f4c9d1d18892404e6a426ed508))
+* announce unavailable translations in the shared live region ([ae144eb](https://github.com/franprince/nihongo-renshuu/commit/ae144eb7930ceb3fddc10e5b61746bed4a326e41))
+* **i18n:** align error fallbacks, number formatting, and reader error state with locale ([#309](https://github.com/franprince/nihongo-renshuu/issues/309)) ([eb6ccbb](https://github.com/franprince/nihongo-renshuu/commit/eb6ccbb7825310fd0c1185997b0b61eb07233795))
+* **numbers:** enforce strict kanji grammar, scope keypad keys, and persist shuffle ([#301](https://github.com/franprince/nihongo-renshuu/issues/301)) ([fbd7cb6](https://github.com/franprince/nihongo-renshuu/commit/fbd7cb6e289b8499f13da81ce5b6d8cf8dbf83c6))
+* preserve Spanish coverage, refresh stale kanji data and verify the offline build ([48ca662](https://github.com/franprince/nihongo-renshuu/commit/48ca66241a04bb4f384067bf495c0e4339c105e3))
+* **reader:** preserve particle romaji on save and unify analyzer controls ([#306](https://github.com/franprince/nihongo-renshuu/issues/306)) ([767519f](https://github.com/franprince/nihongo-renshuu/commit/767519ff8d2b3ea7907fe12e0a19f200adc0febb))
+* reconcile dictionary cleanup with the current review and translation interfaces ([cc037cd](https://github.com/franprince/nihongo-renshuu/commit/cc037cd980f22313e8c31c33e6bb0f1cb135e889))
+* reject corrupted cache data and preserve mobile persistence and UTF-8 fields ([151bab4](https://github.com/franprince/nihongo-renshuu/commit/151bab4d6d4224c83a62be4b6fbc529612f64708))
+* **review-deck:** preserve storage errors on no-op removals and reset dismissal on session restart ([865c820](https://github.com/franprince/nihongo-renshuu/commit/865c82060007424b9a455f0a2c660af96559dd9c))
+* **ui:** use readable button hover defaults and disabled primary tokens ([#303](https://github.com/franprince/nihongo-renshuu/issues/303)) ([3dd02de](https://github.com/franprince/nihongo-renshuu/commit/3dd02deeab818ad9b49c3f1ca216f24c7eb68ba5))
+* verify cached gloss data against the loaded dictionary ([a77c4fc](https://github.com/franprince/nihongo-renshuu/commit/a77c4fc8477e94a89d4dbfeaf8d2bc2475b50b1d))
+* **words:** gate vocabulary actions by prompt provenance ([#300](https://github.com/franprince/nihongo-renshuu/issues/300)) ([f77ad14](https://github.com/franprince/nihongo-renshuu/commit/f77ad141d0c2d48501c2fb749e2f1c4bc59f36c8))
+
+
+### Features
+
+* **kanji:** rebuild datasets offline from KANJIDIC2 with curated glosses and CI checks ([66b7159](https://github.com/franprince/nihongo-renshuu/commit/66b7159ead30c87dc12f0abd36957947fc17d894))
+* **review-deck:** surface storage write errors with inline notices and announcements ([3ccdde2](https://github.com/franprince/nihongo-renshuu/commit/3ccdde21e000b0f7d37a8640ab10b04bf821a143))
+* **security:** add HSTS and per-request nonce-based CSP ([20b5710](https://github.com/franprince/nihongo-renshuu/commit/20b5710e9737e6f952afcb422a60e8783ccccbfc))
+
+
+### Performance Improvements
+
+* **fonts:** interleave extended CJK font rules and load asynchronously ([4b7f56c](https://github.com/franprince/nihongo-renshuu/commit/4b7f56c7a1c4be4b1460294ab5571cb9b36457ea))
+* lazy-load ReviewDeckManagerDialog and split analyzer review builders ([#305](https://github.com/franprince/nihongo-renshuu/issues/305)) ([279ee94](https://github.com/franprince/nihongo-renshuu/commit/279ee9485866ee9c9e24ab5629473f82fccd382a))
+* **reader:** decouple translation from analysis and bypass timers on discrete actions ([#310](https://github.com/franprince/nihongo-renshuu/issues/310)) ([3e57021](https://github.com/franprince/nihongo-renshuu/commit/3e5702138ee58c75b2bc62aaa6888de94409d4cf))
+* **reader:** pre-normalize English glosses at build time and eliminate Set allocations ([d8e0f8c](https://github.com/franprince/nihongo-renshuu/commit/d8e0f8cd4bdda34b898970ddb256197deb54f954))
+* **reader:** split loadKanji from loadCore for kanji deep links ([#336](https://github.com/franprince/nihongo-renshuu/issues/336)) ([de8b8f9](https://github.com/franprince/nihongo-renshuu/commit/de8b8f9bedf70a017bec9585f9d0c269d1d27da8))
+* **wordsets:** use transferable binary columnar buffer for worker IPC and cache ([a42855e](https://github.com/franprince/nihongo-renshuu/commit/a42855e633bfd9686b79417818f262f892961bab))
+
+## [3.28.1](https://github.com/franprince/nihongo-renshuu/compare/v3.28.0...v3.28.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **practice:** replace active question card with session summary on completion ([#270](https://github.com/franprince/nihongo-renshuu/issues/270)) ([d164eeb](https://github.com/franprince/nihongo-renshuu/commit/d164eebd0db65c3e2d513ea3d1feefa7425120de))
+
+
+### Performance Improvements
+
+* **analyzer:** lazy-load post-submission views, feature helpers, and glyph normalization ([#228](https://github.com/franprince/nihongo-renshuu/issues/228)) ([18b2d7a](https://github.com/franprince/nihongo-renshuu/commit/18b2d7aa6a1741b1dabdce08e448a934cb21cc6e))
+
+# [3.28.0](https://github.com/franprince/nihongo-renshuu/compare/v3.27.0...v3.28.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* **a11y:** route transient status messages through root useAnnounce ([0906060](https://github.com/franprince/nihongo-renshuu/commit/0906060d15c2359808da4209d02a46b9d2914b78))
+* **a11y:** use solid semantic border tokens with static contrast guard ([a617743](https://github.com/franprince/nihongo-renshuu/commit/a617743ad7729b7146a255a2ea5853380b4448df))
+* **fonts:** version CJK assets by emitted CSS, not the scanned allowlist ([f37d489](https://github.com/franprince/nihongo-renshuu/commit/f37d4896fe24cca4ffdb1ca187f122633e4d3149))
+* **idb:** keep the shared connection when request errors bubble up ([e7effd4](https://github.com/franprince/nihongo-renshuu/commit/e7effd48d88bb4a90326b8243c3d4d5117cda860))
+* **kanji:** redraw the first question at hydration again ([43da1ef](https://github.com/franprince/nihongo-renshuu/commit/43da1ef77ba53780de7e5f8202dd4efc5055299f))
+* **kanji:** reroll unanswered SSR question when background N5 prefetch resolves ([599a877](https://github.com/franprince/nihongo-renshuu/commit/599a8770651c146ef3b565d6d351cd1e27c49c4e))
+* **kanji:** resolve fetched levels before the cache write commits ([a4f737e](https://github.com/franprince/nihongo-renshuu/commit/a4f737eb855a83034ddb5ce4370eca81675ea4fe))
+* **reader:** drop the old track banner when a different Spotify link is entered ([599433f](https://github.com/franprince/nihongo-renshuu/commit/599433f0bcb22eb6a2a1b0c0905aee27178009fd))
+* **reader:** move kanji save pill below header and toggle saved label ([906bbdf](https://github.com/franprince/nihongo-renshuu/commit/906bbdf28bce86df41d4699d34545a03633e4ad7))
+* **reader:** never cache unverified dictionary bodies and reject on parse errors ([7adc7a1](https://github.com/franprince/nihongo-renshuu/commit/7adc7a13c8cd405dfc5c6aa342fe027073807bf4))
+* **reader:** only map client aborts to the empty no-store response ([3c9936d](https://github.com/franprince/nihongo-renshuu/commit/3c9936d7877b27b86a984291f0dbabc09cf2fea0))
+* **reader:** open the Redis circuit breaker only after repeated failures ([b8b3921](https://github.com/franprince/nihongo-renshuu/commit/b8b392165c3456e57523f196bc868ee6158bdb0b))
+* **reader:** propagate client abort signals through DeepL routes and fetchDeepL ([998d822](https://github.com/franprince/nihongo-renshuu/commit/998d82273413e3a5e8848e028acce4cabadb7529))
+* **reader:** reset a pending lyrics request when the same Spotify link is re-entered ([6186979](https://github.com/franprince/nihongo-renshuu/commit/618697944dfb3ad7f3bde5e9b75398f69e660d6c))
+* **reader:** stop aborted requests instead of letting them skip the rate limit ([21ca4b3](https://github.com/franprince/nihongo-renshuu/commit/21ca4b3fbf9c52a889e30bc20204798525d34f5d))
+* reconcile merged kanji and reader PRs on develop ([9d14856](https://github.com/franprince/nihongo-renshuu/commit/9d14856d63e959a331057fa564b936a4ec3a5c9f)), closes [#229](https://github.com/franprince/nihongo-renshuu/issues/229) [#232](https://github.com/franprince/nihongo-renshuu/issues/232)
+* **spotify:** do not cache a lyrics miss that rests on a timed-out request ([64347b8](https://github.com/franprince/nihongo-renshuu/commit/64347b8c948c3397299f627bf97e5a552ca06932))
+* **spotify:** fail a timed-out lyrics lookup instead of reporting a miss ([de48449](https://github.com/franprince/nihongo-renshuu/commit/de484496fbb390935b8d99e19632e7073af4928f))
+* **spotify:** keep lyric lookup stages sequential under the deadline ([2d36d8b](https://github.com/franprince/nihongo-renshuu/commit/2d36d8b99ccdce6f92b0970e92b1b8e3ea61bdaf))
+* **spotify:** show a timed-out lyrics miss as no lyrics without caching it ([2a7f377](https://github.com/franprince/nihongo-renshuu/commit/2a7f3774d98a74f932c76863c1f8849b5849aa92))
+* **words:** drop block-end margin from idle wordset modal live regions ([0454384](https://github.com/franprince/nihongo-renshuu/commit/045438428330c10d76a3282696e1d91f3e7fc0b9))
+* **words:** stamp wordset meanings with the dataset language ([c1535a8](https://github.com/franprince/nihongo-renshuu/commit/c1535a8cbf0bf72cc576a8239d8b3b6b12482381))
+
+
+### Features
+
+* **numbers:** add numeric reading generator with hiragana and romaji ([2bcfe4a](https://github.com/franprince/nihongo-renshuu/commit/2bcfe4ac0f71e12ea5b0bbea174f60141cf45cf4))
+* **reader:** add Redis circuit breaker, abort propagation, and EVALSHA caching ([5465986](https://github.com/franprince/nihongo-renshuu/commit/54659868fe5a31faf5d10a673825f32e0dd3c379))
+* **reader:** keep Spotify track banner persistent with staged lyrics action ([ce0d967](https://github.com/franprince/nihongo-renshuu/commit/ce0d96752f6d13e0f63275e401945b1e93399612))
+* **reader:** pack translation chunks by stanza with per-chunk client cache ([3734951](https://github.com/franprince/nihongo-renshuu/commit/373495110f44e46d30d4a11317e4d5f3522dacc3))
+* **wordsets:** retry the full-tier upgrade within the session ([0a52224](https://github.com/franprince/nihongo-renshuu/commit/0a522247d2fdff1e1c1dc04de554344afccd52f8))
+
+
+### Performance Improvements
+
+* **fonts:** split notebook CJK CSS into core and extended sheets ([5e409bc](https://github.com/franprince/nihongo-renshuu/commit/5e409bc7b0ec132ea15a2bab8f9572390bead7fd))
+* **idb:** reuse shared IndexedDB connection and batch kanji transactions ([47175f2](https://github.com/franprince/nihongo-renshuu/commit/47175f225e891aac1989a930d97a5b6cba6fe0dd))
+* **kanji:** send only the first question in SSR and prefetch N5 in background ([090b6d0](https://github.com/franprince/nihongo-renshuu/commit/090b6d028f2e9c26eb7eed598e0249c54c719cf9))
+* **reader:** lazy-load dictionary with chunked indexing and on-demand gloss index ([4b05f85](https://github.com/franprince/nihongo-renshuu/commit/4b05f85ec408bdd81d0d6b6b39c1faa0f384773d))
+* **reader:** use native DecompressionStream and IndexedDB cache for Kuromoji dictionaries ([e242292](https://github.com/franprince/nihongo-renshuu/commit/e2422920843de20dec7bdb1fbeb982a9e4e98e5e))
+* **spotify:** enforce lyrics request deadline and race Stage 2 against NetEase ([7abc13b](https://github.com/franprince/nihongo-renshuu/commit/7abc13b895f78f728b7ab55b2e9cb1f5849c11fa))
+* **wordsets:** optimize compact word lazy checks and transfer hydration ([8cde00a](https://github.com/franprince/nihongo-renshuu/commit/8cde00af0035bfa42493296c5c49adb651f65805))
+
 # [3.27.0](https://github.com/franprince/nihongo-renshuu/compare/v3.26.0...v3.27.0) (2026-12-17)
 
 
