@@ -1,5 +1,6 @@
 // Builds the static data the app loads at runtime:
-//  public/reader/dict/*               kuromoji's IPADIC tokenizer dictionary
+//  public/reader/dict/<hash>/*        trimmed kuromoji IPADIC tokenizer dictionary (immutable)
+//  public/reader/dict/manifest.json   active dictionary content hash and asset base path
 //  public/reader/data/words-*.json    JMdict entries [kanji[], kana[], senses, flags, jlpt, searchOnly[]?]
 //                              where senses = [[pos labels], [glosses], [notes]]
 //                              and flags bit 1 = common word
@@ -13,11 +14,11 @@
 // SHA-256 digest ($JMDICT_SHA256) before writing to disk. Otherwise the JMdict
 // common-word subset bundled in the kotobako-data npm package is used.
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { POS_LABELS } from './jmdict-labels.mjs'
 import { parseJMdict } from './jmdict.mjs'
 
@@ -177,6 +178,134 @@ export function buildPreNormalizedGlosses(rawWords) {
   return rawWords.map((word) => word[2].map((sense) => sense[1].map(normalizeGlossTrimmed)))
 }
 
+export const KUROMOJI_DICT_FILES = [
+  'base.dat.gz',
+  'cc.dat.gz',
+  'check.dat.gz',
+  'tid.dat.gz',
+  'tid_map.dat.gz',
+  'tid_pos.dat.gz',
+  'unk.dat.gz',
+  'unk_char.dat.gz',
+  'unk_compat.dat.gz',
+  'unk_invoke.dat.gz',
+  'unk_map.dat.gz',
+  'unk_pos.dat.gz',
+]
+
+const KUROMOJI_RECORD_ALIGN_FILES = new Set(['tid.dat.gz', 'unk.dat.gz'])
+const KUROMOJI_NULL_TERM_FILES = new Set(['tid_pos.dat.gz', 'unk_pos.dat.gz', 'unk_invoke.dat.gz'])
+const KUROMOJI_UINT32_ALIGN_FILES = new Set(['tid_map.dat.gz', 'unk_map.dat.gz', 'unk_compat.dat.gz'])
+const KUROMOJI_UNTOUCHED_FILES = new Set(['base.dat.gz', 'check.dat.gz', 'cc.dat.gz', 'unk_char.dat.gz'])
+const KUROMOJI_RECORD_BYTES = 10
+const KUROMOJI_HASH_PREFIX_LEN = 16
+
+/**
+ * Trims unused trailing zero padding from an uncompressed Kuromoji IPADIC buffer while
+ * preserving the exact record alignment, 4-byte typed-array alignment, or null-terminator
+ * contract expected by kuromoji's DictionaryLoader and src/features/reader/lib/lexicon.ts.
+ */
+export function trimKuromojiBuffer(filename, rawBuffer) {
+  if (KUROMOJI_UNTOUCHED_FILES.has(filename)) {
+    return rawBuffer
+  }
+
+  let lastNonZero = rawBuffer.length - 1
+  while (lastNonZero >= 0 && rawBuffer[lastNonZero] === 0) {
+    lastNonZero--
+  }
+
+  if (KUROMOJI_RECORD_ALIGN_FILES.has(filename)) {
+    if (lastNonZero < 0) return rawBuffer.subarray(0, 0)
+    const trimmedLen = Math.min(rawBuffer.length, Math.ceil((lastNonZero + 1) / KUROMOJI_RECORD_BYTES) * KUROMOJI_RECORD_BYTES)
+    return rawBuffer.subarray(0, trimmedLen)
+  }
+
+  if (KUROMOJI_NULL_TERM_FILES.has(filename)) {
+    if (lastNonZero < 0) return rawBuffer.subarray(0, Math.min(1, rawBuffer.length))
+    // Keep one trailing 0x00 terminator byte for UTF-8 null-terminated strings.
+    const trimmedLen = Math.min(rawBuffer.length, lastNonZero + 2)
+    return rawBuffer.subarray(0, trimmedLen)
+  }
+
+  if (KUROMOJI_UINT32_ALIGN_FILES.has(filename)) {
+    if (lastNonZero < 0) return rawBuffer.subarray(0, 0)
+    const trimmedLen = Math.min(rawBuffer.length, Math.ceil((lastNonZero + 1) / 4) * 4)
+    return rawBuffer.subarray(0, trimmedLen)
+  }
+
+  return rawBuffer
+}
+
+/**
+ * Publishes trimmed Kuromoji IPADIC files under `<outDir>/<hash>/` alongside `<outDir>/manifest.json`.
+ */
+export function publishKuromojiDict(sourceDir, outDir, publicBasePath = '/reader/dict') {
+  const prepared = []
+  let rawBytesBefore = 0
+  let rawBytesAfter = 0
+  let gzBytesAfter = 0
+
+  for (const filename of KUROMOJI_DICT_FILES) {
+    const gzInput = readFileSync(join(sourceDir, filename))
+    const rawInput = gunzipSync(gzInput)
+    rawBytesBefore += rawInput.byteLength
+
+    if (KUROMOJI_UNTOUCHED_FILES.has(filename)) {
+      rawBytesAfter += rawInput.byteLength
+      gzBytesAfter += gzInput.byteLength
+      prepared.push({ filename, gzBytes: gzInput })
+      continue
+    }
+
+    const trimmed = trimKuromojiBuffer(filename, rawInput)
+    rawBytesAfter += trimmed.byteLength
+    const gzOutput = trimmed.byteLength === rawInput.byteLength ? gzInput : gzipSync(trimmed, { level: 9 })
+    gzBytesAfter += gzOutput.byteLength
+    prepared.push({ filename, gzBytes: gzOutput })
+  }
+
+  const digest = createHash('sha256')
+  for (const { filename, gzBytes } of prepared) {
+    digest.update(filename)
+    digest.update('\0')
+    digest.update(gzBytes)
+    digest.update('\0')
+  }
+  const hash = digest.digest('hex').slice(0, KUROMOJI_HASH_PREFIX_LEN)
+  const normalizedBase = publicBasePath.replace(/\/+$/, '')
+  const basePath = `${normalizedBase}/${hash}/`
+  const versionDir = join(outDir, hash)
+
+  mkdirSync(versionDir, { recursive: true })
+  for (const { filename, gzBytes } of prepared) {
+    writeFileSync(join(versionDir, filename), gzBytes)
+  }
+
+  const manifest = {
+    schemaVersion: 1,
+    hash,
+    basePath,
+    files: [...KUROMOJI_DICT_FILES],
+  }
+  const manifestTmp = join(outDir, `manifest.json.tmp.${process.pid}.${Date.now()}`)
+  writeFileSync(manifestTmp, JSON.stringify(manifest) + '\n')
+  renameSync(manifestTmp, join(outDir, 'manifest.json'))
+
+  for (const entry of readdirSync(outDir)) {
+    if (entry === hash || entry === 'manifest.json') continue
+    rmSync(join(outDir, entry), { recursive: true, force: true })
+  }
+
+  return {
+    manifest,
+    versionDir,
+    rawBytesBefore,
+    rawBytesAfter,
+    gzBytesAfter,
+  }
+}
+
 // The word and gloss files can be cached independently across deployments.
 function glossFile(rawWords) {
   const original = rawWords.map((word) => word[2].map((sense) => sense[1]))
@@ -191,9 +320,13 @@ async function main() {
   const out = join(root, 'public', 'reader', 'data')
   mkdirSync(out, { recursive: true })
 
-  cpSync(join(dirname(require.resolve('kuromoji/package.json')), 'dict'), join(root, 'public', 'reader', 'dict'), {
-    recursive: true,
-  })
+  const dictResult = publishKuromojiDict(
+    join(dirname(require.resolve('kuromoji/package.json')), 'dict'),
+    join(root, 'public', 'reader', 'dict'),
+  )
+  console.log(
+    `dict: ${dictResult.manifest.hash} (${(dictResult.rawBytesBefore / 1048576).toFixed(2)} MiB -> ${(dictResult.rawBytesAfter / 1048576).toFixed(2)} MiB raw, ${(dictResult.gzBytesAfter / 1048576).toFixed(2)} MiB gz)`,
+  )
 
   const bundled = JSON.parse(readFileSync(require.resolve('kotobako-data/kotobako-static.json'), 'utf8'))
   const COMMON = 1

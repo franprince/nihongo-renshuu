@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type { RawWord } from '../lib/dictionary'
 import {
   buildPreNormalizedGlosses,
@@ -11,9 +11,12 @@ import {
   DEFAULT_JMDICT_URL,
   decompressJMdict,
   downloadJMdict,
+  KUROMOJI_DICT_FILES,
   normalizeExpectedSha256,
   normalizeGlossTrimmed,
+  publishKuromojiDict,
   readBoundedResponseBody,
+  trimKuromojiBuffer,
   validateJMdictUrl,
   verifySha256,
 } from '../../../../scripts/reader/build-data.mjs'
@@ -242,5 +245,70 @@ describe('pre-normalized gloss builder', () => {
       [['eat', ''], ['live on']],
     ])
     expect(JSON.stringify(first)).toBe(JSON.stringify(second))
+  })
+})
+
+describe('Kuromoji dictionary trimming and manifest publishing', () => {
+  it('preserves 10-byte record alignment, 4-byte alignment, null terminators, and untouched files', () => {
+    // 10-byte record boundary for tid.dat.gz / unk.dat.gz
+    const tid = Buffer.alloc(100)
+    tid[0] = 1
+    tid[17] = 0x42 // last non-zero byte at index 17 -> 18 bytes used -> rounds up to 20
+    expect(trimKuromojiBuffer('tid.dat.gz', tid).byteLength).toBe(20)
+    expect(trimKuromojiBuffer('unk.dat.gz', tid).byteLength).toBe(20)
+
+    // Null-terminated strings for tid_pos.dat.gz / unk_pos.dat.gz / unk_invoke.dat.gz
+    const pos = Buffer.concat([Buffer.from('猫,名詞', 'utf8'), Buffer.alloc(64)])
+    const trimmedPos = trimKuromojiBuffer('tid_pos.dat.gz', pos)
+    expect(trimmedPos.byteLength).toBe(Buffer.byteLength('猫,名詞', 'utf8') + 1)
+    expect(trimmedPos[trimmedPos.byteLength - 1]).toBe(0)
+    expect(trimKuromojiBuffer('unk_pos.dat.gz', pos).byteLength).toBe(trimmedPos.byteLength)
+    expect(trimKuromojiBuffer('unk_invoke.dat.gz', pos).byteLength).toBe(trimmedPos.byteLength)
+
+    // 4-byte boundary for tid_map.dat.gz / unk_map.dat.gz / unk_compat.dat.gz
+    const map = Buffer.alloc(64)
+    map[0] = 1
+    map[9] = 7 // 10 bytes used -> rounds up to 12
+    expect(trimKuromojiBuffer('tid_map.dat.gz', map).byteLength).toBe(12)
+    expect(trimKuromojiBuffer('unk_map.dat.gz', map).byteLength).toBe(12)
+    expect(trimKuromojiBuffer('unk_compat.dat.gz', map).byteLength).toBe(12)
+
+    // Untouched files keep trailing zeros intact
+    const untouched = Buffer.alloc(32)
+    untouched[0] = 5
+    for (const file of ['base.dat.gz', 'check.dat.gz', 'cc.dat.gz', 'unk_char.dat.gz']) {
+      expect(trimKuromojiBuffer(file, untouched).byteLength).toBe(32)
+    }
+  })
+
+  it('publishes deterministic content-hashed files and manifest.json and prunes stale entries', () => {
+    const srcDir = makeTempDir()
+    const outDir = makeTempDir()
+    for (const file of KUROMOJI_DICT_FILES) {
+      const payload = Buffer.alloc(128)
+      payload[0] = 1
+      payload[5] = 0x61
+      writeFileSync(join(srcDir, file), gzipSync(payload))
+    }
+
+    // Seed a stale legacy file and stale hash directory to confirm cleanup.
+    writeFileSync(join(outDir, 'base.dat.gz'), 'legacy')
+    const first = publishKuromojiDict(srcDir, outDir)
+    const second = publishKuromojiDict(srcDir, outDir)
+
+    expect(first.manifest).toEqual(second.manifest)
+    expect(first.manifest.schemaVersion).toBe(1)
+    expect(first.manifest.hash).toMatch(/^[a-f0-9]{16}$/)
+    expect(first.manifest.basePath).toBe(`/reader/dict/${first.manifest.hash}/`)
+    expect(first.manifest.files).toEqual(KUROMOJI_DICT_FILES)
+    expect(first.rawBytesAfter).toBeLessThan(first.rawBytesBefore)
+    expect(existsSync(join(outDir, 'base.dat.gz'))).toBe(false)
+    expect(existsSync(join(outDir, 'manifest.json'))).toBe(true)
+
+    for (const file of KUROMOJI_DICT_FILES) {
+      const gz = readFileSync(join(outDir, first.manifest.hash, file))
+      const inflated = gunzipSync(gz)
+      expect(inflated.byteLength).toBeGreaterThan(0)
+    }
   })
 })

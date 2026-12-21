@@ -6,15 +6,372 @@ import DictionaryLoader from 'kuromoji/src/loader/DictionaryLoader'
 const GZIP_MAGIC_0 = 0x1f
 const GZIP_MAGIC_1 = 0x8b
 
+const DICT_IDB_NAME = 'nihongo-renshuu-kuromoji-dict'
+const DICT_IDB_VERSION = 1
+const DICT_BUFFERS_STORE = 'buffers'
+const DICT_META_STORE = 'meta'
+const ACTIVE_HASH_META_KEY = 'activeHash'
+const IDB_OP_TIMEOUT_MS = 2_000
+
+const HASH_SEGMENT_RE = /\/([a-f0-9]{8,64})\/?$/i
+const HASH_VALUE_RE = /^[a-f0-9]{8,64}$/i
+
+const RECORD_ALIGN_FILES = new Set(['tid.dat.gz', 'unk.dat.gz'])
+const NULL_TERM_FILES = new Set(['tid_pos.dat.gz', 'unk_pos.dat.gz', 'unk_invoke.dat.gz'])
+const UINT32_ALIGN_FILES = new Set(['base.dat.gz', 'check.dat.gz', 'tid_map.dat.gz', 'unk_map.dat.gz', 'unk_compat.dat.gz'])
+const INT16_ALIGN_FILES = new Set(['cc.dat.gz'])
+
+const pendingCacheOps = new Set<Promise<void>>()
+
+function trackCacheOp(op: Promise<void>): void {
+  const tracked = op.catch(() => undefined).finally(() => {
+    pendingCacheOps.delete(tracked)
+  })
+  pendingCacheOps.add(tracked)
+}
+
+/** Waits for any in-flight asynchronous IndexedDB cache writes or pruning operations to settle (for tests). */
+export async function flushPendingDictionaryCacheWrites(): Promise<void> {
+  while (pendingCacheOps.size > 0) {
+    await Promise.all([...pendingCacheOps])
+  }
+}
+
 export interface DictionaryLoaderOptions {
   fetchImpl?: typeof fetch
   decompressionStreamCtor?: typeof DecompressionStream | undefined
   gunzipFallback?: (data: Uint8Array) => Uint8Array
+  indexedDB?: IDBFactory | null
+  dictHash?: string
+}
+
+interface DictionaryManifest {
+  hash?: unknown
+  basePath?: unknown
+}
+
+interface DictionaryBufferCache {
+  get(hash: string, filename: string): Promise<ArrayBuffer | undefined>
+  set(hash: string, filename: string, buffer: ArrayBuffer): Promise<void>
+  getActiveHash(): Promise<string | undefined>
+  syncActiveHashAndPrune(activeHash: string): Promise<void>
+  clearHash(hash: string): Promise<void>
 }
 
 function normalizeUrl(url: string): string {
   // Node/Bun's built-in path.join collapses "http://" into "http:/" inside DictionaryLoader.
   return url.replace(/^(https?:)\/(?!\/)/i, '$1//')
+}
+
+function ensureTrailingSlash(url: string): string {
+  return url.endsWith('/') ? url : `${url}/`
+}
+
+function filenameFromUrl(url: string): string {
+  const clean = url.split(/[?#]/, 1)[0] ?? url
+  return clean.split('/').pop() || clean
+}
+
+function isArrayBuffer(value: unknown): value is ArrayBuffer {
+  return (
+    value instanceof ArrayBuffer ||
+    (typeof value === 'object' && value !== null && Object.prototype.toString.call(value) === '[object ArrayBuffer]')
+  )
+}
+
+function isValidDictionaryBuffer(filename: string, value: unknown): value is ArrayBuffer {
+  if (!isArrayBuffer(value) || value.byteLength === 0) return false
+  if (UINT32_ALIGN_FILES.has(filename)) return value.byteLength % 4 === 0
+  if (INT16_ALIGN_FILES.has(filename)) return value.byteLength % 2 === 0
+  if (RECORD_ALIGN_FILES.has(filename)) return value.byteLength % 10 === 0
+  if (NULL_TERM_FILES.has(filename)) return new Uint8Array(value)[value.byteLength - 1] === 0
+  return true
+}
+
+function withTimeout<T>(promise: Promise<T>, fallback: T, ms = IDB_OP_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve(fallback)
+    }, ms)
+    promise.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(fallback)
+      },
+    )
+  })
+}
+
+function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
+  let dbPromise: Promise<IDBDatabase | undefined> | undefined
+
+  const openDb = (): Promise<IDBDatabase | undefined> => {
+    if (dbPromise) return dbPromise
+    const opening = withTimeout<IDBDatabase | undefined>(
+      new Promise<IDBDatabase | undefined>((resolve) => {
+        let settled = false
+        const finish = (db: IDBDatabase | undefined) => {
+          if (settled) return
+          settled = true
+          if (!db && dbPromise === opening) dbPromise = undefined
+          resolve(db)
+        }
+        let req: IDBOpenDBRequest
+        try {
+          req = idb.open(DICT_IDB_NAME, DICT_IDB_VERSION)
+        } catch {
+          finish(undefined)
+          return
+        }
+        req.onupgradeneeded = () => {
+          try {
+            const db = req.result
+            if (!db.objectStoreNames.contains(DICT_BUFFERS_STORE)) {
+              db.createObjectStore(DICT_BUFFERS_STORE)
+            }
+            if (!db.objectStoreNames.contains(DICT_META_STORE)) {
+              db.createObjectStore(DICT_META_STORE)
+            }
+          } catch {
+            // Transaction error handler will settle the open request.
+          }
+        }
+        req.onblocked = () => finish(undefined)
+        req.onerror = () => finish(undefined)
+        req.onsuccess = () => {
+          const db = req.result
+          db.onversionchange = () => {
+            try {
+              db.close()
+            } catch {
+              /* ignore */
+            }
+            if (dbPromise === opening) dbPromise = undefined
+          }
+          db.onclose = () => {
+            if (dbPromise === opening) dbPromise = undefined
+          }
+          finish(db)
+        }
+      }),
+      undefined,
+    ).then((db) => {
+      if (!db && dbPromise === opening) dbPromise = undefined
+      return db
+    })
+    dbPromise = opening
+    return opening
+  }
+
+  const deleteKey = async (key: string): Promise<void> => {
+    const db = await openDb()
+    if (!db) return
+    await withTimeout<void>(
+      new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(DICT_BUFFERS_STORE, 'readwrite')
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => resolve()
+          tx.onabort = () => resolve()
+          tx.objectStore(DICT_BUFFERS_STORE).delete(key)
+        } catch {
+          resolve()
+        }
+      }),
+      undefined,
+    )
+  }
+
+  const getActiveHash = async (): Promise<string | undefined> => {
+    const db = await openDb()
+    if (!db) return undefined
+    return withTimeout<string | undefined>(
+      new Promise<string | undefined>((resolve) => {
+        try {
+          const tx = db.transaction(DICT_META_STORE, 'readonly')
+          const req = tx.objectStore(DICT_META_STORE).get(ACTIVE_HASH_META_KEY)
+          req.onsuccess = () => {
+            const value = req.result
+            resolve(typeof value === 'string' && HASH_VALUE_RE.test(value) ? value : undefined)
+          }
+          req.onerror = () => resolve(undefined)
+          tx.onabort = () => resolve(undefined)
+        } catch {
+          resolve(undefined)
+        }
+      }),
+      undefined,
+    )
+  }
+
+  return {
+    async get(hash: string, filename: string): Promise<ArrayBuffer | undefined> {
+      const db = await openDb()
+      if (!db) return undefined
+      const key = `${hash}/${filename}`
+      const raw = await withTimeout<unknown>(
+        new Promise<unknown>((resolve) => {
+          try {
+            const tx = db.transaction(DICT_BUFFERS_STORE, 'readonly')
+            const req = tx.objectStore(DICT_BUFFERS_STORE).get(key)
+            req.onsuccess = () => resolve(req.result)
+            req.onerror = () => resolve(undefined)
+            tx.onabort = () => resolve(undefined)
+          } catch {
+            resolve(undefined)
+          }
+        }),
+        undefined,
+      )
+      if (raw === undefined) return undefined
+      if (!isValidDictionaryBuffer(filename, raw)) {
+        trackCacheOp(deleteKey(key))
+        return undefined
+      }
+      return raw
+    },
+
+    async set(hash: string, filename: string, buffer: ArrayBuffer): Promise<void> {
+      const db = await openDb()
+      if (!db) return
+      const key = `${hash}/${filename}`
+      await withTimeout<void>(
+        new Promise<void>((resolve) => {
+          try {
+            const tx = db.transaction(DICT_BUFFERS_STORE, 'readwrite')
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => resolve()
+            tx.onabort = () => resolve()
+            const req = tx.objectStore(DICT_BUFFERS_STORE).put(buffer, key)
+            req.onerror = () => resolve()
+          } catch {
+            resolve()
+          }
+        }),
+        undefined,
+      )
+    },
+
+    getActiveHash,
+
+    async syncActiveHashAndPrune(activeHash: string): Promise<void> {
+      const current = await getActiveHash()
+      if (current === activeHash) return
+      const db = await openDb()
+      if (!db) return
+      await withTimeout<void>(
+        new Promise<void>((resolve) => {
+          try {
+            const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readwrite')
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => resolve()
+            tx.onabort = () => resolve()
+            const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
+            const metaStore = tx.objectStore(DICT_META_STORE)
+            const keysReq = buffersStore.getAllKeys()
+            keysReq.onsuccess = () => {
+              const prefix = `${activeHash}/`
+              const keys = Array.isArray(keysReq.result) ? keysReq.result : []
+              for (const key of keys) {
+                if (typeof key !== 'string' || !key.startsWith(prefix)) {
+                  buffersStore.delete(key)
+                }
+              }
+              metaStore.put(activeHash, ACTIVE_HASH_META_KEY)
+            }
+            keysReq.onerror = () => resolve()
+          } catch {
+            resolve()
+          }
+        }),
+        undefined,
+      )
+    },
+
+    async clearHash(hash: string): Promise<void> {
+      const db = await openDb()
+      if (!db) return
+      await withTimeout<void>(
+        new Promise<void>((resolve) => {
+          try {
+            const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readwrite')
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => resolve()
+            tx.onabort = () => resolve()
+            const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
+            const metaStore = tx.objectStore(DICT_META_STORE)
+            const keysReq = buffersStore.getAllKeys()
+            keysReq.onsuccess = () => {
+              const prefix = `${hash}/`
+              const keys = Array.isArray(keysReq.result) ? keysReq.result : []
+              for (const key of keys) {
+                if (typeof key === 'string' && key.startsWith(prefix)) {
+                  buffersStore.delete(key)
+                }
+              }
+              metaStore.delete(ACTIVE_HASH_META_KEY)
+            }
+            keysReq.onerror = () => resolve()
+          } catch {
+            resolve()
+          }
+        }),
+        undefined,
+      )
+    },
+  }
+}
+
+async function resolveDictionaryTarget(
+  dicPath: string,
+  fetchImpl: typeof fetch,
+  cache: DictionaryBufferCache | undefined,
+  explicitHash?: string,
+): Promise<{ assetDicPath: string; hash: string | undefined }> {
+  const normalizedDicPath = ensureTrailingSlash(normalizeUrl(dicPath))
+
+  if (explicitHash && HASH_VALUE_RE.test(explicitHash)) {
+    return { assetDicPath: normalizedDicPath, hash: explicitHash }
+  }
+
+  const hashMatch = HASH_SEGMENT_RE.exec(normalizedDicPath)
+  if (hashMatch?.[1]) {
+    return { assetDicPath: normalizedDicPath, hash: hashMatch[1] }
+  }
+
+  const manifestUrl = `${normalizedDicPath}manifest.json`
+  try {
+    const response = await fetchImpl(manifestUrl)
+    if (response.ok) {
+      const manifest = (await response.json()) as DictionaryManifest
+      if (typeof manifest?.hash === 'string' && HASH_VALUE_RE.test(manifest.hash)) {
+        const assetDicPath =
+          typeof manifest.basePath === 'string' && manifest.basePath.length > 0
+            ? ensureTrailingSlash(new URL(manifest.basePath, normalizedDicPath).href)
+            : `${normalizedDicPath}${manifest.hash}/`
+        return { assetDicPath, hash: manifest.hash }
+      }
+    }
+  } catch {
+    // Offline or network failure while fetching manifest: reuse the last cached hash if available.
+    const cachedHash = await cache?.getActiveHash()
+    if (cachedHash) {
+      return { assetDicPath: `${normalizedDicPath}${cachedHash}/`, hash: cachedHash }
+    }
+  }
+
+  return { assetDicPath: normalizedDicPath, hash: undefined }
 }
 
 function toExactArrayBuffer(view: Uint8Array): ArrayBuffer {
@@ -144,17 +501,85 @@ async function fetchDictionaryFile(
   fetchImpl: typeof fetch,
   decompressionStreamCtor: typeof DecompressionStream | undefined,
   gunzipFallback: (data: Uint8Array) => Uint8Array,
+  cache?: DictionaryBufferCache,
+  dictHash?: string,
+  onCacheHit?: () => void,
 ): Promise<ArrayBuffer> {
   const url = normalizeUrl(rawUrl)
+  const filename = filenameFromUrl(url)
+
+  if (cache && dictHash) {
+    const cached = await cache.get(dictHash, filename)
+    if (cached) {
+      onCacheHit?.()
+      return cached
+    }
+  }
+
   const response = await fetchImpl(url)
   if (!response.ok) {
-    const filename = url.split('/').pop() || url
     throw new Error(`Failed to fetch dictionary ${filename}: HTTP ${response.status} ${response.statusText}`.trim())
   }
-  return decompressResponse(response, decompressionStreamCtor, gunzipFallback)
+  const buffer = await decompressResponse(response, decompressionStreamCtor, gunzipFallback)
+
+  if (cache && dictHash) {
+    trackCacheOp(cache.set(dictHash, filename, buffer))
+  }
+
+  return buffer
 }
 
-export function buildBrowserTokenizer(
+function loadTokenizerFromPath(
+  assetDicPath: string,
+  fetchImpl: typeof fetch,
+  decompressionStreamCtor: typeof DecompressionStream | undefined,
+  gunzipFallback: (data: Uint8Array) => Uint8Array,
+  cache?: DictionaryBufferCache,
+  dictHash?: string,
+): Promise<{ tokenizer: KuromojiTokenizer<IpadicFeatures>; usedCache: boolean }> {
+  return new Promise((resolve, reject) => {
+    let finished = false
+    let usedCache = false
+    const finish = (err: unknown, build?: () => KuromojiTokenizer<IpadicFeatures>) => {
+      if (finished) return
+      finished = true
+      if (err || !build) {
+        reject({ err, usedCache })
+        return
+      }
+      try {
+        resolve({ tokenizer: build(), usedCache })
+      } catch (buildErr) {
+        reject({ err: buildErr, usedCache })
+      }
+    }
+    const loader = new DictionaryLoader(assetDicPath)
+    // DictionaryLoader.prototype.load detaches this.loadArrayBuffer, so avoid relying on `this`.
+    loader.loadArrayBuffer = (url, callback) => {
+      // kuromoji parses the buffer inside the callback; a throw there (e.g. a misaligned typed array)
+      // would otherwise become an unhandled rejection and leave the build pending forever.
+      fetchDictionaryFile(
+        url,
+        fetchImpl,
+        decompressionStreamCtor,
+        gunzipFallback,
+        cache,
+        dictHash,
+        () => {
+          usedCache = true
+        },
+      )
+        .then(
+          (buffer) => callback(null, buffer),
+          (err) => callback(err),
+        )
+        .catch((err) => finish(err))
+    }
+    loader.load((err, dic) => finish(err, () => new Tokenizer(dic)))
+  })
+}
+
+export async function buildBrowserTokenizer(
   dicPath: string,
   options: DictionaryLoaderOptions = {},
 ): Promise<KuromojiTokenizer<IpadicFeatures>> {
@@ -166,34 +591,49 @@ export function buildBrowserTokenizer(
         ? DecompressionStream
         : undefined
   const gunzipFallback = options.gunzipFallback ?? fflate.gunzipSync
+  const idbFactory =
+    'indexedDB' in options
+      ? (options.indexedDB ?? undefined)
+      : typeof indexedDB !== 'undefined'
+        ? indexedDB
+        : undefined
+  const cache = idbFactory ? createIndexedDbCache(idbFactory) : undefined
 
-  return new Promise<KuromojiTokenizer<IpadicFeatures>>((resolve, reject) => {
-    let finished = false
-    const finish = (err: unknown, build?: () => KuromojiTokenizer<IpadicFeatures>) => {
-      if (finished) return
-      finished = true
-      if (err || !build) {
-        reject(err)
-        return
-      }
+  const { assetDicPath, hash } = await resolveDictionaryTarget(dicPath, fetchImpl, cache, options.dictHash)
+
+  if (cache && hash) {
+    trackCacheOp(cache.syncActiveHashAndPrune(hash))
+  }
+
+  try {
+    const { tokenizer } = await loadTokenizerFromPath(
+      assetDicPath,
+      fetchImpl,
+      decompressionStreamCtor,
+      gunzipFallback,
+      cache,
+      hash,
+    )
+    return tokenizer
+  } catch (failure) {
+    const { err, usedCache } = failure as { err: unknown; usedCache: boolean }
+    if (usedCache && cache && hash) {
+      // Cached payload failed to parse inside kuromoji; evict corrupt entries and retry from network once.
+      trackCacheOp(cache.clearHash(hash))
       try {
-        resolve(build())
-      } catch (buildErr) {
-        reject(buildErr)
+        const { tokenizer } = await loadTokenizerFromPath(
+          assetDicPath,
+          fetchImpl,
+          decompressionStreamCtor,
+          gunzipFallback,
+          undefined,
+          undefined,
+        )
+        return tokenizer
+      } catch (retryFailure) {
+        throw (retryFailure as { err: unknown }).err
       }
     }
-    const loader = new DictionaryLoader(dicPath)
-    // DictionaryLoader.prototype.load detaches this.loadArrayBuffer, so avoid relying on `this`.
-    loader.loadArrayBuffer = (url, callback) => {
-      // kuromoji parses the buffer inside the callback; a throw there (e.g. a misaligned typed array)
-      // would otherwise become an unhandled rejection and leave the build pending forever.
-      fetchDictionaryFile(url, fetchImpl, decompressionStreamCtor, gunzipFallback)
-        .then(
-          (buffer) => callback(null, buffer),
-          (err) => callback(err),
-        )
-        .catch((err) => finish(err))
-    }
-    loader.load((err, dic) => finish(err, () => new Tokenizer(dic)))
-  })
+    throw err
+  }
 }

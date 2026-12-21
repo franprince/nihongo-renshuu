@@ -21,3 +21,22 @@ export function normalizeGlossTrimmed(g: string): string
 export function buildPreNormalizedGlosses(
   rawWords: [string[], string[], [string[], string[], string[]][], number, string, string[]?][],
 ): string[][][]
+
+export const KUROMOJI_DICT_FILES: string[]
+export function trimKuromojiBuffer(filename: string, rawBuffer: Uint8Array): Uint8Array
+export function publishKuromojiDict(
+  sourceDir: string,
+  outDir: string,
+  publicBasePath?: string,
+): {
+  manifest: {
+    schemaVersion: number
+    hash: string
+    basePath: string
+    files: string[]
+  }
+  versionDir: string
+  rawBytesBefore: number
+  rawBytesAfter: number
+  gzBytesAfter: number
+}
