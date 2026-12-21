@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { Dialog, DialogContent, DialogOverlay, DialogPortal, DialogTitle } from '@/components/ui/dialog'
+import { ScrollCueContainer } from '@/components/ui/scroll-cue-container'
 import { useReaderI18n as useI18n } from '../i18n'
 import { KanjiDetails } from './KanjiDetails'
 
@@ -37,9 +38,13 @@ export const KanjiSheet = memo(function KanjiSheet({
         >
           <DialogTitle className="sr-only">{char ? t('reader.kanji.label', { char }) : t('reader.kanji')}</DialogTitle>
           {char && (
-            <div className="overflow-y-auto px-5 py-5">
+            <ScrollCueContainer
+              resetKey={char}
+              data-testid="kanji-sheet-scroll-cue"
+              scrollClassName="px-5 py-5"
+            >
               <KanjiDetails char={char} dictVersion={dictVersion} onKanji={onKanji} onClose={onClose} />
-            </div>
+            </ScrollCueContainer>
           )}
         </DialogContent>
       </DialogPortal>
