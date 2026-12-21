@@ -265,3 +265,62 @@ test('a miss on the server-rendered kana question before the desktop wordset loa
     await expect(page.getByRole('status').filter({ hasText: 'Incorrect' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('review-deck-words-v1'))).toBeNull()
 })
+
+test('session progress reflows without horizontal overflow at 320px across review filters and locales', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await mockWordset(page)
+    await page.route('**/kanji-n*.json', route => route.fulfill({ json: kanji }))
+
+    const mixedKanjiDeck = {
+        version: 1,
+        items: [
+            { key: kanji[0]!.char, source: 'saved', addedAt: 1, question: kanji[0]! },
+            { key: kanji[1]!.char, source: 'missed', addedAt: 2, question: kanji[1]! },
+        ],
+    }
+
+    await page.addInitScript(([words, kanjiItems]) => {
+        localStorage.setItem('review-deck-words-v1', JSON.stringify(words))
+        localStorage.setItem('review-deck-kanji-v1', JSON.stringify(kanjiItems))
+    }, [wordsDeck, mixedKanjiDeck] as const)
+
+    const cases = [
+        {
+            url: '/words?review=1&source=saved',
+            badges: { ES: 'Repasando guardados', EN: 'Reviewing saved', JA: '保存項目を復習中' },
+        },
+        {
+            url: '/words?review=1&source=missed',
+            badges: { ES: 'Repasando fallados', EN: 'Reviewing missed', JA: '間違いを復習中' },
+        },
+        {
+            url: '/kanji?review=1&source=saved',
+            badges: { ES: 'Repasando guardados', EN: 'Reviewing saved', JA: '保存項目を復習中' },
+        },
+        {
+            url: '/kanji?review=1&source=missed',
+            badges: { ES: 'Repasando fallados', EN: 'Reviewing missed', JA: '間違いを復習中' },
+        },
+    ] as const
+
+    for (const { url, badges } of cases) {
+        await page.goto(url)
+        const progress = page.getByTestId('session-progress')
+        await expect(progress).toBeVisible()
+
+        for (const lang of ['ES', 'EN', 'JA'] as const) {
+            await page.locator('.lang-switch').getByRole('radio').filter({ hasText: lang }).click()
+            await expect(progress).toContainText(badges[lang])
+            await expect(progress.locator('progress')).toBeVisible()
+
+            const metrics = await progress.evaluate(container => ({
+                docScrollWidth: document.documentElement.scrollWidth,
+                innerWidth: window.innerWidth,
+                containerScrollWidth: container.scrollWidth,
+                containerClientWidth: container.clientWidth,
+            }))
+            expect(metrics.docScrollWidth, `${url} (${lang}) document overflow`).toBeLessThanOrEqual(metrics.innerWidth)
+            expect(metrics.containerScrollWidth, `${url} (${lang}) container overflow`).toBeLessThanOrEqual(metrics.containerClientWidth)
+        }
+    }
+})
