@@ -73,6 +73,7 @@ describe('KanjiSheet', () => {
       const dialog = screen.getByRole('dialog', { name: 'Kanji 私' })
       const scrollContainer = dialog.querySelector('.overflow-y-auto') as HTMLDivElement
       expect(scrollContainer).toBeTruthy()
+      expect(scrollContainer.className).toContain('scroll-pb-16')
 
       Object.defineProperty(scrollContainer, 'scrollHeight', { value: 900, configurable: true })
       Object.defineProperty(scrollContainer, 'clientHeight', { value: 300, configurable: true })
@@ -131,6 +132,58 @@ describe('KanjiSheet', () => {
       })
 
       expect(screen.queryByTestId('kanji-sheet-scroll-cue')).toBeNull()
+    } finally {
+      cleanup()
+      fetcher.mockRestore()
+    }
+  })
+
+  it('nudges scrollTop on focus when a descendant overlaps the bottom 64px band while the scroll cue is visible', async () => {
+    const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <KanjiSheet open={true} char="私" onClose={mock()} onKanji={mock()} />
+        </I18nProvider>,
+      )
+
+      const dialog = screen.getByRole('dialog', { name: 'Kanji 私' })
+      const scrollContainer = dialog.querySelector('.overflow-y-auto') as HTMLDivElement
+      const closeButton = screen.getByRole('button', { name: 'Close' })
+
+      Object.defineProperty(scrollContainer, 'scrollHeight', { value: 900, configurable: true })
+      Object.defineProperty(scrollContainer, 'clientHeight', { value: 300, configurable: true })
+      Object.defineProperty(scrollContainer, 'scrollTop', { value: 100, writable: true, configurable: true })
+
+      await act(async () => {
+        fireEvent.scroll(scrollContainer)
+      })
+      expect(screen.getByTestId('kanji-sheet-scroll-cue')).toBeTruthy()
+
+      const rectSpy = spyOn(scrollContainer, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, 100, 360, 300),
+      )
+      const buttonRectSpy = spyOn(closeButton, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(16, 352, 28, 28),
+      )
+
+      try {
+        // Button bottom (380) overlaps bottom 64px band (safe bottom = 400 - 64 = 336) by 44px.
+        await act(async () => {
+          fireEvent.focus(closeButton)
+        })
+        expect(scrollContainer.scrollTop).toBe(144)
+
+        // When button is already above the safe bottom (bottom = 320 <= 336), scrollTop is unchanged.
+        buttonRectSpy.mockReturnValue(new DOMRect(16, 292, 28, 28))
+        await act(async () => {
+          fireEvent.focus(closeButton)
+        })
+        expect(scrollContainer.scrollTop).toBe(144)
+      } finally {
+        rectSpy.mockRestore()
+        buttonRectSpy.mockRestore()
+      }
     } finally {
       cleanup()
       fetcher.mockRestore()

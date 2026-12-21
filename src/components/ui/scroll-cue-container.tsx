@@ -1,8 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
 import { cn } from "@/lib/core"
+
+const DEFAULT_BOTTOM_SCROLL_PADDING_PX = 64
 
 export interface ScrollCueContainerProps {
   children: ReactNode
@@ -55,12 +57,43 @@ export function ScrollCueContainer({
     }
   }, [updateScrollCue, children])
 
+  const handleFocus = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      if (!hasMoreBelow) return
+      const scrollEl = scrollRef.current
+      const target = event.target as HTMLElement | null
+      if (!scrollEl || !target || target === scrollEl || !scrollEl.contains(target)) return
+
+      const parsedPadding = Number.parseFloat(getComputedStyle(scrollEl).scrollPaddingBottom)
+      const bottomClearance = Number.isFinite(parsedPadding)
+        ? parsedPadding
+        : DEFAULT_BOTTOM_SCROLL_PADDING_PX
+      if (bottomClearance <= 0) return
+
+      const scrollRect = scrollEl.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      if (targetRect.height === 0 && targetRect.width === 0) return
+
+      const overlap = targetRect.bottom - (scrollRect.bottom - bottomClearance)
+      if (overlap <= 0) return
+
+      const maxNudge = Math.max(0, targetRect.top - scrollRect.top)
+      const nudge = Math.min(Math.ceil(overlap), Math.floor(maxNudge))
+      if (nudge > 0) {
+        scrollEl.scrollTop += nudge
+        updateScrollCue()
+      }
+    },
+    [hasMoreBelow, updateScrollCue],
+  )
+
   return (
     <div className={cn("relative flex min-h-0 flex-1 flex-col", className)}>
       <div
         ref={scrollRef}
         onScroll={updateScrollCue}
-        className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain", scrollClassName)}
+        onFocus={handleFocus}
+        className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain scroll-pb-16", scrollClassName)}
       >
         <div ref={contentRef} className={contentClassName}>
           {children}
