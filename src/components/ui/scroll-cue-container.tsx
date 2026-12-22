@@ -53,7 +53,7 @@ export function ScrollCueContainer({
       observer?.disconnect()
       window.removeEventListener("resize", updateScrollCue)
     }
-  }, [updateScrollCue, children])
+  }, [updateScrollCue])
 
   return (
     <div className={cn("relative flex min-h-0 flex-1 flex-col", className)}>
