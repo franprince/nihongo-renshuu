@@ -46,6 +46,16 @@ describe("Accessible practice controls", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     expect(trigger).toHaveAttribute("aria-controls", dialog.id)
 
+    expect(dialog.className).toContain("w-[min(440px,calc(100vw-2rem))]")
+    expect(dialog.querySelectorAll(".truncate")).toHaveLength(0)
+
+    const options = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"))
+    expect(options).toHaveLength(11)
+    for (const option of options) {
+      expect(option.className).toContain("justify-start")
+      expect(option.className).not.toContain("truncate")
+    }
+
     fireEvent.keyDown(dialog, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "Theme" })).toBeNull()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
