@@ -451,6 +451,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       }
     }
   }, [])
+  const handleChipSelect = useCallback((value: string) => {
+    if (mode !== 'auto') handleModeChange('auto')
+    handleTextChange(value, 'discrete')
+  }, [mode, handleModeChange, handleTextChange])
   const dismissSpotify = useCallback(() => {
     lyricsRequest.current?.abort()
     setSpotify(undefined)
@@ -918,7 +922,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 <button
                   key={ex.value}
                   type="button"
-                  onClick={() => handleTextChange(ex.value, 'discrete')}
+                  onClick={() => handleChipSelect(ex.value)}
                   className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary"
                 >
                   {showingRecent && <Clock className="size-3 shrink-0" />}
