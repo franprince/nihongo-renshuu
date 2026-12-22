@@ -488,3 +488,64 @@ test.describe('Review deck keyboard focus handoffs', () => {
         await expect(page.locator('#main-content')).toBeFocused()
     })
 })
+
+test.describe('Analyzer lyrics mode keyboard focus handoffs', () => {
+    test('/analyzer hands focus across Hide kanji panel, Show kanji panel, and Close word details with Enter and Space', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent('本を読む\n猫を見る')}`)
+
+        const lyricsList = page.getByRole('list', { name: 'Lyrics' })
+        await expect(lyricsList).toBeVisible({ timeout: 30_000 })
+        const kanjiAside = page.locator('aside[aria-label="Kanji"]')
+        await expect(kanjiAside).toBeVisible({ timeout: 30_000 })
+
+        // Enter on Hide kanji panel -> Show kanji panel receives focus
+        const hideKanjiBtn = kanjiAside.getByRole('button', { name: 'Hide kanji panel', exact: true })
+        await hideKanjiBtn.focus()
+        await page.keyboard.press('Enter')
+        await expect(kanjiAside).toBeHidden()
+        const showKanjiBtn = page.getByRole('button', { name: 'Show kanji panel', exact: true })
+        await expect(showKanjiBtn).toBeVisible()
+        await expect(showKanjiBtn).toBeFocused()
+
+        // Enter on Show kanji panel -> Hide kanji panel receives focus
+        await page.keyboard.press('Enter')
+        await expect(kanjiAside).toBeVisible()
+        await expect(showKanjiBtn).toBeHidden()
+        await expect(hideKanjiBtn).toBeFocused()
+
+        // Space on Hide kanji panel -> Show kanji panel receives focus
+        await page.keyboard.press('Space')
+        await expect(kanjiAside).toBeHidden()
+        await expect(showKanjiBtn).toBeFocused()
+
+        // Space on Show kanji panel -> Hide kanji panel receives focus
+        await page.keyboard.press('Space')
+        await expect(kanjiAside).toBeVisible()
+        await expect(hideKanjiBtn).toBeFocused()
+
+        // Open inline word details and close with Enter -> originating word button receives focus
+        const wordBtn = lyricsList.locator('button[data-word-index]').first()
+        await wordBtn.focus()
+        await page.keyboard.press('Enter')
+        await expect(wordBtn).toHaveAttribute('aria-pressed', 'true')
+
+        const closeDetailsBtn = page.getByRole('button', { name: 'Close word details', exact: true })
+        await expect(closeDetailsBtn).toBeVisible()
+        await closeDetailsBtn.focus()
+        await page.keyboard.press('Enter')
+        await expect(closeDetailsBtn).toBeHidden()
+        await expect(wordBtn).toBeFocused()
+        await expect(wordBtn).toHaveAttribute('aria-pressed', 'false')
+
+        // Reopen inline word details and close with Space -> originating word button receives focus
+        await page.keyboard.press('Space')
+        await expect(wordBtn).toHaveAttribute('aria-pressed', 'true')
+        await expect(closeDetailsBtn).toBeVisible()
+        await closeDetailsBtn.focus()
+        await page.keyboard.press('Space')
+        await expect(closeDetailsBtn).toBeHidden()
+        await expect(wordBtn).toBeFocused()
+        await expect(wordBtn).toHaveAttribute('aria-pressed', 'false')
+    })
+})

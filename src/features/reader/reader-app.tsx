@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic'
 import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
+import { focusFirstAvailableTarget } from "@/lib/a11y/focus"
 import { BookOpen, ClipboardPaste, Clock, ExternalLink, LoaderCircle, Music, PanelRightClose, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useReaderI18n, type ReaderTranslationKey } from './i18n'
@@ -697,12 +698,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const toggleSelected = useCallback((index: number) => {
     setSelected((current) => (current === index ? undefined : index))
   }, [])
+  const showKanjiButtonRef = useRef<HTMLButtonElement | null>(null)
+  const hideKanjiButtonRef = useRef<HTMLButtonElement | null>(null)
+  const pendingKanjiPanelFocusRef = useRef<'show' | 'hide' | null>(null)
+
   const openKanji = useCallback((char: string) => {
+    pendingKanjiPanelFocusRef.current = null
     setKanji(char)
     updateKanjiOpen(true)
   }, [updateKanjiOpen])
-  const showKanjiPanel = useCallback(() => updateKanjiOpen(true), [updateKanjiOpen])
-  const hideKanjiPanel = useCallback(() => updateKanjiOpen(false), [updateKanjiOpen])
+  const showKanjiPanel = useCallback(() => {
+    pendingKanjiPanelFocusRef.current = 'hide'
+    updateKanjiOpen(true)
+  }, [updateKanjiOpen])
+  const hideKanjiPanel = useCallback(() => {
+    pendingKanjiPanelFocusRef.current = 'show'
+    updateKanjiOpen(false)
+  }, [updateKanjiOpen])
   const closeKanji = useCallback(() => {
     setKanji(undefined)
     setLinkKanji(undefined)
@@ -818,6 +830,27 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }
 
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
+
+  useEffect(() => {
+    if (!wide || !lyrics || !hasResults || !panelKanji || noMatches) {
+      pendingKanjiPanelFocusRef.current = null
+      return
+    }
+    const intent = pendingKanjiPanelFocusRef.current
+    if (!intent) return
+
+    if (intent === 'show' && folded) {
+      pendingKanjiPanelFocusRef.current = null
+      focusFirstAvailableTarget(showKanjiButtonRef, { includeMainFallback: true })
+    } else if (intent === 'hide' && !folded) {
+      pendingKanjiPanelFocusRef.current = null
+      focusFirstAvailableTarget(hideKanjiButtonRef, { includeMainFallback: true })
+    }
+  }, [wide, lyrics, hasResults, panelKanji, noMatches, folded])
+
+  useEffect(() => () => {
+    pendingKanjiPanelFocusRef.current = null
+  }, [])
 
   return (
     <div className="reader" lang={lang}>
@@ -1109,6 +1142,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   onSelect={toggleSelected}
                   onRetryTranslation={retryTranslation}
                   onShowKanji={wide && folded && panelKanji ? showKanjiPanel : undefined}
+                  showKanjiButtonRef={showKanjiButtonRef}
                   onKanji={openKanji}
                 />
               )}
@@ -1186,7 +1220,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[15px] text-primary">漢字</span>}
                   </div>
                   {lyrics && (
-                    <IconButton label={t('reader.hideKanjiPanel')} onClick={hideKanjiPanel}>
+                    <IconButton ref={hideKanjiButtonRef} label={t('reader.hideKanjiPanel')} onClick={hideKanjiPanel}>
                       <PanelRightClose className="size-4" />
                     </IconButton>
                   )}
