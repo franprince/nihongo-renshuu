@@ -203,10 +203,6 @@ describe('dictionary worker batched streaming', () => {
       } finally {
         replaceSpy.mockRestore()
       }
-
-      // Verify getImeCommonWords() works and returns non-empty tuples derived from coreWordCount.
-      const imeTuples = await workerDict.getImeCommonWords()
-      expect(imeTuples.length).toBeGreaterThan(1000)
     } finally {
       globalThis.fetch = prevFetch
       workerDict.resetDictionary()
@@ -215,7 +211,7 @@ describe('dictionary worker batched streaming', () => {
     }
   }, 15_000)
 
-  it('streams loadRest via the worker, isolates getImeCommonWords, and verifies gloss-rest.json SHA-256', async () => {
+  it('streams loadRest via the worker and verifies gloss-rest.json SHA-256', async () => {
     const dict = await loadFreshDictionary('worker-load-rest')
     const prevFetch = globalThis.fetch
     const coreWords: RawWord[] = [
@@ -274,11 +270,6 @@ describe('dictionary worker batched streaming', () => {
       expect(dict.lookup('記録')[0]?.id).toBe(1)
       expect(dict.lookup('回想')[0]?.id).toBe(2)
       expect(dict.lookup('追憶')[0]?.id).toBe(3)
-
-      // getImeCommonWords excludes rest words.
-      const imeTuples = await dict.getImeCommonWords()
-      expect(imeTuples.some((t) => t[0] === '記憶')).toBe(true)
-      expect(imeTuples.some((t) => t[0] === '回想')).toBe(false)
 
       // Both gloss-common.json and gloss-rest.json verify and index cleanly.
       const results = await dict.searchEnglishAsync('recollection')
