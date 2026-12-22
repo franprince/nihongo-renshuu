@@ -7,7 +7,7 @@ import type {
   DictionaryDecodeWorkerRequest,
   DictionaryDecodeWorkerResponse,
   RawWord,
-} from '../lib/dictionary-decode.worker'
+} from '../lib/dictionary-protocol'
 import {
   createDictionaryWorkerDecoder,
   DEFAULT_DICTIONARY_BATCH_SIZE,
@@ -131,14 +131,17 @@ describe('dictionary worker batched streaming', () => {
     const prevFetch = globalThis.fetch
     const fetchedUrls: string[] = []
 
+    const { glossDigests } = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8'))
+    expect(JSON.parse(glossCommonJson).source).toBe(glossDigests.common)
+    const glossUrl = 'gloss-common.json?v=' + glossDigests.common
     refDict.addWords(commonRaw)
 
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       fetchedUrls.push(url)
       if (url.endsWith('kanji.json')) return Response.json([])
-      if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: 0 })
-      if (url.endsWith('gloss-common.json')) {
+      if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: 0, glossDigests })
+      if (url.endsWith(glossUrl)) {
         return new Response(glossCommonJson, { headers: { 'content-type': 'application/json' } })
       }
       return new Response('not found', { status: 404 })
@@ -153,7 +156,7 @@ describe('dictionary worker batched streaming', () => {
       })
 
       const meta = await workerDict.loadCore()
-      expect(meta).toEqual({ words: 'test', kanji: 'test', restCount: 0 })
+      expect(meta).toEqual({ words: 'test', kanji: 'test', restCount: 0, glossDigests })
       expect(workerDict.wordCount()).toBe(commonRaw.length)
 
       // words-common.json must NOT be fetched on the main thread.
@@ -185,14 +188,17 @@ describe('dictionary worker batched streaming', () => {
         )
       }
 
-      // Verify gloss-common.json SHA-256 passes so pre-normalized glosses are used (0 regex replacements during indexing).
+      // The decoder validates five boundary words before accepting pre-normalized glosses.
+      const count = commonRaw.length
+      const sampledGlosses = [0, Math.floor(count / 4), Math.floor(count / 2), Math.floor(count * 3 / 4), count - 1]
+        .flatMap((index) => commonRaw[index]![2]).flatMap((sense) => sense[1]).length
       const replaceSpy = spyOn(String.prototype, 'replace')
       try {
         replaceSpy.mockClear()
         const results = await workerDict.searchEnglishAsync('remember')
-        expect(fetchedUrls.filter((u) => u.endsWith('gloss-common.json'))).toHaveLength(1)
-        // Only the query itself calls normalizeGloss (3 regex replacements); all 23,111 words used verified pre-normalized glosses.
-        expect(replaceSpy.mock.calls.length).toBe(3)
+        expect(fetchedUrls.filter((u) => u.endsWith(glossUrl))).toHaveLength(1)
+        // Three replacements per boundary gloss and the search query, never the full dictionary.
+        expect(replaceSpy.mock.calls.length).toBe(3 * (sampledGlosses + 1))
         expect(results.map((w) => w.id)).toEqual((await refDict.searchEnglishAsync('remember')).map((w) => w.id))
       } finally {
         replaceSpy.mockRestore()
@@ -230,14 +236,14 @@ describe('dictionary worker batched streaming', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       fetchedUrls.push(url)
       if (url.endsWith('kanji.json')) return Response.json([])
-      if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: restWords.length })
-      if (url.endsWith('gloss-common.json')) {
+      if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: restWords.length, glossDigests: { common: hashOf(coreWords), rest: hashOf(restWords) } })
+      if (url.endsWith('gloss-common.json?v=' + hashOf(coreWords))) {
         return Response.json({
           source: hashOf(coreWords),
           glosses: [[['memory', 'recollection']], [['record']]],
         })
       }
-      if (url.endsWith('gloss-rest.json')) {
+      if (url.endsWith('gloss-rest.json?v=' + hashOf(restWords))) {
         return Response.json({
           source: hashOf(restWords),
           glosses: [[['recollection', 'reminiscence']], [['retrospection']]],
@@ -562,22 +568,19 @@ describe('dictionary worker batched streaming', () => {
       expect(batchSizes.length).toBe(Math.ceil(commonRaw.length / 2000))
       expect(Math.max(...batchSizes)).toBeLessThanOrEqual(2000)
 
-      // HTTP 500 error
-      await expect(
-        decoder.streamWords('missing.json', { onBatch: async () => true }),
-      ).rejects.toThrow('Could not load missing.json (500)')
-
-      // Invalid JSON error
-      await expect(
-        decoder.streamWords('bad-json.json', { onBatch: async () => true }),
-      ).rejects.toThrow()
-
-      // Non-array JSON payload error
-      await expect(
-        decoder.streamWords('not-array.json', { onBatch: async () => true }),
-      ).rejects.toThrow('Invalid dictionary payload')
+      // Await worker I/O before invoking the matcher so the test server can reply.
+      const failure = async (file: string) => {
+        const error: unknown = await decoder.streamWords(file, { onBatch: async () => true })
+          .then(() => undefined, (reason: unknown) => reason)
+        expect(error).toBeInstanceOf(Error)
+        return (error as Error).message
+      }
+      expect(await failure('missing.json')).toContain('Could not load missing.json (500)')
+      expect(await failure('bad-json.json')).toBeTruthy()
+      expect(await failure('not-array.json')).toContain('Invalid dictionary payload')
     } finally {
       decoder.terminate()
+      server.closeAllConnections()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       win.happyDOM?.setURL(prevHref)
     }

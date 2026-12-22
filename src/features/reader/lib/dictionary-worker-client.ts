@@ -4,7 +4,7 @@ import {
   type DictionaryDecodeWorkerRequest,
   type DictionaryDecodeWorkerResponse,
   type RawWord,
-} from './dictionary-decode.worker'
+} from './dictionary-protocol'
 
 export { DEFAULT_DICTIONARY_BATCH_SIZE, type RawWord }
 

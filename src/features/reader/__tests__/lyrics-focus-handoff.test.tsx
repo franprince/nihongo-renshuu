@@ -8,6 +8,7 @@ import { LyricsView } from '../components/LyricsView'
 import type { ReadingLine, Segment } from '../lib/analyze'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
+import { resetTokenizerForTests } from '../lib/tokenizer'
 import * as translate from '../lib/translate'
 import ReaderApp from '../reader-app'
 import { vi } from './vi'
@@ -272,6 +273,7 @@ describe('LyricsView close word details focus handoff', () => {
 
 describe('ReaderApp desktop kanji panel focus handoff', () => {
   beforeEach(() => {
+    resetTokenizerForTests()
     dictionary.resetDictionary()
     languages.resetLanguageCacheForTests()
     translate.resetTranslateCacheForTests()
@@ -294,6 +296,7 @@ describe('ReaderApp desktop kanji panel focus handoff', () => {
   })
 
   afterAll(() => {
+    resetTokenizerForTests()
     dictionary.resetDictionary()
   })
 
@@ -355,6 +358,7 @@ describe('ReaderApp desktop kanji panel focus handoff', () => {
     await act(async () => {
       mm.setWide(true)
     })
-    expect(document.activeElement === textarea).toBe(true)
+    // Radix restores focus asynchronously as the narrow-screen dialog unmounts.
+    await waitFor(() => expect(document.activeElement === textarea).toBe(true))
   })
 })
