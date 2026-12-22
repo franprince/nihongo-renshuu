@@ -169,9 +169,20 @@ export const KanjiDetails = memo(function KanjiDetails({
           )}
         </div>
       </div>
-      {reviewEntry && (
+      {(reviewEntry || kanjiDeck.count > 0) && (
         <div className="flex flex-wrap items-center gap-2">
-          <ReviewDeckSaveButton kind="kanji" question={reviewEntry} variant="pill" />
+          {reviewEntry && (
+            <ReviewDeckSaveButton kind="kanji" question={reviewEntry} variant="pill" />
+          )}
+          {kanjiDeck.count > 0 && (
+            <Link
+              href="/kanji?review=1"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground"
+            >
+              <span>{tCore('reviewDeck.practiceSavedKanji')}</span>
+              <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+            </Link>
+          )}
         </div>
       )}
       {k && (
@@ -208,17 +219,6 @@ export const KanjiDetails = memo(function KanjiDetails({
               </li>
             ))}
           </ul>
-        </div>
-      )}
-      {kanjiDeck.count > 0 && (
-        <div className="pt-1">
-          <Link
-            href="/kanji?review=1"
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-semibold text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground"
-          >
-            <span>{tCore('reviewDeck.practiceSavedKanji')}</span>
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
         </div>
       )}
     </div>

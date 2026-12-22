@@ -9,6 +9,7 @@ import {
   DialogOverlay,
   DialogPortal,
   DialogTitle,
+  type DialogFocusTarget,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { LangText } from "@/components/ui/lang-text"
@@ -38,6 +39,8 @@ export interface ReviewDeckManagerDialogProps {
   initialFilter?: SourceFilter
   /** Launch review for the active deck, optionally filtered by source. */
   onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void
+  /** Focus target to restore if the original trigger is unavailable when the dialog closes. */
+  fallbackFocusTarget?: DialogFocusTarget
 }
 
 export function ReviewDeckManagerDialog({
@@ -46,6 +49,7 @@ export function ReviewDeckManagerDialog({
   kind,
   initialFilter = "all",
   onStartReview,
+  fallbackFocusTarget,
 }: ReviewDeckManagerDialogProps) {
   const { t, lang } = useI18n()
   const announce = useAnnounce()
@@ -250,6 +254,7 @@ export function ReviewDeckManagerDialog({
         <DialogOverlay className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-[2px]" />
         <DialogContent
           data-testid="review-deck-manager-dialog"
+          fallbackFocusTarget={fallbackFocusTarget}
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed inset-x-0 bottom-0 z-[101] flex max-h-[88dvh] flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(540px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
         >
