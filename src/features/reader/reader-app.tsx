@@ -845,6 +845,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     )
   }
 
+  const [studyDockActive, setStudyDockActive] = useState(false)
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
 
   useEffect(() => {
@@ -869,7 +870,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }, [])
 
   return (
-    <div className="reader" lang={lang}>
+    <div className={`reader ${studyDockActive ? 'pb-24 sm:pb-20' : ''}`} lang={lang}>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           {lang !== 'ja' && <p lang="ja" className="font-hand text-lg text-primary">ルビ · 読む</p>}
@@ -1139,7 +1140,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             </>
           )}
 
-          <StudyBridgeBar fromModule={fromModule} onNavigate={onNavigate} />
+          <StudyBridgeBar
+            fromModule={fromModule}
+            onNavigate={onNavigate}
+            onDockActiveChange={setStudyDockActive}
+          />
       </div>
 
       {hasResults && (
