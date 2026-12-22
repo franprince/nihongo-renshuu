@@ -1,3 +1,9 @@
+import {
+  createDictionaryWorkerDecoder,
+  type DictionaryWordDecoder,
+  type DictionaryWorkerDecoderOptions,
+  type RawWord,
+} from './dictionary-worker-client'
 import { commonWordTuplesFromWords, type CommonWordTuple } from './lexicon'
 
 type Sense = { pos: string[]; glosses: string[]; notes: string[] }
@@ -28,8 +34,7 @@ export type Meta = {
   }
 }
 
-/** [kanji, kana, senses, flags, jlpt, search-only spellings]; see scripts/build-data.mjs. */
-export type RawWord = [string[], string[], [string[], string[], string[]][], number, string, string[]?]
+export type { RawWord }
 /** Pre-normalized trimmed glosses parallel to RawWord senses: senses[si][gi]. */
 export type PreNormalizedWordGlosses = string[][]
 type RawKanji = [string, string[], string[], string[], number, number | null, string]
@@ -162,12 +167,72 @@ async function loadKanjiOnce(): Promise<Meta> {
   return meta
 }
 
+let dictionaryDecoder: DictionaryWordDecoder = createDictionaryWorkerDecoder()
+
+/** Overrides the dictionary decode worker factory/options for tests. Pass undefined to restore default. */
+export function setDictionaryDecoderForTests(options?: DictionaryWorkerDecoderOptions): void {
+  dictionaryDecoder.cancelAll()
+  dictionaryDecoder.terminate()
+  dictionaryDecoder = createDictionaryWorkerDecoder(options)
+}
+
+async function loadWordFile(
+  file: string,
+  gen: number,
+  beforeFirstBatch?: () => Promise<void>,
+  signal?: AbortSignal,
+): Promise<{ start: number | undefined; addedCount: number; cancelled: boolean }> {
+  let start: number | undefined
+  let addedCount = 0
+  let readyForBatches = beforeFirstBatch === undefined
+
+  const streamResult = await dictionaryDecoder.streamWords(file, {
+    signal,
+    onBatch: async (batch) => {
+      if (!readyForBatches) {
+        await beforeFirstBatch!()
+        readyForBatches = true
+      }
+      if (gen !== dictionaryGeneration) return false
+      if (start === undefined) start = words.length
+      if (!(await addWordsChunked(batch, gen))) return false
+      addedCount += batch.length
+      return gen === dictionaryGeneration
+    },
+  })
+
+  if (gen !== dictionaryGeneration || streamResult.cancelled) {
+    return { start, addedCount, cancelled: true }
+  }
+
+  if (!streamResult.usedWorker) {
+    const raw = await getJSON<RawWord[]>(file)
+    if (!readyForBatches) {
+      await beforeFirstBatch!()
+      readyForBatches = true
+    }
+    if (gen !== dictionaryGeneration) {
+      return { start, addedCount, cancelled: true }
+    }
+    const fallbackStart = words.length
+    if (!(await addWordsChunked(raw, gen))) {
+      return { start: fallbackStart, addedCount: 0, cancelled: true }
+    }
+    return { start: fallbackStart, addedCount: raw.length, cancelled: false }
+  }
+
+  return { start, addedCount, cancelled: false }
+}
+
 /** Loads the common vocabulary and the kanji; resolves once lookups work. */
 export function loadCore(): Promise<Meta> {
-  core ??= loadCoreOnce().catch((e) => {
-    core = undefined
-    throw e
-  })
+  if (!core) {
+    const promise = loadCoreOnce().catch((e) => {
+      if (core === promise) core = undefined
+      throw e
+    })
+    core = promise
+  }
   return core
 }
 
@@ -176,12 +241,17 @@ const nonEmptyString = (value: unknown): string | undefined =>
 
 async function loadCoreOnce(): Promise<Meta> {
   const gen = dictionaryGeneration
-  const [common, meta] = await Promise.all([
-    getJSON<RawWord[]>('words-common.json'),
-    loadKanji(),
+  const kanjiPromise = loadKanji()
+  const abortController = new AbortController()
+  kanjiPromise.catch(() => {
+    abortController.abort()
+  })
+
+  const [loaded, meta] = await Promise.all([
+    loadWordFile('words-common.json', gen, () => kanjiPromise.then(() => undefined), abortController.signal),
+    kanjiPromise,
   ])
-  const start = words.length
-  if (!(await addWordsChunked(common, gen))) return meta
+  if (loaded.cancelled || gen !== dictionaryGeneration) return meta
   coreWordCount = words.length
   const commonDigest = nonEmptyString(meta.glossDigests?.common)
   const restDigest = nonEmptyString(meta.glossDigests?.rest)
@@ -189,11 +259,11 @@ async function loadCoreOnce(): Promise<Meta> {
   if (restGlossBatch && !restGlossBatch.expectedSource && restDigest) {
     restGlossBatch.expectedSource = restDigest
   }
-  if (common.length > 0 && words.length === start + common.length) {
+  if (loaded.addedCount > 0 && loaded.start !== undefined && words.length === loaded.start + loaded.addedCount) {
     coreGlossBatch = {
       file: 'gloss-common.json',
-      start,
-      count: common.length,
+      start: loaded.start,
+      count: loaded.addedCount,
       expectedSource: commonDigest,
       status: 'pending',
     }
@@ -203,28 +273,30 @@ async function loadCoreOnce(): Promise<Meta> {
 
 /** Loads the rest of JMdict (uncommon words); empty when only the common subset was built. */
 export function loadRest(): Promise<number> {
-  restCount ??= loadRestOnce().catch((e) => {
-    restCount = undefined
-    throw e
-  })
+  if (!restCount) {
+    const promise = loadRestOnce().catch((e) => {
+      if (restCount === promise) restCount = undefined
+      throw e
+    })
+    restCount = promise
+  }
   return restCount
 }
 
 async function loadRestOnce(): Promise<number> {
   const gen = dictionaryGeneration
-  const rest = await getJSON<RawWord[]>('words-rest.json')
-  const start = words.length
-  if (!(await addWordsChunked(rest, gen))) return 0
-  if (rest.length > 0 && words.length === start + rest.length) {
+  const loaded = await loadWordFile('words-rest.json', gen)
+  if (loaded.cancelled || gen !== dictionaryGeneration) return 0
+  if (loaded.addedCount > 0 && loaded.start !== undefined && words.length === loaded.start + loaded.addedCount) {
     restGlossBatch = {
       file: 'gloss-rest.json',
-      start,
-      count: rest.length,
+      start: loaded.start,
+      count: loaded.addedCount,
       expectedSource: expectedRestGlossDigest,
       status: 'pending',
     }
   }
-  return rest.length
+  return loaded.addedCount
 }
 
 export const lookup = (form: string): Word[] => byForm.get(form) ?? []
@@ -254,6 +326,8 @@ export function clearStrokeCache(): void {
 /** Clears all in-memory dictionary state. Exported for tests. */
 export function resetDictionary(): void {
   dictionaryGeneration++
+  dictionaryDecoder.cancelAll()
+  dictionaryDecoder.terminate()
   words.length = 0
   preNormalizedGlosses.length = 0
   byForm.clear()
