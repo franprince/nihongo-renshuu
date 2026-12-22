@@ -5,6 +5,7 @@
 //                              where senses = [[pos labels], [glosses], [notes]]
 //                              and flags bit 1 = common word
 //  public/reader/data/gloss-*.json    pre-normalized trimmed English glosses parallel to words-*.json
+//  public/reader/data/ime-common.json precomputed deduplicated CommonWordTuple[] for the IME worker
 //  public/reader/data/kanji.json      KANJIDIC2 joyo kanji [char, meanings, onyomi, kunyomi, strokes, grade, jlpt]
 //  public/reader/data/strokes/*.json  KanjiVG stroke paths sharded by codePointAt(0) % 64 { char: [path, ...] }
 //
@@ -314,6 +315,55 @@ export function buildGlossArtifact(rawWords) {
     source,
     json: JSON.stringify({ source, glosses: buildPreNormalizedGlosses(rawWords) }),
   }
+}
+
+const IME_JLPT_BONUS = { N5: 4000, N4: 3300, N3: 2600, N2: 1900, N1: 1200 }
+const IME_COMMON_BONUS = 800
+
+function kataToHira(s) {
+  let out = ''
+  let last = 0
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i)
+    if (code >= 0x30a1 && code <= 0x30f6) {
+      if (i > last) out += s.slice(last, i)
+      out += String.fromCharCode(code - 0x60)
+      last = i + 1
+    }
+  }
+  if (last === 0) return s
+  return last < s.length ? out + s.slice(last) : out
+}
+
+/**
+ * Builds the deduplicated CommonWordTuple[] array using the exact rules of `commonWordTuples` in
+ * `src/features/reader/lib/lexicon.ts`: `[surface, readingHira, bonus, noun]`.
+ */
+export function buildImeCommonTuples(rawWords) {
+  const deduped = new Map()
+  for (const [kanji, kana, senses, flags, jlpt] of rawWords) {
+    const bonus = Object.hasOwn(IME_JLPT_BONUS, jlpt)
+      ? IME_JLPT_BONUS[jlpt]
+      : (flags & 1) === 1
+        ? IME_COMMON_BONUS
+        : 0
+    if (!bonus || !kanji.length) continue
+    const noun = senses.some(([pos]) => pos.includes('noun'))
+    for (const reading of kana) {
+      const hira = kataToHira(reading)
+      for (const surface of kanji) {
+        const k = `${surface}\t${hira}`
+        const current = deduped.get(k)
+        if (current) {
+          if (bonus > current[2]) current[2] = bonus
+          if (noun) current[3] = true
+        } else {
+          deduped.set(k, [surface, hira, bonus, noun])
+        }
+      }
+    }
+  }
+  return [...deduped.values()]
 }
 
 async function main() {

@@ -43,3 +43,6 @@ export function publishKuromojiDict(
   rawBytesAfter: number
   gzBytesAfter: number
 }
+export function buildImeCommonTuples(
+  rawWords: [string[], string[], [string[], string[], string[]][], number, string, string[]?][],
+): [surface: string, reading: string, bonus: number, noun: boolean][]

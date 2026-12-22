@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { RawWord } from '../lib/dictionary'
+import { commonWords, commonWordsFromTuples, commonWordTuples, type CommonWordTuple } from '../lib/lexicon'
 import {
   buildGlossArtifact,
+  buildImeCommonTuples,
   buildPreNormalizedGlosses,
   DEFAULT_JMDICT_SHA256,
   DEFAULT_JMDICT_URL,
@@ -339,5 +341,36 @@ describe('Kuromoji dictionary trimming and manifest publishing', () => {
       const inflated = gunzipSync(gz)
       expect(inflated.byteLength).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('prebuilt IME common tuples builder', () => {
+  it('deduplicates, normalizes katakana readings, and merges bonus/noun identically to commonWordTuples', () => {
+    const rawWords: RawWord[] = [
+      [['漢字'], ['カンジ'], [[['noun'], ['kanji'], []]], 1, 'N5'],
+      [['漢字'], ['かんじ'], [[['verb'], ['feeling'], []]], 1, 'N3'],
+      [['食べる'], ['たべる'], [[['ichidan verb'], ['to eat'], []]], 1, ''],
+      [['食べる'], ['たべる'], [[['noun'], ['eating'], []]], 1, 'N4'],
+      [[], ['とても'], [[['adverb'], ['very'], []]], 1, 'N5'],
+      [['稀語'], ['まれご'], [[['noun'], ['rare word'], []]], 0, ''],
+    ]
+
+    expect(buildImeCommonTuples(rawWords)).toEqual(commonWordTuples(rawWords))
+    expect(buildImeCommonTuples(rawWords)).toEqual([
+      ['漢字', 'かんじ', 4000, true],
+      ['食べる', 'たべる', 3300, true],
+    ])
+  })
+
+  it('matches commonWordTuples and generated ime-common.json across public/reader/data/words-common.json', () => {
+    const rawCommon = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+    const expected = commonWordTuples(rawCommon)
+    const built = buildImeCommonTuples(rawCommon)
+    const emitted = JSON.parse(readFileSync('public/reader/data/ime-common.json', 'utf8')) as CommonWordTuple[]
+
+    expect(built).toEqual(expected)
+    expect(emitted).toEqual(expected)
+    expect(commonWordsFromTuples(emitted)).toEqual(commonWords(rawCommon))
+    expect(emitted).toHaveLength(18_477)
   })
 })

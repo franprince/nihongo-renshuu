@@ -7,8 +7,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
-import { commonWordTuples, type CommonWordTuple } from '../lib/lexicon'
+import * as lexicon from '../lib/lexicon'
 import * as tokenizer from '../lib/tokenizer'
+import { JapaneseTextarea } from '../components/JapaneseTextarea'
 import ReaderApp from '../reader-app'
 import { vi } from './vi'
 
@@ -595,36 +596,17 @@ describe('ReaderApp lazy dictionary & Kuromoji bootstrap and restCount gating', 
   })
 })
 
-describe('compact IME tuple handoff and worker recovery', () => {
-  const sampleCommon: dictionary.RawWord[] = [
-    [['漢字'], ['かんじ'], [[['noun'], ['kanji'], []]], 1, 'N5'],
-    [['食べる'], ['たべる'], [[['ichidan verb'], ['to eat'], []]], 1, 'N5'],
-    [[], ['とても'], [[['adverb'], ['very'], []]], 1, 'N5'],
-  ]
+describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
+  const EXPECTED_IME_URL = 'http://localhost/reader/data/ime-common.json'
 
-  function stubCoreFetch() {
-    const fetchMock = vi.fn((input: string | URL | Request) => {
-      const url = String(input)
-      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleCommon))
-      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json([]))
-      if (url.endsWith('meta.json')) {
-        return Promise.resolve(Response.json({ words: 'test', kanji: 'test', restCount: 0 }))
-      }
-      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
-    })
+  it('sends imeCommonUrl without main-thread extraction or commonWords payload, and recovers after crash or timeout', async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new Error('Main thread should not fetch IME data')))
     vi.stubGlobal('fetch', fetchMock)
-    return fetchMock
-  }
-
-  it('sends compact tuples once per worker lifecycle without commonUrl, and resends after worker crash or timeout', async () => {
-    const fetchMock = stubCoreFetch()
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
+    const getImeSpy = spyOn(dictionary, 'getImeCommonWords')
+    const tuplesSpy = spyOn(lexicon, 'commonWordTuplesFromWords')
 
-    await dictionary.loadCore()
-    const commonFetchesBeforeIme = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('words-common.json')).length
-    expect(commonFetchesBeforeIme).toBe(1)
-
-    // First IME call sends compact tuples.
+    // First IME call sends imeCommonUrl directly without extracting tuples on the main thread.
     const prep = tokenizer.prepareConversion()
     await waitFor(() => {
       expect(FakeWorker.instances).toHaveLength(1)
@@ -633,15 +615,16 @@ describe('compact IME tuple handoff and worker recovery', () => {
     const firstWorker = FakeWorker.instances[0]!
     const firstMsg = firstWorker.messages[0]!
     expect(firstMsg.commonUrl).toBeUndefined()
+    expect(firstMsg.commonWords).toBeUndefined()
     expect(firstMsg.lexicon).toBe(true)
-    expect(firstMsg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
+    expect(firstMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
+    expect(getImeSpy).not.toHaveBeenCalled()
+    expect(tuplesSpy).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     firstWorker.onmessage?.({ data: { id: firstMsg.id, phrases: [] } } as MessageEvent)
     await prep
 
-    // Second IME call on the same worker does NOT resend commonWords.
+    // Second IME call on the same worker also avoids main-thread extraction and commonWords cloning.
     const conv1 = tokenizer.convertKana('かんじ')
     await waitFor(() => {
       expect(firstWorker.messages).toHaveLength(2)
@@ -649,13 +632,14 @@ describe('compact IME tuple handoff and worker recovery', () => {
     const secondMsg = firstWorker.messages[1]!
     expect(secondMsg.commonUrl).toBeUndefined()
     expect(secondMsg.commonWords).toBeUndefined()
+    expect(secondMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     expect(secondMsg.convert).toBe('かんじ')
     firstWorker.onmessage?.({
       data: { id: secondMsg.id, phrases: [{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }] },
     } as MessageEvent)
     await expect(conv1).resolves.toEqual([{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }])
 
-    // Crash the worker: next IME call spawns a fresh worker and resends compact tuples.
+    // Crash the worker: next IME call spawns a fresh worker and sends imeCommonUrl again.
     const convFail = tokenizer.convertKana('たべる').then(() => undefined, (e: Error) => e)
     await waitFor(() => {
       expect(firstWorker.messages).toHaveLength(3)
@@ -671,16 +655,14 @@ describe('compact IME tuple handoff and worker recovery', () => {
     })
     const secondWorker = FakeWorker.instances[1]!
     const recoveredMsg = secondWorker.messages[0]!
-    expect(recoveredMsg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
+    expect(recoveredMsg.commonWords).toBeUndefined()
+    expect(recoveredMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     secondWorker.onmessage?.({
       data: { id: recoveredMsg.id, phrases: [{ reading: 'たべる', candidates: ['食べる', 'たべる'] }] },
     } as MessageEvent)
     await expect(convRecovered).resolves.toEqual([{ reading: 'たべる', candidates: ['食べる', 'たべる'] }])
 
-    // Timeout the worker: next IME call spawns a third worker and resends compact tuples.
+    // Timeout the worker: next IME call spawns a third worker and sends imeCommonUrl again.
     tokenizer.setTokenizerTimeoutForTests(20)
     const timedOut = tokenizer.convertKana('かんじ').then(() => undefined, (e: Error) => e)
     expect((await timedOut)?.message).toMatch(/timed out/i)
@@ -694,54 +676,55 @@ describe('compact IME tuple handoff and worker recovery', () => {
     })
     const thirdWorker = FakeWorker.instances[2]!
     const thirdMsg = thirdWorker.messages[0]!
-    expect(thirdMsg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
+    expect(thirdMsg.commonWords).toBeUndefined()
+    expect(thirdMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     thirdWorker.onmessage?.({
       data: { id: thirdMsg.id, phrases: [{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }] },
     } as MessageEvent)
     await expect(afterTimeout).resolves.toEqual([{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }])
 
-    // words-common.json was never re-fetched after loadCore().
-    const commonFetchesAfterIme = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('words-common.json')).length
-    expect(commonFetchesAfterIme).toBe(1)
+    expect(getImeSpy).not.toHaveBeenCalled()
+    expect(tuplesSpy).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('loads the dictionary for the input method instead of latching an empty lexicon, and retries after a failed load', async () => {
-    let failCore = true
-    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
-      const url = String(input)
-      if (failCore) return Promise.resolve(new Response('', { status: 503 }))
-      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleCommon))
-      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json([]))
-      if (url.endsWith('meta.json')) return Promise.resolve(Response.json({ words: 'test', kanji: 'test', restCount: 0 }))
-      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
-    }))
+  it('toggling IME on in JapaneseTextarea sends imeCommonUrl without calling commonWordTuplesFromWords or cloning commonWords', async () => {
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
+    const getImeSpy = spyOn(dictionary, 'getImeCommonWords')
+    const tuplesSpy = spyOn(lexicon, 'commonWordTuplesFromWords')
+    const textareaRef = { current: null }
 
-    await expect(tokenizer.prepareConversion()).rejects.toThrow()
-    expect(FakeWorker.instances.flatMap((w) => w.messages)).toHaveLength(0)
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <JapaneseTextarea value="" onValueChange={() => undefined} ime={false} textareaRef={textareaRef} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(FakeWorker.instances).toHaveLength(0)
 
-    failCore = false
-    const prep = tokenizer.prepareConversion()
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <JapaneseTextarea value="" onValueChange={() => undefined} ime textareaRef={textareaRef} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
     await waitFor(() => {
-      expect(FakeWorker.instances[0]?.messages).toHaveLength(1)
+      expect(FakeWorker.instances).toHaveLength(1)
+      expect(FakeWorker.instances[0]!.messages).toHaveLength(1)
     })
-    const worker = FakeWorker.instances[0]!
-    const msg = worker.messages[0]!
-    expect(msg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
-    worker.onmessage?.({ data: { id: msg.id, phrases: [] } } as MessageEvent)
-    await prep
+    const msg = FakeWorker.instances[0]!.messages[0]!
+    expect(msg.lexicon).toBe(true)
+    expect(msg.imeCommonUrl).toBe(EXPECTED_IME_URL)
+    expect(msg.commonWords).toBeUndefined()
+    expect(getImeSpy).not.toHaveBeenCalled()
+    expect(tuplesSpy).not.toHaveBeenCalled()
   })
 
-  it('resends tuples after the worker reports a failed conversion', async () => {
-    stubCoreFetch()
+  it('retries cleanly with imeCommonUrl after the worker reports a failed conversion', async () => {
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
-    await dictionary.loadCore()
 
     const prep = tokenizer.prepareConversion()
     await waitFor(() => {
@@ -756,6 +739,7 @@ describe('compact IME tuple handoff and worker recovery', () => {
       expect(worker.messages).toHaveLength(2)
     })
     expect(worker.messages[1]!.commonWords).toBeUndefined()
+    expect(worker.messages[1]!.imeCommonUrl).toBe(EXPECTED_IME_URL)
     worker.onmessage?.({ data: { id: worker.messages[1]!.id, error: 'Error: conversion failed' } } as MessageEvent)
     expect((await failed)?.message).toBe('Error: conversion failed')
 
@@ -764,32 +748,18 @@ describe('compact IME tuple handoff and worker recovery', () => {
       expect(worker.messages).toHaveLength(3)
     })
     const retryMsg = worker.messages[2]!
-    expect(retryMsg.commonWords as CommonWordTuple[]).toHaveLength(2)
+    expect(retryMsg.commonWords).toBeUndefined()
+    expect(retryMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     worker.onmessage?.({ data: { id: retryMsg.id, phrases: [] } } as MessageEvent)
     await expect(retried).resolves.toEqual([])
   })
 
-  it('derives getImeCommonWords identically to commonWordTuples across words-common.json and excludes loadRest words', async () => {
+  it('prebuilt ime-common.json matches commonWordTuples across words-common.json', () => {
     const rawCommon = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as dictionary.RawWord[]
-    const extraRest: dictionary.RawWord[] = [
-      [['稀語'], ['まれご'], [[['noun'], ['rare word'], []]], 1, 'N5'],
-    ]
-    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
-      const url = String(input)
-      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(rawCommon))
-      if (url.endsWith('words-rest.json')) return Promise.resolve(Response.json(extraRest))
-      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json([]))
-      if (url.endsWith('meta.json')) return Promise.resolve(Response.json({ words: 'test', kanji: 'test', restCount: 1 }))
-      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
-    }))
-
-    await dictionary.loadCore()
-    await dictionary.loadRest()
-
-    const derived = await dictionary.getImeCommonWords()
-    const expected = commonWordTuples(rawCommon)
-    expect(derived).toEqual(expected)
-    expect(derived.some(([surface]) => surface === '稀語')).toBe(false)
+    const prebuilt = JSON.parse(readFileSync('public/reader/data/ime-common.json', 'utf8')) as lexicon.CommonWordTuple[]
+    const expected = lexicon.commonWordTuples(rawCommon)
+    expect(prebuilt).toEqual(expected)
+    expect(prebuilt).toHaveLength(18_477)
   })
 })
 
