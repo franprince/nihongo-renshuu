@@ -489,6 +489,7 @@ async function main() {
   writeFileSync(join(out, 'words-rest.json'), JSON.stringify(rest))
   writeFileSync(join(out, 'gloss-common.json'), commonGloss.json)
   writeFileSync(join(out, 'gloss-rest.json'), restGloss.json)
+  writeFileSync(join(out, 'ime-common.json'), JSON.stringify(buildImeCommonTuples(common)))
 
   const { kanji } = bundled.datasets
   writeFileSync(
