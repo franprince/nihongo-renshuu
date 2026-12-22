@@ -32,6 +32,7 @@ import { useSessionProgress } from "@/hooks/use-session-progress"
 import { useMobileWordset } from "@/hooks/use-mobile-wordset"
 import type { InitialWordQuestion } from "@/hooks/use-word-game"
 import { useI18n } from "@/lib/i18n"
+import { ensureNotebookExtendedCjkFonts, useTheme } from "@/lib/theme"
 import type { GameMode, WordsGameType } from "@/types/game"
 
 const WordsSettingsOverlay = dynamic(
@@ -94,6 +95,7 @@ export interface WordsPracticeClientProps {
 
 export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }: WordsPracticeClientProps) {
   const { t, lang } = useI18n()
+  const { theme } = useTheme()
   const announce = useAnnounce()
   const [settings, saveSettings, applyEphemeral] = usePracticePreferences("words")
   const {
@@ -146,10 +148,20 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   const startDeckReview = useCallback((source?: ReviewItemSource) => {
     const questions = filterReviewDeckQuestions(deckItems, source)
     if (!questions.length) return
+    if (questions.some(q => Boolean(q.word?.kanji))) {
+      ensureNotebookExtendedCjkFonts(theme)
+    }
     setIncorrectChars(new Map())
     startReviewWith(questions, "deck", source)
     announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
-  }, [deckItems, startReviewWith, announce, t])
+  }, [deckItems, startReviewWith, announce, t, theme])
+
+  const hasKanjiReviewSession = session.reviewing && Boolean(session.reviewQuestions?.some(q => Boolean(q.word?.kanji)))
+  useEffect(() => {
+    if (settings.gameType === "words" || hasKanjiReviewSession) {
+      ensureNotebookExtendedCjkFonts(theme)
+    }
+  }, [settings.gameType, hasKanjiReviewSession, theme])
 
   const startDeckReviewFromDialog = useCallback((_kind: ReviewDeckKind, source?: ReviewItemSource) => {
     startDeckReview(source)
@@ -186,7 +198,12 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     reset(settings.playMode, settings.targetCount)
   }, [reset, settings.playMode, settings.targetCount])
 
-  const openManager = useCallback(() => setManagerOpen(true), [])
+  const openManager = useCallback(() => {
+    if (deckItems.some(item => Boolean(item.question.word?.kanji))) {
+      ensureNotebookExtendedCjkFonts(theme)
+    }
+    setManagerOpen(true)
+  }, [deckItems, theme])
   const openSettings = useCallback(() => setSettingsOpen(true), [])
 
   const applyBeginnerPreset = useCallback(() => {
@@ -200,6 +217,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     if (!subjectChanged && !pacingChanged) return
     setFocusCardOnMount(false)
     saveSettings({ version: 1, mode, gameType: nextType, playMode, targetCount, filter: nextFilter })
+    if (nextType === "words") ensureNotebookExtendedCjkFonts(theme)
     if (nextType !== gameType) setGameType(nextType)
     if (subjectChanged) reset(playMode, targetCount)
     else updatePacing(playMode, targetCount)

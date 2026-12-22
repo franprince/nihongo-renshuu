@@ -2,13 +2,14 @@ import { createHash } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import path from "node:path"
+import subsetFont from "subset-font"
 
 export interface CjkFontSpec {
   packageName: string
   slug: string
   family: string
   weights: readonly number[]
-  /** Optional static character allowlist used to filter @font-face blocks by unicode-range. */
+  /** Optional static character allowlist used to subset the core WOFF2 and filter @font-face blocks. */
   allowedChars?: string
   /** If true, omit latin, latin-ext, and cyrillic slices shadowed by Inter Tight / Inter. */
   stripShadowedLatinCyrillic?: boolean
@@ -46,6 +47,7 @@ export const CJK_FONT_SPECS: readonly CjkFontSpec[] = [
     family: "Shippori Mincho",
     weights: [800],
     allowedChars: SHIPPORI_MINCHO_ALLOWED_CHARS,
+    stripShadowedLatinCyrillic: true,
     coreOnly: true,
   },
 ] as const
@@ -196,23 +198,184 @@ export function unicodeRangesMatchCodePoint(ranges: readonly UnicodeRange[], cod
   return false
 }
 
+export function codePointsToUnicodeRanges(codePoints: Iterable<number>): UnicodeRange[] {
+  const sorted = Array.from(new Set(codePoints)).sort((a, b) => a - b)
+  const ranges: UnicodeRange[] = []
+  let start: number | null = null
+  let prev: number | null = null
+
+  for (const cp of sorted) {
+    if (start === null || prev === null) {
+      start = cp
+      prev = cp
+      continue
+    }
+    if (cp === prev + 1) {
+      prev = cp
+    } else {
+      ranges.push([start, prev])
+      start = cp
+      prev = cp
+    }
+  }
+  if (start !== null && prev !== null) {
+    ranges.push([start, prev])
+  }
+  return ranges
+}
+
+export function formatUnicodeRanges(ranges: readonly UnicodeRange[]): string {
+  return ranges
+    .map(([start, end]) =>
+      start === end
+        ? `U+${start.toString(16).toUpperCase()}`
+        : `U+${start.toString(16).toUpperCase()}-${end.toString(16).toUpperCase()}`,
+    )
+    .join(", ")
+}
+
+export function subtractCodePointsFromRanges(
+  ranges: readonly UnicodeRange[],
+  excluded: ReadonlySet<number>,
+): UnicodeRange[] {
+  const result: UnicodeRange[] = []
+  for (const [start, end] of ranges) {
+    let curStart: number | null = null
+    for (let cp = start; cp <= end; cp++) {
+      if (excluded.has(cp)) {
+        if (curStart !== null) {
+          result.push([curStart, cp - 1])
+          curStart = null
+        }
+      } else if (curStart === null) {
+        curStart = cp
+      }
+    }
+    if (curStart !== null) {
+      result.push([curStart, end])
+    }
+  }
+  return result
+}
+
+/**
+ * Parses OpenType/TrueType `cmap` subtables (formats 4 and 12) from an SFNT buffer
+ * and returns all Unicode code points mapped to a non-zero glyph ID.
+ */
+export function parseSfntCmapCodePoints(sfnt: Uint8Array): Set<number> {
+  const buf = Buffer.isBuffer(sfnt) ? sfnt : Buffer.from(sfnt.buffer, sfnt.byteOffset, sfnt.byteLength)
+  if (buf.byteLength < 12) {
+    throw new Error("Invalid SFNT font buffer: too small")
+  }
+  const numTables = buf.readUInt16BE(4)
+  let cmapOffset = -1
+  for (let i = 0; i < numTables; i++) {
+    const off = 12 + i * 16
+    if (off + 16 > buf.byteLength) break
+    if (buf.toString("ascii", off, off + 4) === "cmap") {
+      cmapOffset = buf.readUInt32BE(off + 8)
+      break
+    }
+  }
+  if (cmapOffset < 0 || cmapOffset + 4 > buf.byteLength) {
+    throw new Error("SFNT font is missing a valid cmap table")
+  }
+
+  const numSubtables = buf.readUInt16BE(cmapOffset + 2)
+  const codePoints = new Set<number>()
+
+  for (let i = 0; i < numSubtables; i++) {
+    const rec = cmapOffset + 4 + i * 8
+    if (rec + 8 > buf.byteLength) break
+    const platformId = buf.readUInt16BE(rec)
+    const encodingId = buf.readUInt16BE(rec + 2)
+    const isUnicode = platformId === 0 || (platformId === 3 && (encodingId === 1 || encodingId === 10))
+    if (!isUnicode) continue
+
+    const subtableOffset = cmapOffset + buf.readUInt32BE(rec + 4)
+    if (subtableOffset + 2 > buf.byteLength) continue
+    const format = buf.readUInt16BE(subtableOffset)
+
+    if (format === 4) {
+      const segCount = buf.readUInt16BE(subtableOffset + 6) / 2
+      const endCodesOff = subtableOffset + 14
+      const startCodesOff = endCodesOff + segCount * 2 + 2
+      const idDeltasOff = startCodesOff + segCount * 2
+      const idRangeOffsOff = idDeltasOff + segCount * 2
+
+      for (let s = 0; s < segCount; s++) {
+        const endCode = buf.readUInt16BE(endCodesOff + s * 2)
+        const startCode = buf.readUInt16BE(startCodesOff + s * 2)
+        if (startCode === 0xffff && endCode === 0xffff) continue
+        const idDelta = buf.readInt16BE(idDeltasOff + s * 2)
+        const idRangeOffset = buf.readUInt16BE(idRangeOffsOff + s * 2)
+
+        for (let cp = startCode; cp <= endCode; cp++) {
+          let gid: number
+          if (idRangeOffset === 0) {
+            gid = (cp + idDelta) & 0xffff
+          } else {
+            const glyphIdxOff = idRangeOffsOff + s * 2 + idRangeOffset + (cp - startCode) * 2
+            const rawGid = buf.readUInt16BE(glyphIdxOff)
+            gid = rawGid === 0 ? 0 : (rawGid + idDelta) & 0xffff
+          }
+          if (gid !== 0) codePoints.add(cp)
+        }
+      }
+    } else if (format === 12) {
+      const numGroups = buf.readUInt32BE(subtableOffset + 12)
+      for (let g = 0; g < numGroups; g++) {
+        const gOff = subtableOffset + 16 + g * 12
+        const start = buf.readUInt32BE(gOff)
+        const end = buf.readUInt32BE(gOff + 4)
+        const startGid = buf.readUInt32BE(gOff + 8)
+        for (let cp = start; cp <= end; cp++) {
+          if (startGid + (cp - start) !== 0) codePoints.add(cp)
+        }
+      }
+    }
+  }
+
+  return codePoints
+}
+
+export async function getWoff2CmapCodePoints(woff2: Uint8Array, probeChars: string): Promise<Set<number>> {
+  const sfnt = await subsetFont(Buffer.from(woff2), probeChars, {
+    targetFormat: "sfnt",
+    noLayoutClosure: true,
+  })
+  return parseSfntCmapCodePoints(sfnt)
+}
+
 export const CJK_FONTS_VERSION_PLACEHOLDER = "__CJK_FONTS_VERSION__"
+
+export interface GeneratedFontAsset {
+  slug: string
+  fileName: string
+  content: Buffer
+}
 
 export function computeCjkFontsVersion(
   packages: ReadonlyArray<{ spec: CjkFontSpec; version: string }>,
   coreCssTemplate = "",
   extendedCssTemplate = "",
+  generatedAssets: ReadonlyArray<{ fileName: string; content: Uint8Array }> = [],
 ): string {
-  // Font files and CSS are served as immutable, so their URLs must change whenever packages or either emitted CSS change.
-  // The scanned allowlist is left out on purpose: hashing it would re-version every font whenever UI copy gains a character.
-  return createHash("sha256")
+  // Font files and CSS are served as immutable, so their URLs must change whenever packages,
+  // either emitted CSS template, or any generated subset WOFF2 asset bytes change.
+  const hash = createHash("sha256")
     .update(JSON.stringify(packages.map(({ spec, version }) => [spec, version])))
     .update("\0")
     .update(coreCssTemplate)
     .update("\0")
     .update(extendedCssTemplate)
-    .digest("hex")
-    .slice(0, 12)
+
+  const sortedAssets = [...generatedAssets].sort((a, b) => a.fileName.localeCompare(b.fileName))
+  for (const asset of sortedAssets) {
+    hash.update("\0").update(asset.fileName).update("\0").update(asset.content)
+  }
+
+  return hash.digest("hex").slice(0, 12)
 }
 
 export function formatCjkFontsMetadataModule(
@@ -241,7 +404,7 @@ export interface TransformResult {
 }
 
 /**
- * Interleaves @font-face blocks across weights within a font family by slice
+ * Interleaves @font-face blocks across families and weights by slice
  * (`unicode-range`, falling back to index) so identical unicode-range tables
  * appear adjacent within gzip's 32 KB sliding window.
  */
@@ -268,7 +431,12 @@ export function interleaveFontFaceBlocks(blocksByWeight: readonly (readonly stri
   return interleaved
 }
 
-function normalizeFontFaceBlock(block: string, urlPrefix: string, fileName: string): string {
+function normalizeFontFaceBlock(
+  block: string,
+  urlPrefix: string,
+  fileName: string,
+  overrideUnicodeRange?: string,
+): string {
   let normalized = block.replace(
     /src:\s*[^;]+;/,
     `src: url('${urlPrefix}/${fileName}') format('woff2');`,
@@ -280,7 +448,34 @@ function normalizeFontFaceBlock(block: string, urlPrefix: string, fileName: stri
     normalized = normalized.replace("@font-face {", "@font-face {\n  font-display: swap;")
   }
 
+  if (overrideUnicodeRange !== undefined) {
+    if (UNICODE_RANGE_RE.test(normalized)) {
+      normalized = normalized.replace(UNICODE_RANGE_RE, `unicode-range: ${overrideUnicodeRange};`)
+    } else {
+      normalized = normalized.replace(/\}$/, `  unicode-range: ${overrideUnicodeRange};\n}`)
+    }
+  }
+
   return normalized
+}
+
+export function buildCoreFontFaceBlock(
+  family: string,
+  weight: number,
+  urlPrefix: string,
+  fileName: string,
+  unicodeRange: string,
+): string {
+  return [
+    "@font-face {",
+    `  font-family: '${family}';`,
+    "  font-style: normal;",
+    "  font-display: swap;",
+    `  font-weight: ${weight};`,
+    `  src: url('${urlPrefix}/${fileName}') format('woff2');`,
+    `  unicode-range: ${unicodeRange};`,
+    "}",
+  ].join("\n")
 }
 
 export function transformFontsourceCss(
@@ -290,9 +485,15 @@ export function transformFontsourceCss(
     allowedChars?: string
     stripShadowedLatinCyrillic?: boolean
     coreOnly?: boolean
+    subtractCoreFromExtended?: boolean
   } = {},
 ): TransformResult {
-  const { allowedChars, stripShadowedLatinCyrillic = false, coreOnly = false } = options
+  const {
+    allowedChars,
+    stripShadowedLatinCyrillic = false,
+    coreOnly = false,
+    subtractCoreFromExtended = false,
+  } = options
   const blocks = rawCss.match(FONT_FACE_BLOCK_RE) ?? []
   const coreWoff2Files: string[] = []
   const extendedWoff2Files: string[] = []
@@ -310,22 +511,45 @@ export function transformFontsourceCss(
       continue
     }
 
-    let isCore = true
+    const rangeMatch = block.match(UNICODE_RANGE_RE)
+    const ranges = rangeMatch?.[1] ? parseUnicodeRange(rangeMatch[1]) : undefined
+
     if (allowedCodePoints !== undefined) {
-      const rangeMatch = block.match(UNICODE_RANGE_RE)
-      if (rangeMatch?.[1]) {
-        const ranges = parseUnicodeRange(rangeMatch[1])
-        let matched = false
+      if (ranges) {
         for (const cp of allowedCodePoints) {
           if (unicodeRangesMatchCodePoint(ranges, cp)) {
-            matched = true
             matchedCodePoints.add(cp)
           }
         }
-        isCore = matched
       } else {
         for (const cp of allowedCodePoints) matchedCodePoints.add(cp)
-        isCore = true
+      }
+    }
+
+    if (subtractCoreFromExtended) {
+      if (coreOnly) continue
+      if (ranges && allowedCodePoints !== undefined) {
+        const remaining = subtractCodePointsFromRanges(ranges, allowedCodePoints)
+        if (remaining.length === 0) continue
+        const normalized = normalizeFontFaceBlock(block, urlPrefix, fileName, formatUnicodeRanges(remaining))
+        extendedWoff2Files.push(fileName)
+        extendedBlocks.push(normalized)
+      } else {
+        const normalized = normalizeFontFaceBlock(block, urlPrefix, fileName)
+        extendedWoff2Files.push(fileName)
+        extendedBlocks.push(normalized)
+      }
+      continue
+    }
+
+    let isCore = true
+    if (allowedCodePoints !== undefined && ranges) {
+      isCore = false
+      for (const cp of allowedCodePoints) {
+        if (unicodeRangesMatchCodePoint(ranges, cp)) {
+          isCore = true
+          break
+        }
       }
     }
 
@@ -363,6 +587,7 @@ export async function publishCjkFonts(
   extendedCssPath: string
   coreCssBytes: number
   extendedCssBytes: number
+  coreWoff2Count: number
   woff2Count: number
   coreRuleCount: number
   extendedRuleCount: number
@@ -371,6 +596,11 @@ export async function publishCjkFonts(
   const require = createRequire(import.meta.url)
   const fontsDir = path.join(publicDir, "fonts")
   const coreAllowedChars = await collectCoreCjkAllowedChars(rootDir)
+  const baseKanaCodePoints = codePointsFromChars(buildBaseKanaAndPunctuationChars())
+  const coreAllowedCodePoints = codePointsFromChars(coreAllowedChars)
+  const scannedCoreCodePoints = new Set(
+    Array.from(coreAllowedCodePoints).filter(cp => !baseKanaCodePoints.has(cp)),
+  )
 
   const packages = await Promise.all(CJK_FONT_SPECS.map(async spec => {
     const manifestPath = require.resolve(`${spec.packageName}/package.json`)
@@ -384,65 +614,128 @@ export async function publishCjkFonts(
   const extendedCssParts: string[] = [
     "/* Self-hosted extended CJK font faces for notebook themes. Generated by scripts/publish-cjk-fonts.ts. */",
   ]
+  const generatedCoreAssets: GeneratedFontAsset[] = []
   const copies: Array<{ slug: string; source: string; fileName: string }> = []
+  const allExtendedBlocksByWeight: string[][] = []
   let coreRuleCount = 0
   let extendedRuleCount = 0
 
   for (const { spec, pkgDir } of packages) {
     const copiedFiles = new Set<string>()
     const effectiveAllowedChars = spec.allowedChars ?? coreAllowedChars
-    const familyExtendedBlocksByWeight: string[][] = []
+    const effectiveAllowedCodePoints = codePointsFromChars(effectiveAllowedChars)
+    const coreUnicodeRange = formatUnicodeRanges(codePointsToUnicodeRanges(effectiveAllowedCodePoints))
+    const strictRequiredCodePoints = spec.allowedChars ? effectiveAllowedCodePoints : scannedCoreCodePoints
 
-    for (const weight of spec.weights) {
-      const weightCssPath = path.join(pkgDir, `${weight}.css`)
-      const rawCss = await readFile(weightCssPath, "utf8")
-      const result = transformFontsourceCss(
-        rawCss,
-        `/fonts/${CJK_FONTS_VERSION_PLACEHOLDER}/${spec.slug}`,
-        {
-          allowedChars: effectiveAllowedChars,
-          stripShadowedLatinCyrillic: spec.stripShadowedLatinCyrillic,
-          coreOnly: spec.coreOnly,
-        },
-      )
-      if (result.coreRuleCount === 0) {
-        throw new Error(`No core @font-face woff2 rules found in ${spec.packageName}/${weight}.css`)
-      }
-      if (!spec.coreOnly && result.extendedRuleCount === 0) {
-        throw new Error(`No extended @font-face woff2 rules found in ${spec.packageName}/${weight}.css`)
-      }
+    const weightResults = await Promise.all(
+      spec.weights.map(async weight => {
+        const sourceFileName = `${spec.slug}-japanese-${weight}-normal.woff2`
+        const sourcePath = path.join(pkgDir, "files", sourceFileName)
+        const sourceBuffer = await readFile(sourcePath)
 
-      const missing = Array.from(codePointsFromChars(effectiveAllowedChars))
-        .filter(cp => !result.matchedCodePoints.has(cp))
-        .map(cp => String.fromCodePoint(cp))
-      if (missing.length > 0) {
-        throw new Error(
-          `${spec.packageName}/${weight}.css is missing unicode-range coverage for allowed characters: ${missing.join("")}`,
+        const subsetBuffer = await subsetFont(sourceBuffer, effectiveAllowedChars, {
+          targetFormat: "woff2",
+          noLayoutClosure: true,
+        })
+
+        // Validate at build time that every required glyph exists in the generated subset WOFF2.
+        const subsetCovered = await getWoff2CmapCodePoints(subsetBuffer, effectiveAllowedChars)
+
+        const missingStrict = Array.from(strictRequiredCodePoints)
+          .filter(cp => !subsetCovered.has(cp))
+          .map(cp => `U+${cp.toString(16).toUpperCase()}(${String.fromCodePoint(cp)})`)
+        if (missingStrict.length > 0) {
+          throw new Error(
+            `${spec.packageName} weight ${weight} core subset is missing required glyphs: ${missingStrict.join(", ")}`,
+          )
+        }
+
+        if (!spec.allowedChars) {
+          // Verify standard Hiragana (U+3041-U+3094) and Katakana (U+30A1-U+30FE) are present in every core subset.
+          const missingKana: string[] = []
+          for (let cp = 0x3041; cp <= 0x3094; cp++) {
+            if (!subsetCovered.has(cp)) missingKana.push(`U+${cp.toString(16).toUpperCase()}(${String.fromCodePoint(cp)})`)
+          }
+          for (let cp = 0x30a1; cp <= 0x30fe; cp++) {
+            if (!subsetCovered.has(cp)) missingKana.push(`U+${cp.toString(16).toUpperCase()}(${String.fromCodePoint(cp)})`)
+          }
+          if (missingKana.length > 0) {
+            throw new Error(
+              `${spec.packageName} weight ${weight} core subset is missing standard kana glyphs: ${missingKana.join(", ")}`,
+            )
+          }
+        }
+
+        const coreFileName = `${spec.slug}-core-${weight}-normal.woff2`
+        const coreBlock = buildCoreFontFaceBlock(
+          spec.family,
+          weight,
+          `/fonts/${CJK_FONTS_VERSION_PLACEHOLDER}/${spec.slug}`,
+          coreFileName,
+          coreUnicodeRange,
         )
-      }
 
-      coreCssParts.push(result.coreCss)
-      coreRuleCount += result.coreRuleCount
-      if (result.extendedBlocks.length > 0) {
-        familyExtendedBlocksByWeight.push(result.extendedBlocks)
-        extendedRuleCount += result.extendedRuleCount
-      }
+        let extendedResult: TransformResult | null = null
+        if (!spec.coreOnly) {
+          const weightCssPath = path.join(pkgDir, `${weight}.css`)
+          const rawCss = await readFile(weightCssPath, "utf8")
+          extendedResult = transformFontsourceCss(
+            rawCss,
+            `/fonts/${CJK_FONTS_VERSION_PLACEHOLDER}/${spec.slug}`,
+            {
+              allowedChars: effectiveAllowedChars,
+              stripShadowedLatinCyrillic: spec.stripShadowedLatinCyrillic,
+              coreOnly: spec.coreOnly,
+              subtractCoreFromExtended: true,
+            },
+          )
+          if (extendedResult.extendedRuleCount === 0) {
+            throw new Error(`No extended @font-face woff2 rules found in ${spec.packageName}/${weight}.css`)
+          }
+        }
 
-      for (const fileName of [...result.coreWoff2Files, ...result.extendedWoff2Files]) {
-        if (copiedFiles.has(fileName)) continue
-        copiedFiles.add(fileName)
-        copies.push({ slug: spec.slug, source: path.join(pkgDir, "files", fileName), fileName })
+        return {
+          coreFileName,
+          subsetBuffer,
+          coreBlock,
+          extendedResult,
+        }
+      }),
+    )
+
+    for (const { coreFileName, subsetBuffer, coreBlock, extendedResult } of weightResults) {
+      generatedCoreAssets.push({
+        slug: spec.slug,
+        fileName: coreFileName,
+        content: subsetBuffer,
+      })
+      coreCssParts.push(coreBlock)
+      coreRuleCount += 1
+
+      if (extendedResult && extendedResult.extendedBlocks.length > 0) {
+        allExtendedBlocksByWeight.push(extendedResult.extendedBlocks)
+        extendedRuleCount += extendedResult.extendedRuleCount
+        for (const fileName of extendedResult.extendedWoff2Files) {
+          if (copiedFiles.has(fileName)) continue
+          copiedFiles.add(fileName)
+          copies.push({ slug: spec.slug, source: path.join(pkgDir, "files", fileName), fileName })
+        }
       }
     }
+  }
 
-    if (familyExtendedBlocksByWeight.length > 0) {
-      extendedCssParts.push(...interleaveFontFaceBlocks(familyExtendedBlocksByWeight))
-    }
+  if (allExtendedBlocksByWeight.length > 0) {
+    extendedCssParts.push(...interleaveFontFaceBlocks(allExtendedBlocksByWeight))
   }
 
   const coreCssTemplate = `${coreCssParts.join("\n")}\n`
   const extendedCssTemplate = `${extendedCssParts.join("\n")}\n`
-  const fontsVersion = computeCjkFontsVersion(packages, coreCssTemplate, extendedCssTemplate)
+  const fontsVersion = computeCjkFontsVersion(
+    packages,
+    coreCssTemplate,
+    extendedCssTemplate,
+    generatedCoreAssets,
+  )
   const coreCssHref = `/fonts/${fontsVersion}/${NOTEBOOK_CJK_CORE_CSS_FILENAME}`
   const extendedCssHref = `/fonts/${fontsVersion}/${NOTEBOOK_CJK_EXTENDED_CSS_FILENAME}`
   const finalCoreCss = coreCssTemplate.replaceAll(CJK_FONTS_VERSION_PLACEHOLDER, fontsVersion)
@@ -452,10 +745,13 @@ export async function publishCjkFonts(
   for (const { spec } of packages) {
     await mkdir(path.join(fontsDir, fontsVersion, spec.slug), { recursive: true })
   }
+  for (const { slug, fileName, content } of generatedCoreAssets) {
+    await writeFile(path.join(fontsDir, fontsVersion, slug, fileName), content)
+  }
   for (const { slug, source, fileName } of copies) {
     await copyFile(source, path.join(fontsDir, fontsVersion, slug, fileName))
   }
-  const totalWoff2 = copies.length
+  const totalWoff2 = generatedCoreAssets.length + copies.length
 
   const coreCssPath = path.join(fontsDir, fontsVersion, NOTEBOOK_CJK_CORE_CSS_FILENAME)
   const tmpCorePath = `${coreCssPath}.tmp`
@@ -491,6 +787,7 @@ export async function publishCjkFonts(
     extendedCssPath,
     coreCssBytes: Buffer.byteLength(finalCoreCss, "utf8"),
     extendedCssBytes: Buffer.byteLength(finalExtendedCss, "utf8"),
+    coreWoff2Count: generatedCoreAssets.length,
     woff2Count: totalWoff2,
     coreRuleCount,
     extendedRuleCount,
@@ -505,6 +802,6 @@ if (import.meta.main) {
     process.cwd(),
   )
   console.log(
-    `Published self-hosted CJK fonts (${result.fontsVersion}): ${result.coreRuleCount} core rules (${(result.coreCssBytes / 1024).toFixed(1)} KB at ${result.coreCssHref}), ${result.extendedRuleCount} extended rules (${(result.extendedCssBytes / 1024).toFixed(1)} KB at ${result.extendedCssHref}), ${result.woff2Count} woff2 slices`,
+    `Published self-hosted CJK fonts (${result.fontsVersion}): ${result.coreRuleCount} core rules (${(result.coreCssBytes / 1024).toFixed(1)} KB at ${result.coreCssHref}), ${result.extendedRuleCount} extended rules (${(result.extendedCssBytes / 1024).toFixed(1)} KB at ${result.extendedCssHref}), ${result.coreWoff2Count} subset core + ${result.woff2Count - result.coreWoff2Count} extended woff2 files`,
   )
 }

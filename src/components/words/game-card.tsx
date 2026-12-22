@@ -22,6 +22,7 @@ import { useEffect, useRef } from "react"
 import { preloadKanaDictionary } from "@/lib/japanese/shared"
 import { normalizeLang } from "@/lib/japanese/wordsets"
 import { extractFirstKanji } from "@/lib/review-deck"
+import { ensureNotebookExtendedCjkFonts } from "@/lib/theme"
 
 function FeedbackIcon({ feedback }: { feedback: "correct" | "incorrect" | null }) {
   if (!feedback) return null
@@ -111,6 +112,12 @@ export function GameCard({
     initialQuestion,
     initialIncorrectChars,
   })
+
+  useEffect(() => {
+    if (feedback !== null && currentWord?.kanji) {
+      ensureNotebookExtendedCjkFonts()
+    }
+  }, [feedback, currentWord?.kanji])
 
   useGameFocusHandoff({
     showResult: feedback !== null,

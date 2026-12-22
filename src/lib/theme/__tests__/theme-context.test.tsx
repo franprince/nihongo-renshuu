@@ -9,7 +9,12 @@ import {
   NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID,
   THEME_STORAGE_KEY,
 } from "../constants"
-import { ThemeProvider, useTheme, type Theme } from "../theme-context"
+import {
+  ThemeProvider,
+  ensureNotebookExtendedCjkFonts,
+  useTheme,
+  type Theme,
+} from "../theme-context"
 
 function ThemeHarness() {
   const { theme, setTheme } = useTheme()
@@ -70,7 +75,7 @@ describe("ThemeProvider async CJK font loading", () => {
     expect(getExtendedFontLinks()).toHaveLength(0)
   })
 
-  it("injects both core and extended CJK stylesheets on kanji-capable routes and deduplicates repeat navigations", () => {
+  it("injects only core on /words initially, injects extended on /kanji and /analyzer, and deduplicates repeat navigations", () => {
     const { rerender } = renderAtPath("/")
 
     expect(getCoreFontLinks()).toHaveLength(1)
@@ -95,12 +100,7 @@ describe("ThemeProvider async CJK font loading", () => {
     )
     expect(getCoreFontLinks()).toHaveLength(1)
     expect((getCoreFontLinks()[0] as HTMLLinkElement | undefined)?.media).not.toBe("print")
-    expect(getExtendedFontLinks()).toHaveLength(1)
-    const extLink = getExtendedFontLinks()[0] as HTMLLinkElement
-    expect(extLink.id).toBe(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID)
-    expect(extLink.media).toBe("print")
-    extLink.dispatchEvent(new Event("load"))
-    expect(extLink.media).toBe("all")
+    expect(getExtendedFontLinks()).toHaveLength(0)
 
     rerender(
       <PathnameContext value="/kanji">
@@ -111,6 +111,11 @@ describe("ThemeProvider async CJK font loading", () => {
     )
     expect(getCoreFontLinks()).toHaveLength(1)
     expect(getExtendedFontLinks()).toHaveLength(1)
+    const extLink = getExtendedFontLinks()[0] as HTMLLinkElement
+    expect(extLink.id).toBe(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID)
+    expect(extLink.media).toBe("print")
+    extLink.dispatchEvent(new Event("load"))
+    expect(extLink.media).toBe("all")
 
     rerender(
       <PathnameContext value="/analyzer">
@@ -121,6 +126,32 @@ describe("ThemeProvider async CJK font loading", () => {
     )
     expect(getCoreFontLinks()).toHaveLength(1)
     expect(getExtendedFontLinks()).toHaveLength(1)
+  })
+
+  it("loads extended CJK stylesheet non-blocking on demand via ensureNotebookExtendedCjkFonts for notebook themes only", () => {
+    renderAtPath("/words")
+    expect(getCoreFontLinks()).toHaveLength(1)
+    expect(getExtendedFontLinks()).toHaveLength(0)
+
+    // Calling ensureNotebookExtendedCjkFonts in a notebook theme (e.g. /words word mode) injects it non-blocking.
+    ensureNotebookExtendedCjkFonts()
+    ensureNotebookExtendedCjkFonts("notebook")
+    expect(getExtendedFontLinks()).toHaveLength(1)
+    const extLink = getExtendedFontLinks()[0] as HTMLLinkElement
+    expect(extLink.id).toBe(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID)
+    expect(extLink.media).toBe("print")
+    extLink.dispatchEvent(new Event("load"))
+    expect(extLink.media).toBe("all")
+
+    // Non-notebook themes must never inject extended CJK CSS on demand.
+    resetThemeTestDom()
+    localStorage.setItem(THEME_STORAGE_KEY, "daylight")
+    renderAtPath("/words")
+    expect(getCoreFontLinks()).toHaveLength(0)
+    expect(getExtendedFontLinks()).toHaveLength(0)
+    ensureNotebookExtendedCjkFonts()
+    ensureNotebookExtendedCjkFonts("midnight")
+    expect(getExtendedFontLinks()).toHaveLength(0)
   })
 
   it("does not inject either CJK font stylesheet for non-notebook themes even on kanji routes", () => {
