@@ -54,6 +54,26 @@ function renderKanjiShell() {
                 >
                   Answer once
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = sessionProps.reviewQuestions?.[0]
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: true })
+                    if (first) sessionProps.onQuestionCorrect?.(first)
+                  }}
+                >
+                  Master first
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const second = sessionProps.reviewQuestions?.[1]
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 2, correct: true })
+                    if (second) sessionProps.onQuestionCorrect?.(second)
+                  }}
+                >
+                  Master second
+                </button>
                 <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
                   Miss 月
                 </button>
@@ -384,5 +404,80 @@ describe("PracticePageShell review deck", () => {
       expect(window.location.search).toBe("")
       cleanup()
     }
+  })
+
+  it("requires inline confirmation in ReviewDeckManagerDialog when launching review during an active session", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(within(dialog).getByRole("button", { name: "Review now (2)" })).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "End session & review" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+  })
+
+  it("reconciles active deck review when removing an item or clearing the deck mid-review", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByTestId("review-chars").textContent).toBe("水,日")
+
+    // Remove 水 mid-review -> review restarts immediately with only 日
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove 水 from review deck" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("review-size").textContent).toBe("1")
+      expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    })
+
+    // Clear the remaining deck mid-review -> exits review cleanly and hides banner
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear deck" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes, clear deck" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("review-size").textContent).toBe("0")
+      expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+    })
+  })
+
+  it("does not reset an active deck review when mastering missed items and preserves SessionSummaryCard on completion", async () => {
+    saveReviewItem("kanji", entry("日"), "missed", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+    // Mastering first missed item removes it from storage without resetting the active review
+    fireEvent.click(screen.getByRole("button", { name: "Master first" }))
+    expect(readReviewDeck("kanji")).toHaveLength(1)
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+    // Mastering final missed item empties storage and shows SessionSummaryCard
+    fireEvent.click(screen.getByRole("button", { name: "Master second" }))
+    expect(readReviewDeck("kanji")).toHaveLength(0)
+    expect(screen.getByText("Session complete")).toBeTruthy()
   })
 })

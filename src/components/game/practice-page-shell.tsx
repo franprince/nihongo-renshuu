@@ -59,7 +59,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     defaultPlayMode: settings.playMode,
     ...(reviewDeck && { questionKey: keyOf, onPersistMissed, onPersistMastered: removeMissedFromDeck }),
   })
-  const { startReviewWith, resetSession, updatePacing } = session
+  const { startReviewWith, resetSession, updatePacing, syncDeckReview } = session
   useEffect(() => {
     resetDismissal()
   }, [session.sessionId, resetDismissal])
@@ -93,6 +93,10 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     setFocusCardOnMount(false)
     resetSession(settings.playMode, settings.targetCount)
   }, [resetDismissal, resetSession, settings.playMode, settings.targetCount])
+  useEffect(() => {
+    if (!reviewDeck || !session.reviewing || session.reviewSource !== "deck" || session.sessionComplete) return
+    syncDeckReview(filterReviewDeckQuestions(deckItems, session.reviewItemSource), { onEmpty: restart })
+  }, [reviewDeck, session.reviewing, session.reviewSource, session.reviewItemSource, session.sessionComplete, deckItems, syncDeckReview, restart])
   const openManager = useCallback(() => setManagerOpen(true), [])
   const handleApplySettings = useCallback((next: PracticeSettingsByKind[Kind]) => {
     setFocusCardOnMount(false)
@@ -146,6 +150,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         onOpenChange={setManagerOpen}
         kind={reviewDeck}
         initialFilter={session.reviewItemSource ?? "all"}
+        inProgress={session.answeredCount > 0 && !session.sessionComplete}
         onStartReview={startDeckReviewFromDialog}
       />
     )}
