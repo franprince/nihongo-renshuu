@@ -696,4 +696,127 @@ describe("KanjiGameCard", () => {
       loadSpy.mockRestore()
     }
   })
+
+  it("loads review JLPT levels and picks level-matched distractors for N1 and N3 review kanji on Easy", async () => {
+    const n5Pool: KanjiEntry[] = [
+      { char: "日", reading: "ひ", meaning_en: "sun", jlpt: "jlpt-n5" },
+      { char: "月", reading: "つき", meaning_en: "moon", jlpt: "jlpt-n5" },
+      { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" },
+    ]
+    const n1Pool: KanjiEntry[] = [
+      { char: "憂", reading: "うれい", meaning_en: "grief", jlpt: "jlpt-n1" },
+      { char: "鬱", reading: "うつ", meaning_en: "gloom", jlpt: "jlpt-n1" },
+      { char: "曖", reading: "あい", meaning_en: "vague", jlpt: "jlpt-n1" },
+    ]
+    const n3Pool: KanjiEntry[] = [
+      { char: "政", reading: "まつりごと", meaning_en: "politics", jlpt: "jlpt-n3" },
+      { char: "経", reading: "へる", meaning_en: "pass through", jlpt: "jlpt-n3" },
+      { char: "済", reading: "すむ", meaning_en: "settle", jlpt: "jlpt-n3" },
+    ]
+    const poolsByLevel: Record<string, KanjiEntry[]> = {
+      n5: n5Pool,
+      n1: n1Pool,
+      n3: n3Pool,
+    }
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockImplementation(async (levels) =>
+      levels.flatMap((level) => poolsByLevel[level] ?? []),
+    )
+
+    const { container, unmount } = render(
+      <I18nProvider initialLang="en">
+        <KanjiGameCard
+          difficulty="easy"
+          sessionId={31}
+          onSessionEvent={mock()}
+          reviewQuestions={[n1Pool[0]!, n3Pool[0]!]}
+        />
+      </I18nProvider>,
+    )
+
+    try {
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("憂"))
+      expect(loadSpy).toHaveBeenCalledWith(["n5", "n1", "n3"])
+
+      const q1Texts = Array.from(container.querySelectorAll("#kanji-options button")).map((btn) => btn.textContent ?? "")
+      expect(q1Texts).toHaveLength(3)
+      for (const expected of ["うれい", "うつ", "あい"]) {
+        expect(q1Texts.some((text) => text.includes(expected))).toBe(true)
+      }
+      for (const unexpected of ["ひ", "つき", "みず", "まつりごと"]) {
+        expect(q1Texts.some((text) => text.includes(unexpected))).toBe(false)
+      }
+
+      // Advance to the N3 review item and verify distractors switch to the N3 pool
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Skip" }))
+      })
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("政"))
+
+      const q2Texts = Array.from(container.querySelectorAll("#kanji-options button")).map((btn) => btn.textContent ?? "")
+      expect(q2Texts).toHaveLength(3)
+      for (const expected of ["まつりごと", "へる", "すむ"]) {
+        expect(q2Texts.some((text) => text.includes(expected))).toBe(true)
+      }
+      for (const unexpected of ["ひ", "つき", "みず", "うれい", "うつ"]) {
+        expect(q2Texts.some((text) => text.includes(unexpected))).toBe(false)
+      }
+    } finally {
+      unmount()
+      loadSpy.mockRestore()
+    }
+  })
+
+  it("falls back to the full loaded pool when a review kanji has missing jlpt or too few distinct same-level readings", async () => {
+    const n5Pool: KanjiEntry[] = [
+      { char: "日", reading: "ひ", meaning_en: "sun", jlpt: "jlpt-n5" },
+      { char: "月", reading: "つき", meaning_en: "moon", jlpt: "jlpt-n5" },
+      { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" },
+    ]
+    const n2DuplicateReadingPool: KanjiEntry[] = [
+      { char: "硬", reading: "かたい", meaning_en: "stiff", jlpt: "jlpt-n2" },
+      { char: "固", reading: "かたい", meaning_en: "hard", jlpt: "jlpt-n2" },
+      { char: "軟", reading: "やわらかい", meaning_en: "soft", jlpt: "jlpt-n2" },
+    ]
+    const untaggedKanji: KanjiEntry = { char: "龍", reading: "りゅう", meaning_en: "dragon" }
+    const poolsByLevel: Record<string, KanjiEntry[]> = {
+      n5: n5Pool,
+      n2: n2DuplicateReadingPool,
+    }
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockImplementation(async (levels) =>
+      levels.flatMap((level) => poolsByLevel[level] ?? []),
+    )
+
+    const { container, unmount } = render(
+      <I18nProvider initialLang="en">
+        <KanjiGameCard
+          difficulty="easy"
+          sessionId={32}
+          onSessionEvent={mock()}
+          reviewQuestions={[untaggedKanji, n2DuplicateReadingPool[0]!]}
+        />
+      </I18nProvider>,
+    )
+
+    try {
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("龍"))
+      expect(loadSpy).toHaveBeenCalledWith(["n5", "n2"])
+
+      const q1Buttons = Array.from(container.querySelectorAll("#kanji-options button"))
+      expect(q1Buttons).toHaveLength(3)
+      expect(q1Buttons.some((btn) => (btn.textContent ?? "").includes("りゅう"))).toBe(true)
+
+      // Advance to N2 kanji where only 2 distinct readings exist in N2 -> must fall back to full pool for 3 choices
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Skip" }))
+      })
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("硬"))
+
+      const q2Buttons = Array.from(container.querySelectorAll("#kanji-options button"))
+      expect(q2Buttons).toHaveLength(3)
+      expect(q2Buttons.some((btn) => (btn.textContent ?? "").includes("かたい"))).toBe(true)
+    } finally {
+      unmount()
+      loadSpy.mockRestore()
+    }
+  })
 })
