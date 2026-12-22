@@ -266,15 +266,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setBootAttempt((n) => n + 1)
   }
 
+  const closeKanji = useCallback(() => {
+    setKanji(undefined)
+    setLinkKanji(undefined)
+  }, [])
+
+  const hasInput = Boolean(text.trim())
   const handleModeChange = useCallback((next: Mode) => {
     changeSource.current = 'discrete'
     setMode(next)
-  }, [])
+    if (hasInput) closeKanji()
+  }, [closeKanji, hasInput])
 
   const selectDiscreteText = useCallback((next: string) => {
     changeSource.current = 'discrete'
+    closeKanji()
     setText(next)
-  }, [])
+  }, [closeKanji])
 
   const updateOptions = useCallback((next: DisplayOptions) => {
     setOptions(next)
@@ -411,6 +419,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           if (controller.signal.aborted) return
           setSpotify({ status: 'done', link: spotifyLink, ...info })
           changeSource.current = 'discrete'
+          closeKanji()
           setText(info.title)
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -427,12 +436,18 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
         }
       })
     return () => controller.abort()
-  }, [spotifyLink, spotifyRetry])
+  }, [spotifyLink, spotifyRetry, closeKanji])
+
+  const latestTextRef = useRef(text)
+  useEffect(() => {
+    latestTextRef.current = text
+  }, [text])
 
   const lyricsRequest = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => lyricsRequest.current?.abort(), [])
   const handleTextChange = useCallback((next: string, source: TextChangeSource = 'typing') => {
     changeSource.current = source
+    closeKanji()
     setText(next)
     const trimmed = next.trim()
     if (!trimmed) {
@@ -451,7 +466,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
         )
       }
     }
-  }, [])
+  }, [closeKanji])
   const handleChipSelect = useCallback((value: string) => {
     if (mode !== 'auto') handleModeChange('auto')
     handleTextChange(value, 'discrete')
@@ -459,8 +474,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const dismissSpotify = useCallback(() => {
     lyricsRequest.current?.abort()
     setSpotify(undefined)
-    if (spotifyLink) setText('')
-  }, [spotifyLink])
+    if (spotifyLink) {
+      closeKanji()
+      setText('')
+    }
+  }, [spotifyLink, closeKanji])
   const requestLyrics = (link: SpotifyLink, requestedFrom: string) => {
     lyricsRequest.current?.abort()
     const controller = new AbortController()
@@ -479,12 +497,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           if (controller.signal.aborted) return
           update(text ? { status: 'done', text } : { status: 'missing' })
           // Swap the current text for the lyrics unless the visitor has edited it again meanwhile.
-          if (text) {
-            setText((current) => {
-              if (current.trim() !== requestedFrom) return current
-              changeSource.current = 'discrete'
-              return text
-            })
+          if (text && latestTextRef.current.trim() === requestedFrom) {
+            changeSource.current = 'discrete'
+            closeKanji()
+            setText(text)
           }
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -719,10 +735,6 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     pendingKanjiPanelFocusRef.current = 'show'
     updateKanjiOpen(false)
   }, [updateKanjiOpen])
-  const closeKanji = useCallback(() => {
-    setKanji(undefined)
-    setLinkKanji(undefined)
-  }, [])
   const closeStandaloneKanji = useCallback(() => {
     closeKanji()
     textarea.current?.focus()

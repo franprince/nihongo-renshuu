@@ -1201,6 +1201,285 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('clears clicked kanji on new sentence input, kanji-free romaji input, and Clear without mounting the standalone card', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?q=%E6%9C%AC%E3%81%A8%E6%97%A5')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    spyOn(tokenizer, 'tokenize').mockImplementation(async (text: string) => {
+      if (text.includes('本')) {
+        return [
+          {
+            word_id: 1,
+            word_type: 'KNOWN',
+            word_position: 1,
+            surface_form: '本',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '本',
+            reading: 'ホン',
+            pronunciation: 'ホン',
+          },
+          {
+            word_id: 2,
+            word_type: 'KNOWN',
+            word_position: 2,
+            surface_form: '日',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '日',
+            reading: 'ヒ',
+            pronunciation: 'ヒ',
+          },
+        ]
+      }
+      if (text.includes('猫')) {
+        return [
+          {
+            word_id: 3,
+            word_type: 'KNOWN',
+            word_position: 1,
+            surface_form: '猫',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '猫',
+            reading: 'ネコ',
+            pronunciation: 'ネコ',
+          },
+        ]
+      }
+      return [
+        {
+          word_id: 4,
+          word_type: 'KNOWN',
+          word_position: 1,
+          surface_form: 'すし',
+          pos: '名詞',
+          pos_detail_1: '一般',
+          pos_detail_2: '*',
+          pos_detail_3: '*',
+          conjugated_type: '*',
+          conjugated_form: '*',
+          basic_form: 'すし',
+          reading: 'スシ',
+          pronunciation: 'スシ',
+        },
+      ]
+    })
+
+    const threeKanji = [
+      ...sampleKanji,
+      ['日', ['day', 'sun', 'Japan'], ['ニチ', 'ジツ'], ['ひ'], 4, 1, 'N5'],
+      ['猫', ['cat'], ['ビョウ'], ['ねこ'], 11, null, 'N3'],
+    ]
+    const wordsWithCat = [
+      ...sampleWords,
+      [['猫'], ['ねこ'], [[['noun'], ['cat'], []]], 1, 'N5'],
+    ]
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(threeKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(wordsWithCat))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Initial analysis shows firstKanji (本) in the desktop aside.
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside !== null).toBe(true)
+      expect(aside?.textContent?.includes('book, present, main, origin')).toBe(true)
+    })
+
+    // Click 日 to pin it in the side panel and sync ?kanji=日.
+    let dayBtn: Element | undefined
+    await waitFor(() => {
+      const buttons = Array.from(container.querySelectorAll('section[aria-labelledby="reader-words"] button'))
+      dayBtn = buttons.find((b) => b.querySelector('span[lang="ja"]')?.textContent?.trim() === '日')
+      expect(dayBtn !== undefined).toBe(true)
+    })
+    await act(async () => {
+      fireEvent.click(dayBtn!)
+    })
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside?.textContent?.includes('day, sun, Japan')).toBe(true)
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('日')
+    })
+
+    // Replacing input with a new Japanese sentence clears stale 日 and shows 猫.
+    const textarea = screen.getByRole('textbox')
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: '猫' } })
+    })
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside?.textContent?.includes('cat')).toBe(true)
+      expect(aside?.textContent?.includes('day, sun, Japan')).toBe(false)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+
+    // Pin 猫, then replace with kanji-free romaji: side panel disappears and ?kanji= is cleared.
+    let catBtn: Element | undefined
+    await waitFor(() => {
+      const buttons = Array.from(container.querySelectorAll('section[aria-labelledby="reader-words"] button'))
+      catBtn = buttons.find((b) => b.querySelector('span[lang="ja"]')?.textContent?.trim() === '猫')
+      expect(catBtn !== undefined).toBe(true)
+    })
+    await act(async () => {
+      fireEvent.click(catBtn!)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('猫')
+    })
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: 'sushi' } })
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByRole('heading', { name: 'Kanji' }) === null).toBe(true)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+
+    // Analyze 猫 again, click 猫, then click Clear: no standalone kanji card appears and ?kanji= is cleared.
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: '猫' } })
+    })
+    let secondCatBtn: Element | undefined
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') !== null).toBe(true)
+      const buttons = Array.from(container.querySelectorAll('section[aria-labelledby="reader-words"] button'))
+      secondCatBtn = buttons.find((b) => b.querySelector('span[lang="ja"]')?.textContent?.trim() === '猫')
+      expect(secondCatBtn !== undefined).toBe(true)
+    })
+    await act(async () => {
+      fireEvent.click(secondCatBtn!)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('猫')
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByRole('heading', { name: 'Kanji' }) === null).toBe(true)
+      expect(screen.queryByText('cat') === null).toBe(true)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+  })
+
+  it('preserves ?q=&kanji= deep-linked kanji after analysis completes and clears it on mode switch with active text', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?q=%E6%9C%AC%E3%81%A8%E6%97%A5&kanji=%E6%97%A5')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    spyOn(tokenizer, 'tokenize').mockResolvedValue([
+      {
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: '本',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: '本',
+        reading: 'ホン',
+        pronunciation: 'ホン',
+      },
+      {
+        word_id: 2,
+        word_type: 'KNOWN',
+        word_position: 2,
+        surface_form: '日',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: '日',
+        reading: 'ヒ',
+        pronunciation: 'ヒ',
+      },
+    ])
+    spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([])
+
+    const twoKanji = [
+      ...sampleKanji,
+      ['日', ['day', 'sun', 'Japan'], ['ニチ', 'ジツ'], ['ひ'], 4, 1, 'N5'],
+    ]
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(twoKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleWords))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Analysis completes, yet the deep-linked 日 stays active instead of falling back to firstKanji (本).
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside !== null).toBe(true)
+      expect(aside?.textContent?.includes('day, sun, Japan')).toBe(true)
+    })
+    expect(screen.queryByText('book, present, main, origin') === null).toBe(true)
+    expect(new URLSearchParams(window.location.search).get('kanji')).toBe('日')
+
+    // Switching mode to English while text is non-empty clears the stale kanji and ?kanji=.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByText('day, sun, Japan') === null).toBe(true)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+  })
+
   it('reduces gzipped payload required before first kanji render from ~810 KB to ~71 KB', async () => {
     const kanjiBytes = readFileSync('public/reader/data/kanji.json')
     const metaBytes = readFileSync('public/reader/data/meta.json')
