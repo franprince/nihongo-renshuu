@@ -39,14 +39,15 @@ export interface PracticePageShellProps<Kind extends PracticeKind, Question> {
   kicker: string
   titleKey: TranslationKey
   subtitleKey: TranslationKey
+  reviewSubtitleKey?: TranslationKey
   /** Persists misses to this saved review deck and offers to practice it. */
   reviewDeck?: ReviewDeckKindFor<Question>
-  formatConfiguration: (settings: PracticeSettingsByKind[Kind], t: (key: TranslationKey) => string) => ReactNode
+  formatConfiguration: (settings: PracticeSettingsByKind[Kind], t: (key: TranslationKey) => string, reviewing?: boolean) => ReactNode
   renderSubjectSettings: (draft: PracticeSettingsByKind[Kind], update: (next: Partial<PracticeSettingsByKind[Kind]>) => void, t: (key: TranslationKey) => string) => ReactNode
   renderGameCard: (sessionProps: PracticeCardSessionProps<Question>, settings: PracticeSettingsByKind[Kind]) => ReactNode
 }
 
-export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, kicker, titleKey, subtitleKey, reviewDeck, formatConfiguration, renderSubjectSettings, renderGameCard }: PracticePageShellProps<Kind, Question>) {
+export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, kicker, titleKey, subtitleKey, reviewSubtitleKey, reviewDeck, formatConfiguration, renderSubjectSettings, renderGameCard }: PracticePageShellProps<Kind, Question>) {
   const { t } = useI18n()
   const announce = useAnnounce()
   const [settings, saveSettings] = usePracticePreferences(kind)
@@ -117,8 +118,8 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
   return <GamePageLayout
     kicker={kicker}
     title={t(titleKey)}
-    subtitle={t(subtitleKey)}
-    configuration={formatConfiguration(settings, t)}
+    subtitle={t(session.reviewing ? (reviewSubtitleKey ?? subtitleKey) : subtitleKey)}
+    configuration={formatConfiguration(settings, t, session.reviewing)}
     progress={<SessionProgress {...session} />}
     topbarContent={reviewDeck && (
       <ReviewDeckBanner

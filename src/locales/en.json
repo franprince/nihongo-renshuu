@@ -71,6 +71,7 @@
   "expert": "Expert",
   "kanjiTitle": "Kanji Challenge",
   "kanjiSubtitle": "Match the kanji with its reading",
+  "kanjiReviewSubtitle": "Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.",
   "correct": "Correct!",
   "incorrect": "Incorrect",
   "nextKanji": "Next Kanji",

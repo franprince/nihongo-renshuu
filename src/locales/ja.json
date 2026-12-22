@@ -71,6 +71,7 @@
   "expert": "エキスパート",
   "kanjiTitle": "漢字チャレンジ",
   "kanjiSubtitle": "漢字の読み方を当てよう",
+  "kanjiReviewSubtitle": "復習デッキ: 保存・間違えた漢字の読み方を1・2・3キーで選び、Enterキーで次へ進みます。",
   "correct": "正解！",
   "incorrect": "不正解",
   "nextKanji": "次の漢字",
