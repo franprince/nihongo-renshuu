@@ -4,17 +4,16 @@ import { useEffect, useRef } from "react"
 import { useAnnounce } from "@/components/ui/live-region"
 import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
 import { resolveKanjiMeaning, type KanjiDifficulty, type KanjiEntry } from "@/lib/japanese/kanji"
+import { getKanaRomajiMap } from "@/lib/japanese/shared"
 
 import type { GameSessionProps } from "@/lib/core/game-session"
 
 import { KanjiOptionCard } from "./kanji-option-card"
 import { Button } from "@/components/ui/button"
-import { Bookmark, BookOpen, Info } from "lucide-react"
+import { BookOpen, Info } from "lucide-react"
 import { useI18n } from "@/lib/i18n"
-import { cn } from "@/lib/core"
 import { useKanjiGame, type InitialKanjiQuestion } from "@/hooks/use-kanji-game"
-import { useReviewDeck } from "@/hooks/use-review-deck"
-import { getReviewDeckStorageErrorAnnouncement } from "@/components/game/review-deck-error-notice"
+import { ReviewDeckSaveButton } from "@/components/game/review-deck-save-button"
 import { ActionBar, GameCardContainer, QuestionDisplay, ResultDisplay } from "@/components/game/primitives"
 
 interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<KanjiEntry> {
@@ -27,7 +26,6 @@ interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<Kanji
 export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
   const { t, lang } = useI18n()
   const announce = useAnnounce()
-  const kanjiDeck = useReviewDeck("kanji")
   const firstOptionRef = useRef<HTMLButtonElement>(null)
   const lastStatusRef = useRef<"loading" | "error" | "ready" | null>(null)
   const {
@@ -42,6 +40,11 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
   } = useKanjiGame({ difficulty, sessionId, onSessionEvent, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
 
   const status: "loading" | "error" | "ready" = error ? "error" : !currentKanji ? "loading" : "ready"
+  useEffect(() => {
+    if (difficulty !== "easy") return
+    void getKanaRomajiMap().catch(() => {})
+  }, [difficulty])
+
   useEffect(() => {
     if (lastStatusRef.current === status) return
     lastStatusRef.current = status
@@ -69,30 +72,9 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
       <span>EN</span>
     </span>
   )
-  const inReviewDeck = kanjiDeck.has(currentKanji)
   const resultActions = (
     <>
-      <button
-        type="button"
-        aria-pressed={inReviewDeck}
-        onClick={() => {
-          const result = kanjiDeck.toggle(currentKanji, "saved")
-          if (result.persisted) {
-            announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
-          } else if (result.error) {
-            announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
-          }
-        }}
-        className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
-          inReviewDeck
-            ? "border-primary bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft"
-            : "border-border bg-card/80 text-foreground hover:bg-secondary",
-        )}
-      >
-        <Bookmark className={cn("size-3.5", inReviewDeck && "fill-current")} aria-hidden="true" />
-        <span>{t(inReviewDeck ? "reviewDeck.removeFromReview" : "reviewDeck.saveToReview")}</span>
-      </button>
+      <ReviewDeckSaveButton kind="kanji" question={currentKanji} />
       <Link
         href={`/analyzer?q=${encodeURIComponent(currentKanji.char)}&kanji=${encodeURIComponent(currentKanji.char)}&from=kanji`}
         className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-2.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:px-3"

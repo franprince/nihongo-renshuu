@@ -178,6 +178,46 @@ describe("createWorkerWordsetDecoder", () => {
     decoder.terminate()
   })
 
+  test("fast-paths compact-bin-v1 downloaded bytes without spawning a worker or calling JSON.parse", async () => {
+    FakeWorker.instances = []
+    const decoder = createWorkerWordsetDecoder({ createWorker: () => new FakeWorker() as unknown as Worker })
+    const sample = sampleWordset(7)
+    const checksum = fixtureChecksum(sample)
+    const binBytes = encodeBinaryWordset(decodeCompactWordsetForTransfer(encodeCompactWordset(sample)))
+    const jsonParseSpy = spyOn(JSON, "parse")
+    try {
+      const { data, envelope } = await decoder.decodeDownloadedBytes(binBytes, {
+        version: 7,
+        checksum,
+        format: COMPACT_WORDSET_BINARY_FORMAT,
+      })
+      expect(jsonParseSpy).not.toHaveBeenCalled()
+      expect(FakeWorker.instances).toHaveLength(0)
+      expect(envelope.format).toBe(COMPACT_WORDSET_BINARY_FORMAT)
+      expect(envelope.assetChecksum).toBe(checksum)
+      expect(envelope.bytes).toBe(binBytes)
+      expect(Object.getPrototypeOf(data.hiraganaWords[0])).toBe(compactWordPrototype)
+      for (const word of [...data.hiraganaWords, ...data.katakanaWords]) {
+        void word.romaji
+        void word.groups
+      }
+      void data.bothForms
+      expect(data).toEqual({ ...sample, assetChecksum: checksum })
+
+      // Corrupt binary payload is rejected as validation without falling back to JSON.parse.
+      const corrupted = new Uint8Array([0x7b, 0x7d])
+      await expect(decoder.decodeDownloadedBytes(corrupted, {
+        version: 7,
+        checksum,
+        format: COMPACT_WORDSET_BINARY_FORMAT,
+      })).rejects.toMatchObject({ kind: "validation" })
+      expect(jsonParseSpy).not.toHaveBeenCalled()
+    } finally {
+      jsonParseSpy.mockRestore()
+      decoder.terminate()
+    }
+  })
+
   test("maps worker error responses to WordsetError with exact failure kind", async () => {
     FakeWorker.instances = []
     const decoder = createWorkerWordsetDecoder({ createWorker: () => new FakeWorker() as unknown as Worker })

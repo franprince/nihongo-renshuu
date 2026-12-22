@@ -1,6 +1,7 @@
 import { useMistakeReview, type ReviewSessionSource } from "./use-mistake-review"
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { TranslationKey } from "@/lib/i18n"
+import type { ReviewItemSource } from "@/lib/review-deck"
 import { createSession, pacingChangeRestartsSession, sessionReducer, type PlayMode, type SessionOutcomeEvent } from "@/lib/core/game-session"
 
 export type { PlayMode } from "@/lib/core/game-session"
@@ -41,14 +42,37 @@ export function useSessionProgress<Question = never>({
             : event.questionId
         dispatch({ ...event, questionId })
     }, [])
-    const review = useMistakeReview<Question>(state.sessionId, questionKey, { onPersistMissed, onPersistMastered })
+    const resolveQuestionKey = useCallback(
+        (question: Question) => (questionKey ? questionKey(question) : JSON.stringify(question)),
+        [questionKey],
+    )
+    const masteredKeysRef = useRef<{ sessionId: number; keys: Set<string> }>({
+        sessionId: state.sessionId,
+        keys: new Set(),
+    })
+    const latestSessionRef = useRef<{
+        state: typeof state
+        reviewing: boolean
+        review: ReturnType<typeof useMistakeReview<Question>>["review"]
+    }>({ state, reviewing: false, review: null })
+    const handlePersistMastered = useCallback((question: Question) => {
+        const currentSessionId = latestSessionRef.current.state.sessionId
+        if (masteredKeysRef.current.sessionId !== currentSessionId) {
+            masteredKeysRef.current = { sessionId: currentSessionId, keys: new Set() }
+        }
+        masteredKeysRef.current.keys.add(resolveQuestionKey(question))
+        onPersistMastered?.(question)
+    }, [onPersistMastered, resolveQuestionKey])
+    const review = useMistakeReview<Question>(state.sessionId, questionKey, {
+        onPersistMissed,
+        onPersistMastered: onPersistMastered ? handlePersistMastered : undefined,
+    })
     const { clearReview, setReview } = review
     const reviewing = !!review.review
     const originalTarget = review.review?.originalTarget
-    const latestSessionRef = useRef({ state, reviewing })
     useEffect(() => {
-        latestSessionRef.current = { state, reviewing }
-    }, [state, reviewing])
+        latestSessionRef.current = { state, reviewing, review: review.review }
+    }, [state, reviewing, review.review])
     const resetSession = useCallback((playMode?: PlayMode, targetCount?: number) => {
         questionIdOffsetRef.current = 0
         clearReview()
@@ -79,12 +103,46 @@ export function useSessionProgress<Question = never>({
     const remainingLabel = playMode === "session"
         ? translate("roundsLeft").replace("{count}", String(remainingQuestions))
         : null
-    const startReviewWith = useCallback((questions: readonly Question[], source: ReviewSessionSource = "deck") => {
+    const startReviewWith = useCallback((
+        questions: readonly Question[],
+        source: ReviewSessionSource = "deck",
+        itemSource?: ReviewItemSource,
+    ) => {
         if (!questions.length) return
         questionIdOffsetRef.current = 0
-        setReview({ questions: [...questions], originalTarget: originalTarget ?? targetCount, source })
+        setReview({ questions: [...questions], originalTarget: originalTarget ?? targetCount, source, itemSource })
         dispatch({ type: "session-restarted", playMode: "session", targetCount: questions.length })
     }, [setReview, originalTarget, targetCount])
+    const syncDeckReview = useCallback((
+        activeQuestions: readonly Question[],
+        options?: { onEmpty?: () => void; onRestart?: () => void },
+    ) => {
+        const { state: currentState, review: currentReview } = latestSessionRef.current
+        if (!currentReview || currentReview.source !== "deck" || currentState.sessionComplete) return
+        const activeKeys = new Set(activeQuestions.map(resolveQuestionKey))
+        const masteredKeys =
+            masteredKeysRef.current.sessionId === currentState.sessionId
+                ? masteredKeysRef.current.keys
+                : null
+        const hasRemovedUnmastered = currentReview.questions.some((question) => {
+            const key = resolveQuestionKey(question)
+            return !activeKeys.has(key) && !masteredKeys?.has(key)
+        })
+        if (!hasRemovedUnmastered) return
+        const remaining = currentReview.questions.filter((question) =>
+            activeKeys.has(resolveQuestionKey(question)),
+        )
+        if (remaining.length > 0) {
+            options?.onRestart?.()
+            startReviewWith(remaining, "deck", currentReview.itemSource)
+            return
+        }
+        if (options?.onEmpty) {
+            options.onEmpty()
+        } else {
+            resetSession()
+        }
+    }, [resolveQuestionKey, startReviewWith, resetSession])
     const startReview = () => {
         const questions = review.beginReview()
         if (!questions) return
@@ -107,9 +165,10 @@ export function useSessionProgress<Question = never>({
         onQuestionCorrect: review.review && onPersistMastered ? review.onQuestionCorrect : undefined,
         reviewing,
         reviewSource: review.review?.source,
+        reviewItemSource: review.review?.itemSource,
         settingsTargetCount: review.review?.originalTarget ?? targetCount,
         accuracy, submittedCount, answerAccuracy, remainingQuestions,
         remainingLabel, sessionSummaryProps,
-        handleSessionEvent, resetSession, updatePacing, setTargetCount, setPlayMode, startReviewWith,
+        handleSessionEvent, resetSession, updatePacing, setTargetCount, setPlayMode, startReviewWith, syncDeckReview,
     }
 }

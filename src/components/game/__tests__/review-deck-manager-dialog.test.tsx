@@ -34,11 +34,15 @@ const kanji = (char: string, reading: string, meaning_en?: string, meaning_es?: 
 function renderDialog({
   lang = "en",
   kind,
+  initialFilter,
+  inProgress,
   onStartReview = mock(),
   onOpenChange = mock(),
 }: {
   lang?: Language
   kind?: "words" | "kanji"
+  initialFilter?: "all" | "saved" | "missed"
+  inProgress?: boolean
   onStartReview?: (kind: "words" | "kanji", source?: "saved" | "missed") => void
   onOpenChange?: (open: boolean) => void
 } = {}) {
@@ -49,6 +53,8 @@ function renderDialog({
           open
           onOpenChange={onOpenChange}
           kind={kind}
+          initialFilter={initialFilter}
+          inProgress={inProgress}
           onStartReview={onStartReview}
         />
       </LiveAnnouncerProvider>
@@ -434,7 +440,9 @@ describe("ReviewDeckManagerDialog", () => {
       })
 
       // Dismissing removes notice and keeps focus valid
-      fireEvent.click(within(notice).getByRole("button", { name: "Dismiss storage warning" }))
+      const dismissBtn = within(notice).getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
       expect(within(dialog).queryByTestId("review-deck-storage-error")).toBeNull()
       await waitFor(() => {
         expect(document.activeElement === within(dialog).getByRole("button", { name: "Close review deck" })).toBe(true)
@@ -442,5 +450,129 @@ describe("ReviewDeckManagerDialog", () => {
     } finally {
       clearMock.restore()
     }
+  })
+
+  it("pre-selects the filter tab matching initialFilter on mount and when reopened", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu", "beef / cow"), "missed", 2)
+
+    renderDialog({ kind: "words", initialFilter: "saved" })
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Saved (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(dialog).getByText("れんしゅう")).toBeTruthy()
+    expect(within(dialog).queryByText("ぎゅう")).toBeNull()
+
+    cleanup()
+
+    const onOpenChange = mock()
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReviewDeckManagerDialog open={false} onOpenChange={onOpenChange} kind="words" initialFilter="all" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReviewDeckManagerDialog open onOpenChange={onOpenChange} kind="words" initialFilter="missed" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    const reopenedDialog = screen.getByRole("dialog")
+    expect(within(reopenedDialog).getByRole("button", { name: "Missed (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(reopenedDialog).getByText("ぎゅう")).toBeTruthy()
+    expect(within(reopenedDialog).queryByText("れんしゅう")).toBeNull()
+  })
+
+  it("requires inline confirmation before starting review when inProgress is true and restores focus on cancel", async () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu", "beef / cow"), "missed", 2)
+
+    const onStartReview = mock()
+    const onOpenChange = mock()
+    const { container } = renderDialog({ kind: "words", inProgress: true, onStartReview, onOpenChange })
+    const dialog = screen.getByRole("dialog")
+
+    const reviewBtn = within(dialog).getByRole("button", { name: "Review now (2)" })
+    reviewBtn.focus()
+    fireEvent.click(reviewBtn)
+
+    expect(onStartReview).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+    expect(within(dialog).queryByRole("button", { name: "Clear deck" })).toBeNull()
+    const confirmBtn = within(dialog).getByRole("button", { name: "End session & review" })
+    expect(confirmBtn.getAttribute("aria-describedby")).toBeTruthy()
+    const politeText = Array.from(container.querySelectorAll('[data-live-announcer] [role="status"]'))
+      .map((el) => el.textContent)
+      .join(" ")
+    expect(politeText).toContain("This ends your current session.")
+
+    await waitFor(() => {
+      expect(document.activeElement === within(dialog).getByRole("button", { name: "Cancel" })).toBe(true)
+    })
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
+    await waitFor(() => {
+      expect(document.activeElement === within(dialog).getByRole("button", { name: "Review now (2)" })).toBe(true)
+    })
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "End session & review" }))
+    expect(onStartReview).toHaveBeenCalledWith("words", undefined)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("resets start confirmation on filter change, kind switch, item removal, and when inProgress becomes false", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("ぎゅう", "gyuu", "beef / cow"), "missed", 2)
+    saveReviewItem("kanji", kanji("水", "みず", "water"), "saved", 3)
+
+    const onStartReview = mock()
+    const onOpenChange = mock()
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReviewDeckManagerDialog open onOpenChange={onOpenChange} inProgress onStartReview={onStartReview} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    const dialog = screen.getByRole("dialog")
+
+    // Filter change resets confirmingStart
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Saved (1)" }))
+    expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
+
+    // Kind switch resets confirmingStart
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review saved (1)" }))
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Kanji (1)" }))
+    expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
+
+    // Removing an item resets confirmingStart
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Words (2)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove ぎゅう from review deck" }))
+    expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
+
+    // inProgress becoming false resets confirmingStart
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (1)" }))
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReviewDeckManagerDialog open onOpenChange={onOpenChange} inProgress={false} onStartReview={onStartReview} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
+    expect(within(dialog).getByRole("button", { name: "Review now (1)" })).toBeTruthy()
   })
 })

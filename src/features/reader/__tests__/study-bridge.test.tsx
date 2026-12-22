@@ -1,6 +1,6 @@
 import { Profiler } from "react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { StudyBridgeBar } from "../components/StudyBridgeBar"
@@ -465,5 +465,293 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     )
 
     expect(screen.queryByRole("button", { name: "Manage" })).toBeNull()
+  })
+
+  it("moves focus to the back link when dismissing a storage error in StudyBridgeBar with fromModule", async () => {
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar fromModule="words" />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
+
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      await waitFor(() => {
+        expect(
+          document.activeElement === screen.getByRole("link", { name: /Back to Words Practice/i }),
+        ).toBe(true)
+      })
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("moves focus to Manage button when dismissing a storage error in StudyBridgeBar with saved items and no fromModule", async () => {
+    saveReviewItem("words", { word: { kana: "わたし", kanji: "私", romaji: "watashi", type: "hiragana", groups: [], meaning: "I; me" }, options: null }, "saved", 1)
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
+
+      expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      await waitFor(() => {
+        expect(document.activeElement === screen.getByRole("button", { name: "Manage" })).toBe(true)
+      })
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("moves focus to #main-content when dismissing a storage error unmounts StudyBridgeBar", async () => {
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
+
+      expect(screen.queryByTestId("study-bridge-bar")).toBeNull()
+      const main = document.getElementById("main-content")
+      await waitFor(() => {
+        expect(document.activeElement === main).toBe(true)
+      })
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("hoists Practice saved kanji into the top action row beside Remove from review before readings", () => {
+    render(
+      <I18nProvider initialLang="en">
+        <KanjiDetails char="私" onKanji={() => {}} />
+      </I18nProvider>,
+    )
+
+    const saveBtn = screen.getByRole("button", { name: "Save to review" })
+    fireEvent.click(saveBtn)
+
+    const removeBtn = screen.getByRole("button", { name: "Remove from review" })
+    const practiceLink = screen.getByRole("link", { name: /Practice saved kanji/i })
+    expect(practiceLink.parentElement).toBe(removeBtn.parentElement)
+
+    const onyomiGroup = screen.getByRole("group", { name: /on'yomi/i })
+    expect(
+      Boolean(practiceLink.compareDocumentPosition(onyomiGroup) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true)
+  })
+
+  it("docks StudyBridgeBar at the bottom when scrolled above the viewport, updates counts in place, and hides when top bar returns", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+
+    const triggerIntersection = (isIntersecting: boolean, bottom: number) => {
+      const target = screen.getByTestId("study-bridge-bar")
+      const entry = observersByTarget.get(target)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target,
+              isIntersecting,
+              intersectionRatio: isIntersecting ? 1 : 0,
+              boundingClientRect: {
+                top: bottom - 48,
+                bottom,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: bottom - 48,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+    }
+
+    const secondWord: Word = {
+      id: 2,
+      kanji: ["本"],
+      kana: ["ほん"],
+      common: true,
+      jlpt: "N5",
+      senses: [{ pos: ["noun"], glosses: ["book"], notes: [] }],
+    }
+
+    const onDockActiveChange = mock()
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar onDockActiveChange={onDockActiveChange} />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+              <EntryCard word={secondWord} onKanji={() => {}} />
+              <KanjiDetails char="私" onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const saveButtons = screen.getAllByRole("button", { name: "Save to review" })
+      fireEvent.click(saveButtons[0]!)
+
+      // Inline bar is visible -> dock must not appear
+      triggerIntersection(true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+
+      // Inline bar is below viewport -> dock must not appear
+      triggerIntersection(false, 950)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+
+      // Inline bar scrolled above viewport -> dock appears
+      triggerIntersection(false, -120)
+      const dock = await screen.findByTestId("study-bridge-dock")
+      expect(within(dock).getByText("Review Deck · 1")).toBeTruthy()
+      expect(within(dock).getByRole("link", { name: "Practice words (1)" }).getAttribute("href")).toBe("/words?review=1")
+      expect(within(dock).getByRole("button", { name: "Manage" })).toBeTruthy()
+      expect(onDockActiveChange).toHaveBeenCalledWith(true)
+
+      // Saving a second word and a kanji updates the dock counts in place
+      fireEvent.click(saveButtons[1]!)
+      fireEvent.click(saveButtons[2]!)
+      expect(within(dock).getByText("Review Deck · 3")).toBeTruthy()
+      expect(within(dock).getByRole("link", { name: "Practice words (2)" })).toBeTruthy()
+      expect(within(dock).getByRole("link", { name: "Practice kanji (1)" }).getAttribute("href")).toBe("/kanji?review=1")
+
+      // Clicking Manage in the dock opens the dialog and restores focus to the dock Manage button on Escape
+      const dockManageBtn = within(dock).getByRole("button", { name: "Manage" })
+      dockManageBtn.focus()
+      fireEvent.click(dockManageBtn)
+      const dialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(dialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === dockManageBtn).toBe(true)
+      })
+
+      // Scrolling back to top hides the floating dock
+      triggerIntersection(true, 100)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+      expect(onDockActiveChange).toHaveBeenLastCalledWith(false)
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
   })
 })

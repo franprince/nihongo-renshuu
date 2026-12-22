@@ -1,6 +1,6 @@
 /** Worker client for off-thread wordset decoding with transferable binary buffers and synchronous fallback. */
-import { decodeBinaryWordsetLazy } from "./compact"
-import type { StoredWordsetEnvelope, WordSets } from "./contracts"
+import { COMPACT_WORDSET_BINARY_FORMAT, decodeBinaryWordsetLazy } from "./compact"
+import type { StoredWordsetEnvelope, WordsetAssetFormat, WordSets } from "./contracts"
 import type { WorkerRequest, WorkerResponse } from "./decode.worker"
 import { WordsetError } from "./errors"
 import {
@@ -20,7 +20,7 @@ export interface WordsetDecoder {
   decodeEnvelope(envelope: StoredWordsetEnvelope, signal?: AbortSignal): Promise<WordSets>
   decodeDownloadedBytes(
     bytes: Uint8Array,
-    metadata: { version: number; checksum: string },
+    metadata: { version: number; checksum: string; format?: WordsetAssetFormat },
     signal?: AbortSignal,
   ): Promise<DecodedDownloadedWordset>
 }
@@ -272,10 +272,14 @@ export function createWorkerWordsetDecoder(options: WorkerWordsetDecoderOptions 
 
     async decodeDownloadedBytes(
       bytes: Uint8Array,
-      metadata: { version: number; checksum: string },
+      metadata: { version: number; checksum: string; format?: WordsetAssetFormat },
       signal?: AbortSignal,
     ): Promise<DecodedDownloadedWordset> {
       signal?.throwIfAborted()
+      // Direct binary delivery skips UTF-8 decode, JSON.parse, binary re-encode, and worker IPC.
+      if (metadata.format === COMPACT_WORDSET_BINARY_FORMAT) {
+        return decodeDownloadedBytesSync(bytes, metadata)
+      }
       const useWorker = await ensureWorkerReady(signal)
       signal?.throwIfAborted()
       if (!useWorker) {
@@ -289,6 +293,7 @@ export function createWorkerWordsetDecoder(options: WorkerWordsetDecoderOptions 
           id,
           expectedVersion: metadata.version,
           checksum: metadata.checksum,
+          format: metadata.format,
           bytes,
         },
         transfer,

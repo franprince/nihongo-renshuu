@@ -452,8 +452,7 @@ function oembedErrorResponse(oembed: Extract<OEmbedResult, { ok: false }>): Resp
     : spotifyErrorResponse('Could not load Spotify details', 'load_failed', 502)
 }
 
-async function lyricsResponse(url: string, kind: string, id: string, signal?: AbortSignal): Promise<Response> {
-  if (kind !== 'track') return spotifyErrorResponse('Only songs have lyrics', 'lyrics_unsupported', 400)
+async function lyricsResponse(url: string, id: string, signal?: AbortSignal): Promise<Response> {
   if (signal?.aborted) return abortedResponse()
 
   type Loaded = { value: SpotifyCacheResult; cache: boolean; ttlMs?: number }
@@ -560,17 +559,28 @@ export async function GET(request: Request): Promise<Response> {
   const match = ALLOWED.exec(url)
   if (!match) return spotifyErrorResponse('Not a Spotify link', 'invalid_link', 400)
   const [, kind = '', id = ''] = match
+  if (lyricsParam === '1' && kind !== 'track') {
+    return spotifyErrorResponse('Only songs have lyrics', 'lyrics_unsupported', 400)
+  }
+
+  if (request.signal.aborted) return abortedResponse()
+
+  const cacheKey = lyricsParam === '1' ? `lyrics:${id}` : `meta:${kind}:${id}`
+  const cached = spotifyCache.get(cacheKey)
+  if (cached?.ok) {
+    return Response.json(cached.body, { headers: { 'Cache-Control': cached.cacheControl } })
+  }
 
   const limited = await checkRateLimit(request, SPOTIFY_LIMIT)
   if (limited) return limited
 
-  if (lyricsParam === '1') return lyricsResponse(url, kind, id, request.signal)
-
   if (request.signal.aborted) return abortedResponse()
+  if (lyricsParam === '1') return lyricsResponse(url, id, request.signal)
+
   let result: SpotifyCacheResult
   try {
     result = await spotifyCache.getOrFetch(
-      `meta:${kind}:${id}`,
+      cacheKey,
       async (upstreamSignal) => {
         const [oembed, meta] = await Promise.all([
           fetchOEmbed(url, upstreamSignal),

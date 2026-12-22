@@ -13,15 +13,6 @@ export interface KeyboardHandlers {
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 const EDITABLE_SELECTOR = "input, textarea, select, [contenteditable=true]"
 
-function hasOpenOverlay(): boolean {
-    for (const el of Array.from(document.querySelectorAll(OVERLAY_SELECTOR))) {
-        if (el.getAttribute("data-state") === "closed") continue
-        if (el.closest('[hidden], [aria-hidden="true"]')) continue
-        return true
-    }
-    return false
-}
-
 export function useKeyboardNavigation(
     handlers: KeyboardHandlers,
     enabled = true,
@@ -53,22 +44,9 @@ export function useKeyboardNavigation(
                 !activeElement.closest(OVERLAY_SELECTOR) &&
                 activeElement.closest(focusScopeSelector)
             )
-            const isIdleFocus =
-                (activeElement === null ||
-                    activeElement === document.body ||
-                    activeElement === document.documentElement) &&
-                (target === null ||
-                    target === document.body ||
-                    target === document.documentElement)
-            const canUseIdleDigitScope = Boolean(
-                isIdleFocus &&
-                focusScopeSelector &&
-                document.querySelector(focusScopeSelector) &&
-                !hasOpenOverlay()
-            )
             if (
                 handlers.onDigit &&
-                (isInFocusScope || canUseIdleDigitScope) &&
+                isInFocusScope &&
                 !isEditable &&
                 !target?.closest(OVERLAY_SELECTOR) &&
                 !e.ctrlKey &&

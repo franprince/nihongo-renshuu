@@ -14,6 +14,7 @@ import {
   collectCoreCjkAllowedChars,
   computeCjkFontsVersion,
   extractCjkCharsFromText,
+  getWoff2CmapCodePoints,
   interleaveFontFaceBlocks,
   parseUnicodeRange,
   publishCjkFonts,
@@ -78,7 +79,7 @@ describe("publish-cjk-fonts", () => {
     expect(codePointsFromChars(SHIPPORI_MINCHO_ALLOWED_CHARS).size).toBe(31)
   })
 
-  it("writes versioned non-overlapping core and extended CSS with <= 12 KB gzip core and zero shadowed latin/cyrillic slices", async () => {
+  it("writes versioned subsetted core and non-overlapping extended CSS with <= 12 KB gzip core and zero shadowed latin/cyrillic slices", async () => {
     const tmpDir = await createTempDir("cjk-fonts-publish-")
     const publicDir = path.join(tmpDir, "public")
     const metadataPath = path.join(tmpDir, "cjk-fonts.generated.ts")
@@ -92,8 +93,11 @@ describe("publish-cjk-fonts", () => {
     expect(result.extendedCssHref).toMatch(/^\/fonts\/[a-f0-9]{12}\/notebook-cjk-extended\.css$/)
     expect(result.coreCssPath).toBe(path.join(publicDir, "fonts", result.fontsVersion, "notebook-cjk-core.css"))
     expect(result.extendedCssPath).toBe(path.join(publicDir, "fonts", result.fontsVersion, "notebook-cjk-extended.css"))
-    // 625 original rules minus 15 unused latin/latin-ext/cyrillic rules from Klee One (6) and Zen Kaku Gothic New (9)
-    expect(result.ruleCount).toBe(610)
+    // 6 subsetted core rules (1 Shippori Mincho 800, 2 Klee One, 3 Zen Kaku Gothic New) + 596 extended rules
+    expect(result.coreWoff2Count).toBe(6)
+    expect(result.coreRuleCount).toBe(6)
+    expect(result.extendedRuleCount).toBe(596)
+    expect(result.ruleCount).toBe(602)
 
     const coreCssText = await readFile(result.coreCssPath, "utf8")
     const extendedCssText = await readFile(result.extendedCssPath, "utf8")
@@ -101,11 +105,11 @@ describe("publish-cjk-fonts", () => {
     const extendedBlocks = extendedCssText.match(/@font-face\s*\{[\s\S]*?\}/g) ?? []
     const allBlocks = [...coreBlocks, ...extendedBlocks]
 
-    expect(coreBlocks).toHaveLength(result.coreRuleCount)
-    expect(extendedBlocks).toHaveLength(result.extendedRuleCount)
-    expect(allBlocks).toHaveLength(610)
+    expect(coreBlocks).toHaveLength(6)
+    expect(extendedBlocks).toHaveLength(596)
+    expect(allBlocks).toHaveLength(602)
 
-    // Core and extended must not overlap on any woff2 slice.
+    // Core and extended must not overlap on any woff2 file.
     const coreUrls = extractWoff2Urls(coreBlocks)
     const extendedUrls = extractWoff2Urls(extendedBlocks)
     const coreUrlSet = new Set(coreUrls)
@@ -113,36 +117,38 @@ describe("publish-cjk-fonts", () => {
       expect(coreUrlSet.has(url)).toBe(false)
     }
 
-    // Neither stylesheet may contain latin, latin-ext, or cyrillic rules for Klee One or Zen Kaku Gothic New.
+    // Neither stylesheet may contain shadowed latin, latin-ext, or cyrillic rules for any of the 3 families.
     for (const block of allBlocks) {
-      if (/font-family:\s*['"]?(?:Klee One|Zen Kaku Gothic New)['"]?/i.test(block)) {
-        expect(block).not.toMatch(/-(?:latin|latin-ext|cyrillic)-\d+-normal\.woff2/i)
-      }
+      expect(block).not.toMatch(/-(?:latin|latin-ext|cyrillic)-\d+-normal\.woff2/i)
+      expect(block).not.toContain("shippori-mincho-latin-800-normal.woff2")
     }
 
-    // Union of core and extended covers every Japanese CJK slice previously emitted for all 3 families.
-    const kleeBlocks = allBlocks.filter(block => /font-family:\s*['"]?Klee One['"]?/i.test(block))
-    const zenBlocks = allBlocks.filter(block => /font-family:\s*['"]?Zen Kaku Gothic New['"]?/i.test(block))
-    const shipporiBlocks = allBlocks.filter(block => /font-family:\s*['"]?Shippori Mincho['"]?/i.test(block))
+    const kleeCoreBlocks = coreBlocks.filter(block => /font-family:\s*['"]?Klee One['"]?/i.test(block))
+    const zenCoreBlocks = coreBlocks.filter(block => /font-family:\s*['"]?Zen Kaku Gothic New['"]?/i.test(block))
+    const shipporiBlocks = coreBlocks.filter(block => /font-family:\s*['"]?Shippori Mincho['"]?/i.test(block))
 
-    expect(kleeBlocks).toHaveLength(242)
-    expect(zenBlocks).toHaveLength(354)
-    expect(shipporiBlocks).toHaveLength(14)
+    expect(kleeCoreBlocks).toHaveLength(2)
+    expect(zenCoreBlocks).toHaveLength(3)
+    expect(shipporiBlocks).toHaveLength(1)
 
-    // Shippori Mincho 800 lives exclusively in the core stylesheet.
+    // Shippori Mincho 800 lives exclusively in the core stylesheet as a single compact subset WOFF2 (< 15 KiB).
     const extendedShippori = extendedBlocks.filter(block => /font-family:\s*['"]?Shippori Mincho['"]?/i.test(block))
     expect(extendedShippori).toHaveLength(0)
 
-    const shipporiWoff2Files = await readdir(
-      path.join(publicDir, "fonts", result.fontsVersion, "shippori-mincho"),
-    )
-    expect(shipporiWoff2Files).toHaveLength(14)
+    const shipporiDir = path.join(publicDir, "fonts", result.fontsVersion, "shippori-mincho")
+    const shipporiWoff2Files = await readdir(shipporiDir)
+    expect(shipporiWoff2Files).toEqual(["shippori-mincho-core-800-normal.woff2"])
+    expect(shipporiWoff2Files).not.toContain("shippori-mincho-latin-800-normal.woff2")
 
-    // Verify every static character used by .hanko and .pad-key-glyph is covered by Shippori Mincho 800 in core.
+    const shipporiWoff2Bytes = await readFile(path.join(shipporiDir, "shippori-mincho-core-800-normal.woff2"))
+    expect(shipporiWoff2Bytes.byteLength).toBeLessThan(15 * 1024)
+
+    // Verify every static character used by .hanko and .pad-key-glyph is in both unicode-range AND the actual WOFF2 cmap.
     const shipporiRanges = shipporiBlocks.flatMap(block => {
       const rangeMatch = block.match(/unicode-range\s*:\s*([^;]+);/i)
       return rangeMatch?.[1] ? parseUnicodeRange(rangeMatch[1]) : []
     })
+    const shipporiCmap = await getWoff2CmapCodePoints(shipporiWoff2Bytes, SHIPPORI_MINCHO_ALLOWED_CHARS)
     const requiredShipporiChars = [
       ..."よくできた完正",
       ...numberPadKeysKanji.map(k => k.char),
@@ -151,22 +157,25 @@ describe("publish-cjk-fonts", () => {
     for (const ch of requiredShipporiChars) {
       const cp = ch.codePointAt(0)!
       expect(unicodeRangesMatchCodePoint(shipporiRanges, cp)).toBe(true)
+      expect(shipporiCmap.has(cp)).toBe(true)
     }
 
-    // Verify 100% coverage of Hiragana, Katakana, CJK punctuation, ja.json, and non-kanji static strings
+    // Verify 100% unicode-range coverage and actual WOFF2 cmap coverage for scanned core characters
     // in BOTH Klee One (400, 600) and Zen Kaku Gothic New (400, 500, 700) inside the core stylesheet.
     const jaLocaleRaw = await readFile(path.join(process.cwd(), "src", "locales", "ja.json"), "utf8")
     const jaLocaleChars = extractCjkCharsFromText(jaLocaleRaw, false).join("")
     const allCoreAllowedChars = await collectCoreCjkAllowedChars(process.cwd())
+    const baseKanaCodePoints = codePointsFromChars(buildBaseKanaAndPunctuationChars())
     const requiredCoreChars = new Set([
-      ...codePointsFromChars(buildBaseKanaAndPunctuationChars()),
+      ...baseKanaCodePoints,
       ...codePointsFromChars(jaLocaleChars),
       ...codePointsFromChars(allCoreAllowedChars),
     ])
+    const scannedCoreChars = new Set(Array.from(requiredCoreChars).filter(cp => !baseKanaCodePoints.has(cp)))
 
-    for (const { family, weights } of [
-      { family: "Klee One", weights: [400, 600] },
-      { family: "Zen Kaku Gothic New", weights: [400, 500, 700] },
+    for (const { slug, family, weights } of [
+      { slug: "klee-one", family: "Klee One", weights: [400, 600] },
+      { slug: "zen-kaku-gothic-new", family: "Zen Kaku Gothic New", weights: [400, 500, 700] },
     ]) {
       for (const weight of weights) {
         const familyWeightBlocks = coreBlocks.filter(
@@ -174,13 +183,34 @@ describe("publish-cjk-fonts", () => {
             new RegExp(`font-family:\\s*['"]?${family}['"]?`, "i").test(block) &&
             new RegExp(`font-weight:\\s*${weight}\\b`).test(block),
         )
-        expect(familyWeightBlocks.length).toBeGreaterThan(0)
+        expect(familyWeightBlocks).toHaveLength(1)
         const ranges = familyWeightBlocks.flatMap(block => {
           const rangeMatch = block.match(/unicode-range\s*:\s*([^;]+);/i)
           return rangeMatch?.[1] ? parseUnicodeRange(rangeMatch[1]) : []
         })
         for (const cp of requiredCoreChars) {
           expect(unicodeRangesMatchCodePoint(ranges, cp)).toBe(true)
+        }
+
+        const coreWoff2Path = path.join(publicDir, "fonts", result.fontsVersion, slug, `${slug}-core-${weight}-normal.woff2`)
+        const coreWoff2Bytes = await readFile(coreWoff2Path)
+        const coreCmap = await getWoff2CmapCodePoints(coreWoff2Bytes, allCoreAllowedChars)
+        for (const cp of scannedCoreChars) {
+          expect(coreCmap.has(cp)).toBe(true)
+        }
+
+        // Extended blocks for this family/weight must NOT overlap any core allowed code point.
+        const extFamilyWeightBlocks = extendedBlocks.filter(
+          block =>
+            new RegExp(`font-family:\\s*['"]?${family}['"]?`, "i").test(block) &&
+            new RegExp(`font-weight:\\s*${weight}\\b`).test(block),
+        )
+        const extRanges = extFamilyWeightBlocks.flatMap(block => {
+          const rangeMatch = block.match(/unicode-range\s*:\s*([^;]+);/i)
+          return rangeMatch?.[1] ? parseUnicodeRange(rangeMatch[1]) : []
+        })
+        for (const cp of requiredCoreChars) {
+          expect(unicodeRangesMatchCodePoint(extRanges, cp)).toBe(false)
         }
       }
     }
@@ -194,7 +224,6 @@ describe("publish-cjk-fonts", () => {
     expect(extendedGzip9Bytes).toBeLessThanOrEqual(50 * 1024)
 
     // Extended stylesheet must interleave weights within each (family, slice) so identical unicode-range rules are adjacent.
-    expect(extendedBlocks).toHaveLength(351)
     const parseRuleMeta = (block: string) => ({
       family: block.match(/font-family:\s*['"]?([^'";]+)['"]?;/)?.[1] ?? "",
       weight: Number(block.match(/font-weight:\s*(\d+)\b/)?.[1] ?? 0),
@@ -202,8 +231,8 @@ describe("publish-cjk-fonts", () => {
     })
     const kleeExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Klee One")
     const zenExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Zen Kaku Gothic New")
-    expect(kleeExtended).toHaveLength(144)
-    expect(zenExtended).toHaveLength(207)
+    expect(kleeExtended).toHaveLength(242)
+    expect(zenExtended).toHaveLength(354)
     for (let i = 0; i < kleeExtended.length; i += 2) {
       expect(kleeExtended[i]?.weight).toBe(400)
       expect(kleeExtended[i + 1]?.weight).toBe(600)
@@ -221,7 +250,7 @@ describe("publish-cjk-fonts", () => {
     expect(generatedModule).toContain(`NOTEBOOK_CJK_FONTS_VERSION = "${result.fontsVersion}"`)
     expect(generatedModule).toContain(`NOTEBOOK_CJK_CORE_FONTS_HREF = "${result.coreCssHref}"`)
     expect(generatedModule).toContain(`NOTEBOOK_CJK_EXTENDED_FONTS_HREF = "${result.extendedCssHref}"`)
-  })
+  }, 20_000)
 
   it("changes fontsVersion when the Shippori Mincho character allowlist changes", () => {
     const basePackages = CJK_FONT_SPECS.map(spec => ({ spec, version: "5.3.1" }))
@@ -233,32 +262,36 @@ describe("publish-cjk-fonts", () => {
     expect(computeCjkFontsVersion(basePackages)).not.toBe(computeCjkFontsVersion(modifiedPackages))
   })
 
-  it("changes fontsVersion when core CSS or extended CSS change", () => {
+  it("changes fontsVersion when core CSS, extended CSS, or subsetted WOFF2 bytes change", () => {
     const packages = CJK_FONT_SPECS.map(spec => ({ spec, version: "5.3.1" }))
     const coreCss = "@font-face { font-display: swap; }\n"
     const extendedCss = "@font-face { font-weight: 400; }\n"
+    const assetA = [{ fileName: "shippori-mincho-core-800-normal.woff2", content: Buffer.from("woff2-a") }]
+    const assetB = [{ fileName: "shippori-mincho-core-800-normal.woff2", content: Buffer.from("woff2-b") }]
 
-    const base = computeCjkFontsVersion(packages, coreCss, extendedCss)
-    expect(base).toBe(computeCjkFontsVersion(packages, coreCss, extendedCss))
-    expect(base).not.toBe(computeCjkFontsVersion(packages, coreCss.replace("swap", "optional"), extendedCss))
-    expect(base).not.toBe(computeCjkFontsVersion(packages, coreCss, extendedCss.replace("400", "600")))
+    const base = computeCjkFontsVersion(packages, coreCss, extendedCss, assetA)
+    expect(base).toBe(computeCjkFontsVersion(packages, coreCss, extendedCss, assetA))
+    expect(base).not.toBe(computeCjkFontsVersion(packages, coreCss.replace("swap", "optional"), extendedCss, assetA))
+    expect(base).not.toBe(computeCjkFontsVersion(packages, coreCss, extendedCss.replace("400", "600"), assetA))
+    expect(base).not.toBe(computeCjkFontsVersion(packages, coreCss, extendedCss, assetB))
   })
 
-  it("keeps fontsVersion when new UI copy only uses characters from slices already in the core sheet", async () => {
+  it("keeps fontsVersion deterministic for identical core characters and updates it when a new kanji enters the core subset", async () => {
     const jaLocale = await readFile(path.join(process.cwd(), "src", "locales", "ja.json"), "utf8")
     const rootA = await createTempDir("cjk-fonts-root-a-")
     await mkdir(path.join(rootA, "src", "locales"), { recursive: true })
     await writeFile(path.join(rootA, "src", "locales", "ja.json"), jaLocale)
     const first = await publishCjkFonts(path.join(rootA, "public"), undefined, rootA)
 
+    // Re-running with the same characters produces the exact same version hash.
+    const repeat = await publishCjkFonts(path.join(rootA, "public"), undefined, rootA)
+    expect(repeat.fontsVersion).toBe(first.fontsVersion)
+
+    // Adding a brand-new kanji not in the core subset changes the subsetted WOFF2 and version hash.
     const allowed = codePointsFromChars(await collectCoreCjkAllowedChars(rootA))
-    const coreCss = await readFile(first.coreCssPath, "utf8")
-    const coreRanges = (coreCss.match(/unicode-range\s*:\s*([^;]+);/gi) ?? []).flatMap(rule =>
-      parseUnicodeRange(rule.replace(/^unicode-range\s*:\s*/i, "").replace(/;$/, "")),
-    )
     let extra: string | undefined
     for (let cp = 0x4e00; cp <= 0x9fff && !extra; cp++) {
-      if (!allowed.has(cp) && unicodeRangesMatchCodePoint(coreRanges, cp)) extra = String.fromCodePoint(cp)
+      if (!allowed.has(cp)) extra = String.fromCodePoint(cp)
     }
     expect(extra).toBeDefined()
 
@@ -267,8 +300,8 @@ describe("publish-cjk-fonts", () => {
     await writeFile(path.join(rootB, "src", "locales", "ja.json"), `${jaLocale}\n${extra}`)
     const second = await publishCjkFonts(path.join(rootB, "public"), undefined, rootB)
 
-    expect(second.fontsVersion).toBe(first.fontsVersion)
-  })
+    expect(second.fontsVersion).not.toBe(first.fontsVersion)
+  }, 20_000)
 
   it("interleaves @font-face blocks across weights by matching unicode-range", () => {
     const w400 = [

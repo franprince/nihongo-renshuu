@@ -626,4 +626,175 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
     expect(dict.lookup('おなじ')).toHaveLength(1)
     expect(dict.lookup('別表記')).toHaveLength(1)
   })
+
+  it('verifies gloss batches in O(1) via meta.json glossDigests with cache-aligned URLs and no main-thread SHA-256 or JSON.stringify', async () => {
+    const dict = await loadFreshDictionary('async-meta-digest-o1')
+    const prevFetch = globalThis.fetch
+    const fetchedUrls: string[] = []
+    const glossCommonText = readFileSync('public/reader/data/gloss-common.json', 'utf8')
+    const glossCommon = JSON.parse(glossCommonText) as { source: string; glosses: string[][][] }
+    const meta = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8')) as {
+      words: string
+      kanji: string
+      restCount?: number
+      glossDigests?: { common?: string; rest?: string }
+    }
+    expect(meta.glossDigests?.common).toBe(glossCommon.source)
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      fetchedUrls.push(url)
+      if (url.endsWith('words-common.json')) return Response.json(commonRaw)
+      if (url.includes('gloss-common.json')) return new Response(glossCommonText, { headers: { 'content-type': 'application/json' } })
+      if (url.endsWith('kanji.json')) return Response.json([])
+      if (url.endsWith('meta.json')) return Response.json(meta)
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    const digestSpy = spyOn(crypto.subtle, 'digest')
+    const stringifySpy = spyOn(JSON, 'stringify')
+    const replaceSpy = spyOn(String.prototype, 'replace')
+
+    try {
+      await dict.loadCore()
+      expect(fetchedUrls.some((u) => u.includes('gloss-common.json'))).toBe(false)
+
+      digestSpy.mockClear()
+      stringifySpy.mockClear()
+      replaceSpy.mockClear()
+
+      const results = await dict.searchEnglishAsync('to remember')
+
+      expect(fetchedUrls).toContain(`/reader/data/gloss-common.json?v=${encodeURIComponent(glossCommon.source)}`)
+      expect(digestSpy).not.toHaveBeenCalled()
+      expect(stringifySpy).not.toHaveBeenCalled()
+      // Only O(1) boundary sampling (<= 5 words) + query normalization invoke regexes, never all 71,827 glosses.
+      expect(replaceSpy.mock.calls.length).toBeLessThan(100)
+      expect(results.map((w) => [w.kanji, w.kana])).toEqual(
+        referenceSearchEnglish(commonWords, 'to remember').map((w) => [w.kanji, w.kana]),
+      )
+    } finally {
+      digestSpy.mockRestore()
+      stringifySpy.mockRestore()
+      replaceSpy.mockRestore()
+      globalThis.fetch = prevFetch
+      dict.resetDictionary()
+    }
+  })
+
+  it('rejects stale source digests and cross-deployment word/gloss cache skew without returning stale hits', async () => {
+    const dict = await loadFreshDictionary('async-skew-and-stale')
+    const prevFetch = globalThis.fetch
+    const source = (raw: RawWord[]) =>
+      createHash('sha256')
+        .update(JSON.stringify(raw.map((word) => word[2].map((sense) => sense[1]))))
+        .digest('hex')
+
+    const coreBuildA: RawWord[] = [
+      makeWord('記憶', 'きおく', [['(formal) Memory', 'to recall (something)']], { common: true, jlpt: 'N3' }),
+      makeWord('図書館', 'としょかん', [['library']], { common: true, jlpt: 'N5' }),
+    ]
+    const coreBuildB: RawWord[] = [
+      makeWord('犬', 'いぬ', [['dog', 'hound']], { common: true, jlpt: 'N5' }),
+      makeWord('猫', 'ねこ', [['cat']], { common: true, jlpt: 'N5' }),
+    ]
+    const digestA = source(coreBuildA)
+    const digestB = source(coreBuildB)
+
+    // Case 1: meta.json expects digestA, but CDN serves stale gloss-common.json with digestB.
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('words-common.json')) return Response.json(coreBuildA)
+      if (url.includes('gloss-common.json')) {
+        return Response.json({ source: digestB, glosses: [[['dog', 'hound']], [['cat']]] })
+      }
+      if (url.endsWith('kanji.json')) return Response.json([])
+      if (url.endsWith('meta.json')) {
+        return Response.json({ words: 'test', kanji: 'test', glossDigests: { common: digestA } })
+      }
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      await dict.loadCore()
+      expect((await dict.searchEnglishAsync('recall')).map((w) => w.kanji[0])).toEqual(['記憶'])
+      expect(await dict.searchEnglishAsync('dog')).toEqual([])
+
+      // Case 2: Cross-deployment skew where meta.json and gloss-common.json agree on digestB,
+      // while cached words-common.json is still from build A (same length, different words).
+      dict.resetDictionary()
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        if (url.endsWith('words-common.json')) return Response.json(coreBuildA)
+        if (url.includes('gloss-common.json')) {
+          return Response.json({ source: digestB, glosses: [[['dog', 'hound']], [['cat']]] })
+        }
+        if (url.endsWith('kanji.json')) return Response.json([])
+        if (url.endsWith('meta.json')) {
+          return Response.json({ words: 'test', kanji: 'test', glossDigests: { common: digestB } })
+        }
+        return new Response('not found', { status: 404 })
+      }) as typeof fetch
+
+      await dict.loadCore()
+      expect((await dict.searchEnglishAsync('recall')).map((w) => w.kanji[0])).toEqual(['記憶'])
+      expect((await dict.searchEnglishAsync('library')).map((w) => w.kanji[0])).toEqual(['図書館'])
+      expect(await dict.searchEnglishAsync('dog')).toEqual([])
+      expect(await dict.searchEnglishAsync('cat')).toEqual([])
+    } finally {
+      globalThis.fetch = prevFetch
+      dict.resetDictionary()
+    }
+  })
+
+  it('validates pre-normalized gloss entries lazily per word and falls back cleanly on malformed entries', async () => {
+    const dict = await loadFreshDictionary('async-lazy-per-word-validation')
+    const prevFetch = globalThis.fetch
+    const source = (raw: RawWord[]) =>
+      createHash('sha256')
+        .update(JSON.stringify(raw.map((word) => word[2].map((sense) => sense[1]))))
+        .digest('hex')
+
+    const sampleWords: RawWord[] = [
+      makeWord('記憶', 'きおく', [['(formal) Memory', 'to recall (something)']], { common: true, jlpt: 'N3' }),
+      makeWord('回想', 'かいそう', [['to recollect', 'reminiscence']], { common: true, jlpt: 'N1' }),
+      makeWord('図書館', 'としょかん', [['library'], ['reading room']], { common: true, jlpt: 'N5' }),
+      makeWord('学校', 'がっこう', [['school']], { common: true, jlpt: 'N5' }),
+      makeWord('先生', 'せんせい', [['teacher']], { common: true, jlpt: 'N5' }),
+    ]
+    const digest = source(sampleWords)
+    const glossPayload = {
+      source: digest,
+      glosses: [
+        [['memory', 'recall']],
+        null, // malformed entry: null word
+        [['library']], // malformed entry: missing second sense
+        [[123]], // malformed entry: non-string gloss
+        [['teacher']],
+      ],
+    }
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('words-common.json')) return Response.json(sampleWords)
+      if (url.includes('gloss-common.json')) return Response.json(glossPayload)
+      if (url.endsWith('kanji.json')) return Response.json([])
+      if (url.endsWith('meta.json')) {
+        return Response.json({ words: 'test', kanji: 'test', glossDigests: { common: digest } })
+      }
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      await dict.loadCore()
+      expect((await dict.searchEnglishAsync('recall')).map((w) => w.kanji[0])).toEqual(['記憶'])
+      expect((await dict.searchEnglishAsync('recollect')).map((w) => w.kanji[0])).toEqual(['回想'])
+      expect((await dict.searchEnglishAsync('reading room')).map((w) => w.kanji[0])).toEqual(['図書館'])
+      expect((await dict.searchEnglishAsync('school')).map((w) => w.kanji[0])).toEqual(['学校'])
+      expect((await dict.searchEnglishAsync('teacher')).map((w) => w.kanji[0])).toEqual(['先生'])
+    } finally {
+      globalThis.fetch = prevFetch
+      dict.resetDictionary()
+    }
+  })
 })

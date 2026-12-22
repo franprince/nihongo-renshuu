@@ -60,4 +60,104 @@ describe("SessionProgress", () => {
       }),
     ).toBeTruthy()
   })
+
+  it("renders filter-specific review deck badges for saved, missed, and combined reviews", () => {
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="saved"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="missed"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed")
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing deck")
+  })
+
+  it("renders wrapping flex classes and responsive progress bar classes without dropping badge or progressbar label", () => {
+    render(
+      <I18nProvider initialLang="es">
+        <SessionProgress
+          answeredCount={0}
+          targetCount={3}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="saved"
+        />
+      </I18nProvider>,
+    )
+
+    const container = screen.getByTestId("session-progress")
+    expect(container.className).toContain("min-w-0")
+    expect(container.className).toContain("flex-wrap")
+    expect(container.className).toContain("gap-x-3")
+    expect(container.className).toContain("gap-y-1.5")
+
+    const badge = screen.getByText("Repasando guardados")
+    expect(badge.className).toContain("min-w-0")
+    expect(badge.className).toContain("break-words")
+    expect(badge.className).not.toContain("whitespace-nowrap")
+
+    const progressBar = screen.getByRole("progressbar", {
+      name: "0 de 3 completadas: 0 correctas, 0 incorrectas, 0 saltadas",
+    })
+    expect(progressBar.className).toContain("w-full")
+    expect(progressBar.className).toContain("basis-full")
+    expect(progressBar.className).toContain("sm:w-auto")
+    expect(progressBar.className).toContain("sm:min-w-12")
+    expect(progressBar.className).toContain("sm:basis-auto")
+    expect(progressBar.className).toContain("sm:flex-1")
+  })
+
+  it("allows infinite mode label to wrap while staying right-aligned", () => {
+    render(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={12}
+          targetCount={10}
+          playMode="infinite"
+          sessionComplete={false}
+        />
+      </I18nProvider>,
+    )
+
+    const infiniteLabel = screen.getByText("Infinite")
+    expect(infiniteLabel.className).toContain("ml-auto")
+    expect(infiniteLabel.className).not.toContain("whitespace-nowrap")
+  })
 })

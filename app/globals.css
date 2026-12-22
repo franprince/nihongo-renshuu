@@ -189,7 +189,7 @@
 [data-theme^="notebook"] .practice-settings > footer { border-color: var(--foreground); border-width: 0 0 2px; }
 [data-theme^="notebook"] .practice-settings > footer { border-width: 2px 0 0; background: var(--background); }
 [data-theme^="notebook"] .practice-settings > div { counter-reset: worksheet; }
-[data-theme^="notebook"] .practice-settings h3 { font-size: 0.95rem; font-weight: 700; }
+[data-theme^="notebook"] .practice-settings h3 { font-size: 0.95rem; font-weight: 700; letter-spacing: normal; }
 [data-theme^="notebook"] .practice-settings h3::before {
   counter-increment: worksheet; content: counter(worksheet, cjk-decimal); margin-right: 0.6em;
   font-family: var(--font-display); color: var(--primary); font-size: 1.15em;
@@ -343,16 +343,19 @@
 }
 
 /* ── Reader (Nihongo Rubi) ─────────────────────────────────────────────── */
+body:has([data-study-dock-active="true"]) footer { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+@media (min-width: 640px) { body:has([data-study-dock-active="true"]) footer { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); } }
 .reader rt, .reader-mark rt { font-family: var(--font-display); font-size: 0.45em; font-weight: 500; color: var(--primary); letter-spacing: 0.04em; }
 .reader .no-furigana rt { visibility: hidden; }
 .seg-switch { display: flex; max-width: 100%; overflow: visible; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .seg-switch > button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; font-size: 13px; font-weight: 700; color: var(--foreground); transition: background-color .15s; }
-.seg-switch > button[data-detected] { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; box-shadow: inset 0 -2px 0 currentColor; }
+.seg-switch > button[data-detected] { color: var(--primary); }
 .seg-switch .seg-detected-dot { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; border: 1px solid currentColor; flex-shrink: 0; }
 .seg-switch > button[aria-checked="true"] { background: var(--foreground); color: var(--card); }
 @media (max-width: 399px) { .seg-switch > button { gap: 4px; padding: 0 10px; font-size: 12px; } }
 .reader-tool-button { display: inline-flex; width: 40px; height: 40px; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); }
 .reader-tool-button:hover { color: var(--primary); }
+.reader-word-card { content-visibility: auto; contain-intrinsic-size: auto 280px; }
 /* The input method's marks: an underline mirrors the composed kana under the transparent textarea text. */
 .ime-overlay { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
 .ime-overlay [data-ime] { border-bottom: 1.5px solid var(--muted-foreground); }

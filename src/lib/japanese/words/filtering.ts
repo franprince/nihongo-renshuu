@@ -17,6 +17,32 @@ const BLACKLIST_PATTERN = NORMALIZED_BLACKLIST.length > 0
 
 export type SanitizedWordSets = Pick<WordSets, "hiraganaWords" | "katakanaWords" | "bothForms">
 
+/** The 10 foundational gojūon hiragana rows (46 basic characters, excluding dakuten and yōon). */
+export const BASIC_HIRAGANA_GROUP_IDS = [
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "h7",
+  "h8",
+  "h9",
+  "h10",
+] as const
+
+const BASIC_HIRAGANA_GROUP_SET: ReadonlySet<string> = new Set(BASIC_HIRAGANA_GROUP_IDS)
+
+export function isBasicHiraganaSelection(selectedGroups: readonly string[]): boolean {
+  if (selectedGroups.length !== BASIC_HIRAGANA_GROUP_IDS.length) return false
+  const unique = new Set(selectedGroups)
+  if (unique.size !== BASIC_HIRAGANA_GROUP_IDS.length) return false
+  for (const id of unique) {
+    if (!BASIC_HIRAGANA_GROUP_SET.has(id)) return false
+  }
+  return true
+}
+
 /** Advanced groups and length apply only while the Custom subject is active. */
 export function resolvePracticeFilter(mode: GameMode, customFilter: WordFilter, groups: CharacterGroup[]): WordFilter {
   if (mode === "custom") return customFilter

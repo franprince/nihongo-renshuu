@@ -90,12 +90,12 @@ export const viewport: Viewport = {
   themeColor: NOTEBOOK.paper,
 };
 
-import { NONCE_HEADER } from "@/lib/csp"
+import { getVerifiedCspNonce } from "@/lib/csp"
 import { Footer } from "@/components/layouts/footer"
 import { SkipLink } from "@/components/layouts/skip-link"
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined
+  const nonce = getVerifiedCspNonce(await headers())
 
   return (
     <html lang={DEFAULT_LANG} data-theme={DEFAULT_THEME} className={`${inter.variable} ${interTight.variable}`} suppressHydrationWarning>

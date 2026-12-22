@@ -11,11 +11,10 @@ import type { WordFilter } from "@/lib/japanese/words"
 import { useI18n } from "@/lib/i18n"
 import type { GameMode, WordsGameType } from "@/types/game"
 import Link from "next/link"
-import { Bookmark, BookOpen, Check, ExternalLink, X } from "lucide-react"
+import { BookOpen, Check, ExternalLink, X } from "lucide-react"
 import { useWordGame, type InitialWordQuestion } from "@/hooks/use-word-game"
 import { useGameFocusHandoff } from "@/hooks/use-game-focus-handoff"
-import { useReviewDeck } from "@/hooks/use-review-deck"
-import { getReviewDeckStorageErrorAnnouncement } from "@/components/game/review-deck-error-notice"
+import { ReviewDeckSaveButton } from "@/components/game/review-deck-save-button"
 import { GameCardContainer, QuestionDisplay, AnswerSection, ResultDisplay, ActionBar, OptionStateIndicator } from "@/components/game/primitives"
 import { LangText } from "@/components/ui/lang-text"
 import { useAnnounce } from "@/components/ui/live-region"
@@ -23,6 +22,7 @@ import { useEffect, useRef } from "react"
 import { preloadKanaDictionary } from "@/lib/japanese/shared"
 import { normalizeLang } from "@/lib/japanese/wordsets"
 import { extractFirstKanji } from "@/lib/review-deck"
+import { ensureNotebookExtendedCjkFonts } from "@/lib/theme"
 
 function FeedbackIcon({ feedback }: { feedback: "correct" | "incorrect" | null }) {
   if (!feedback) return null
@@ -113,6 +113,12 @@ export function GameCard({
     initialIncorrectChars,
   })
 
+  useEffect(() => {
+    if (feedback !== null && currentWord?.kanji) {
+      ensureNotebookExtendedCjkFonts()
+    }
+  }, [feedback, currentWord?.kanji])
+
   useGameFocusHandoff({
     showResult: feedback !== null,
     nextDisabled: disableNext,
@@ -126,7 +132,6 @@ export function GameCard({
 
   
   const announce = useAnnounce()
-  const wordsDeck = useReviewDeck("words")
   const lastStatusRef = useRef<"loading" | "loadError" | "noWords" | "optionsError" | "ready" | null>(null)
   const status: "loading" | "loadError" | "noWords" | "optionsError" | "ready" = isLoading
     ? "loading"
@@ -310,30 +315,9 @@ export function GameCard({
             const hasErrors = feedback === "incorrect" && Boolean(errorDetails && errorDetails.characters.length > 0)
             const hasDetails = hasErrors || Boolean(currentWord.meaning) || Boolean(currentWord.kanji)
             const reviewQuestion: WordQuestion = { word: currentWord, options: null }
-            const inReviewDeck = isVocabularyWord && wordsDeck.has(reviewQuestion)
             const resultActions = isVocabularyWord ? (
               <>
-                <button
-                  type="button"
-                  aria-pressed={inReviewDeck}
-                  onClick={() => {
-                    const result = wordsDeck.toggle(reviewQuestion, "saved")
-                    if (result.persisted) {
-                      announce(t(result.saved ? "reviewDeck.savedToReview" : "reviewDeck.removedFromReview"))
-                    } else if (result.error) {
-                      announce(getReviewDeckStorageErrorAnnouncement(result.error, t), "assertive")
-                    }
-                  }}
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
-                    inReviewDeck
-                      ? "border-primary bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft"
-                      : "border-border bg-card/80 text-foreground hover:bg-secondary",
-                  )}
-                >
-                  <Bookmark className={cn("size-3.5", inReviewDeck && "fill-current")} aria-hidden="true" />
-                  <span>{t(inReviewDeck ? "reviewDeck.removeFromReview" : "reviewDeck.saveToReview")}</span>
-                </button>
+                <ReviewDeckSaveButton kind="words" question={reviewQuestion} />
                 <Link
                   href={analyzerHref}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-3 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft"

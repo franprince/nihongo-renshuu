@@ -1,11 +1,10 @@
 import Link from 'next/link'
-import { ArrowRight, Bookmark, RotateCcw, X } from 'lucide-react'
+import { ArrowRight, RotateCcw, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
+import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
-import { useAnnounce } from '@/components/ui/live-region'
 import { useI18n as useCoreI18n } from '@/lib/i18n'
 import { useReviewDeck } from '@/hooks/use-review-deck'
-import { getReviewDeckStorageErrorAnnouncement } from '@/components/game/review-deck-error-notice'
 import { createKanjiReviewEntry } from '@/lib/review-deck-analyzer'
 import { useReaderI18n as useI18n } from '../i18n'
 import { getKanji, getStrokes, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
@@ -22,7 +21,7 @@ function StrokeOrder({ char }: { char: string }) {
   }, [char])
 
   return (
-    <div className="relative">
+    <div className="flex flex-col gap-2">
       <div className="genko-cell relative size-36 overflow-hidden bg-card">
         {paths ? (
           <svg
@@ -49,8 +48,12 @@ function StrokeOrder({ char }: { char: string }) {
         )}
       </div>
       {paths && (
-        <div className="absolute -right-2 -bottom-2 rounded-xl bg-card shadow-md">
-          <IconButton label={t('reader.kanji.replayStrokeOrder')} onClick={() => setRun(run + 1)}>
+        <div className="flex justify-end">
+          <IconButton
+            label={t('reader.kanji.replayStrokeOrder')}
+            onClick={() => setRun(run + 1)}
+            className="rounded-full! border border-border bg-card shadow-sm"
+          >
             <RotateCcw className="size-4" />
           </IconButton>
         </div>
@@ -103,7 +106,6 @@ export const KanjiDetails = memo(function KanjiDetails({
 }) {
   const { t } = useI18n()
   const { t: tCore } = useCoreI18n()
-  const announce = useAnnounce()
   const kanjiDeck = useReviewDeck('kanji')
   const k = useMemo(() => {
     void dictVersion
@@ -137,7 +139,6 @@ export const KanjiDetails = memo(function KanjiDetails({
         : null,
     [char, k],
   )
-  const saved = reviewEntry ? kanjiDeck.has(reviewEntry) : false
   return (
     <div className="space-y-5">
       <div className="flex items-start gap-4">
@@ -168,28 +169,20 @@ export const KanjiDetails = memo(function KanjiDetails({
           )}
         </div>
       </div>
-      {reviewEntry && (
+      {(reviewEntry || kanjiDeck.count > 0) && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={saved}
-            onClick={() => {
-              const result = kanjiDeck.toggle(reviewEntry, 'saved')
-              if (result.persisted) {
-                announce(tCore(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
-              } else if (result.error) {
-                announce(getReviewDeckStorageErrorAnnouncement(result.error, tCore), 'assertive')
-              }
-            }}
-            className={
-              saved
-                ? 'inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3 py-1.5 text-left text-xs font-medium text-primary-soft-foreground transition hover:bg-primary-soft'
-                : 'inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground'
-            }
-          >
-            <Bookmark aria-hidden="true" className={saved ? 'size-3.5 shrink-0 fill-current' : 'size-3.5 shrink-0'} />
-            <span>{tCore(saved ? 'reviewDeck.removeFromReview' : 'reviewDeck.saveToReview')}</span>
-          </button>
+          {reviewEntry && (
+            <ReviewDeckSaveButton kind="kanji" question={reviewEntry} variant="pill" />
+          )}
+          {kanjiDeck.count > 0 && (
+            <Link
+              href="/kanji?review=1"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground"
+            >
+              <span>{tCore('reviewDeck.practiceSavedKanji')}</span>
+              <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+            </Link>
+          )}
         </div>
       )}
       {k && (
@@ -226,17 +219,6 @@ export const KanjiDetails = memo(function KanjiDetails({
               </li>
             ))}
           </ul>
-        </div>
-      )}
-      {kanjiDeck.count > 0 && (
-        <div className="pt-1">
-          <Link
-            href="/kanji?review=1"
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-semibold text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground"
-          >
-            <span>{tCore('reviewDeck.practiceSavedKanji')}</span>
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
         </div>
       )}
     </div>

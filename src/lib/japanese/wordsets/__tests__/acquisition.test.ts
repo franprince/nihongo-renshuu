@@ -563,6 +563,100 @@ describe("compact binary envelope storage and verification", () => {
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
   })
 
+  test("mobile verification accepts equal byte buffers across all 4-byte remainders and aligned/unaligned subarray views", async () => {
+    const datasetForRemainder = (remainder: number): WordSets => {
+      for (let pad = 0; pad < 16; pad++) {
+        const candidate: WordSets = {
+          version: 1,
+          hiraganaWords: [{ kana: "あ", romaji: "a".repeat(pad + 1), type: "hiragana", groups: ["h1"] }],
+          katakanaWords: [],
+          bothForms: [],
+        }
+        if (createWordsetEnvelope(candidate).bytes.byteLength % 4 === remainder) return candidate
+      }
+      throw new Error(`Could not construct envelope with byteLength % 4 === ${remainder}`)
+    }
+
+    const wrapSubarray = (bytes: Uint8Array, offset: number): Uint8Array => {
+      const backing = new Uint8Array(offset + bytes.byteLength + 4)
+      backing.fill(0xff)
+      backing.set(bytes, offset)
+      return backing.subarray(offset, offset + bytes.byteLength)
+    }
+
+    for (const remainder of [0, 1, 2, 3]) {
+      const sample = datasetForRemainder(remainder)
+      const variants: Array<(bytes: Uint8Array) => Uint8Array> = [
+        bytes => bytes,
+        bytes => bytes.slice(),
+        bytes => wrapSubarray(bytes, 4),
+        bytes => wrapSubarray(bytes, 1),
+        bytes => wrapSubarray(bytes, 2),
+        bytes => wrapSubarray(bytes, 3),
+      ]
+      for (const transform of variants) {
+        const h = harness(true)
+        h.storage.write = async (lang, data) => {
+          const env = data as StoredWordsetEnvelope
+          h.entries.set(lang, { ...env, bytes: transform(env.bytes) })
+        }
+        expect(await h.service.prime("en", sample)).toEqual(sample)
+        expect(h.confirmation).toHaveBeenCalledWith("en", true)
+      }
+    }
+  })
+
+  test("mobile verification rejects single-byte mutations in word bodies, trailing bytes, and unaligned subarrays", async () => {
+    const datasetForRemainder = (remainder: number): WordSets => {
+      for (let pad = 0; pad < 16; pad++) {
+        const candidate: WordSets = {
+          version: 1,
+          hiraganaWords: [{ kana: "あ", romaji: "a".repeat(pad + 1), type: "hiragana", groups: ["h1"] }],
+          katakanaWords: [],
+          bothForms: [],
+        }
+        if (createWordsetEnvelope(candidate).bytes.byteLength % 4 === remainder) return candidate
+      }
+      throw new Error(`Could not construct envelope with byteLength % 4 === ${remainder}`)
+    }
+
+    for (const remainder of [0, 1, 2, 3]) {
+      const sample = datasetForRemainder(remainder)
+      const byteLength = createWordsetEnvelope(sample).bytes.byteLength
+      const wordBytes = Math.floor(byteLength / 4) * 4
+      const indices = new Set<number>([0, Math.floor(wordBytes / 8) * 4 + 2, wordBytes - 1])
+      for (let tail = wordBytes; tail < byteLength; tail++) indices.add(tail)
+
+      for (const index of indices) {
+        const h = harness(true)
+        h.storage.write = async (lang, data) => {
+          const env = data as StoredWordsetEnvelope
+          const mutated = env.bytes.slice()
+          mutated[index] = mutated[index]! ^ 0xff
+          h.entries.set(lang, { ...env, bytes: mutated })
+        }
+        await expect(h.service.prime("en", sample)).rejects.toMatchObject({ kind: "storage" })
+        expect(h.confirmation).toHaveBeenCalledWith("en", false)
+        expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+      }
+
+      for (const index of [0, byteLength - 1]) {
+        const h = harness(true)
+        h.storage.write = async (lang, data) => {
+          const env = data as StoredWordsetEnvelope
+          const backing = new Uint8Array(1 + env.bytes.byteLength + 4)
+          backing.set(env.bytes, 1)
+          const unaligned = backing.subarray(1, 1 + env.bytes.byteLength)
+          unaligned[index] = unaligned[index]! ^ 0xff
+          h.entries.set(lang, { ...env, bytes: unaligned })
+        }
+        await expect(h.service.prime("en", sample)).rejects.toMatchObject({ kind: "storage" })
+        expect(h.confirmation).toHaveBeenCalledWith("en", false)
+        expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+      }
+    }
+  })
+
   test("readCache decodes binary envelopes, supports legacy expanded WordSets, and evicts corrupt envelopes", async () => {
     const sample = { ...dataset(4), assetChecksum: fixtureChecksum(dataset(4)) }
     const envelope = createWordsetEnvelope(sample)
@@ -858,12 +952,11 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     const manifest = fixtureManifest(full, starter)
     const fullGate = deferred<Response>()
     const fullRequested = deferred<void>()
-    const writeGate = deferred<void>()
     const requests: string[] = []
     const entries = new Map<string, unknown>()
     const storage: WordsetStorage = {
       read: mock(async lang => entries.get(lang)),
-      write: mock(async (lang, data) => { await writeGate.promise; entries.set(lang, data) }),
+      write: mock(async (lang, data) => { entries.set(lang, data) }),
       remove: mock(async lang => { entries.delete(lang) }),
     }
     const events: WordsetEvent[] = []
@@ -889,13 +982,21 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
       if (event.type === "tier-upgraded") updated.resolve()
     })
 
-    // Resolves immediately with starter tier before full download or IndexedDB write finish.
+    // Cold desktop acquire downloads and persists the starter tier only, with zero full-tier fetches.
     const acquired = await service.acquire("en")
     expect(acquired).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
-    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
-    expect(storage.write).not.toHaveBeenCalled()
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(storage.write).toHaveBeenCalledTimes(1)
+    expect(requests).toEqual([
+      "/wordsets/manifest.json",
+      manifest.datasets.en.mobile!.url,
+    ])
+    const starterStored = entries.get("en") as StoredWordsetEnvelope
+    expect(starterStored.assetChecksum).toBe(manifest.datasets.en.mobile!.checksum)
+    expect(starterStored.tier).toBe("mobile")
 
-    // Background full-tier upgrade starts without fetching manifest.json a second time.
+    // Demand triggers background full-tier upgrade without fetching manifest.json a second time.
+    const upgradePromise = service.requestFullTier("en")
     await fullRequested.promise
     expect(requests).toEqual([
       "/wordsets/manifest.json",
@@ -909,19 +1010,78 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
 
     // Complete full download and IndexedDB write.
     fullGate.resolve(response(full))
-    writeGate.resolve()
     await updated.promise
+    await upgradePromise
     await dedupedRevalidate
 
     expect(requests.filter(url => url.endsWith("manifest.json"))).toHaveLength(1)
-    expect(storage.write).toHaveBeenCalledTimes(1)
+    expect(storage.write).toHaveBeenCalledTimes(2)
     expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
     expect(events).toContainEqual({ type: "tier-upgraded", lang: "en" })
 
     const stored = entries.get("en") as StoredWordsetEnvelope
     expect(stored.assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect(stored.tier).toBe("full")
     expect(decodeWordsetEnvelope(stored)).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
     expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
+  })
+
+  test("desktop Save-Data blocks automatic full-tier upgrades and silent revalidation upgrades until explicitly requested", async () => {
+    const starter = starterDataset()
+    const starterV2 = starterDataset(2)
+    const full = fullDataset()
+    let currentManifest = fixtureManifest(full, starter)
+    const requests: string[] = []
+    const events: WordsetEvent[] = []
+    const entries = new Map<string, unknown>()
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => { entries.set(lang, data) },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      saveData: () => true,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(currentManifest)
+        if (url === currentManifest.datasets.en.mobile!.url) return response(starter)
+        if (url === currentManifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribeUpdates(event => events.push(event))
+
+    // Cold load persists starter tier and makes zero full-tier requests.
+    const acquired = await service.acquire("en")
+    expect(acquired).toEqual({ ...starter, assetChecksum: currentManifest.datasets.en.mobile!.checksum })
+    expect(requests).toEqual(["/wordsets/manifest.json", currentManifest.datasets.en.mobile!.url])
+
+    // Automatic demand-triggered upgrade is blocked when Save-Data is enabled.
+    await service.requestFullTier("en")
+    expect(requests).toEqual(["/wordsets/manifest.json", currentManifest.datasets.en.mobile!.url])
+
+    // Revalidation against unchanged manifest stays on starter tier with zero downloads.
+    await service.revalidate("en", acquired)
+    expect(requests).toEqual([
+      "/wordsets/manifest.json",
+      currentManifest.datasets.en.mobile!.url,
+      "/wordsets/manifest.json",
+    ])
+
+    // Revalidation when starter tier updates emits update-available instead of silently downloading.
+    currentManifest = fixtureManifest(full, starterV2)
+    await service.revalidate("en", acquired)
+    expect(events).toContainEqual({ type: "update-available", lang: "en" })
+    expect(requests.filter(url => url === currentManifest.datasets.en.url)).toHaveLength(0)
+
+    // Explicit user request bypasses Save-Data and upgrades to the full tier.
+    await service.requestFullTier("en", { explicit: true })
+    expect(requests.at(-1)).toBe(currentManifest.datasets.en.url)
+    expect(events).toContainEqual({ type: "tier-upgraded", lang: "en" })
+    expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: currentManifest.datasets.en.checksum })
   })
 
   test("background full-tier upgrade failure emits a non-blocking diagnostic event and keeps starter session playable", async () => {
@@ -954,9 +1114,10 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     const acquired = await service.acquire("en")
     expect(acquired).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
 
+    await service.requestFullTier("en")
     const diagEvent = await diagnostic.promise
     expect(diagEvent).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "network" } })
-    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
     expect(await service.acquire("en")).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
   })
 
@@ -993,6 +1154,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     })
 
     expect(await service.acquire("en")).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    void service.requestFullTier("en")
     await upgraded.promise
 
     expect(fullAttempts).toBe(3)
@@ -1025,6 +1187,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     })
 
     await service.acquire("en")
+    void service.requestFullTier("en")
     await upgraded.promise
 
     expect(fullUrls).toEqual([v1.datasets.en.url, v2.datasets.en.url])
@@ -1063,6 +1226,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     })
 
     await service.acquire("en")
+    void service.requestFullTier("en")
     await upgraded.promise
 
     expect(manifestFetches).toBe(2)
@@ -1091,11 +1255,12 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     service.subscribeUpdates(event => { if (event.type === "diagnostic") diagnostics.push(event) })
 
     await service.acquire("en")
+    void service.requestFullTier("en")
     await new Promise(resolve => setTimeout(resolve, 50))
 
     expect(fullAttempts).toBe(3)
     expect(diagnostics).toHaveLength(3)
-    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
     expect(await service.acquire("en")).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
   })
 
@@ -1124,6 +1289,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     })
 
     await service.acquire("en")
+    void service.requestFullTier("en")
     while (fullAttempts < 1) await new Promise(resolve => setTimeout(resolve, 1))
     failFull = false
     await service.update("en")
@@ -1160,6 +1326,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     })
 
     await service.acquire("en")
+    void service.requestFullTier("en")
     await upgraded.promise
 
     expect(events).toContainEqual(expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "storage" }) }))
@@ -1168,11 +1335,12 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
   })
 
-  test("desktop revalidate distinguishes a persisted starter-tier cache from full tier and upgrades on return visit", async () => {
+  test("desktop revalidate compares against the cached starter tier without silently upgrading to full", async () => {
     const starter = starterDataset()
+    const starterV2 = starterDataset(2)
     const full = fullDataset()
-    const manifest = fixtureManifest(full, starter)
-    const starterEnvelope = createWordsetEnvelope({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    let manifest = fixtureManifest(full, starter)
+    const starterEnvelope = createWordsetEnvelope({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum }, undefined, "mobile")
     const entries = new Map<string, unknown>([["en", starterEnvelope]])
     const requests: string[] = []
     const updated = deferred<void>()
@@ -1188,6 +1356,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
         const url = String(input)
         requests.push(url)
         if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starterV2)
         if (url === manifest.datasets.en.url) return response(full)
         throw new Error(`Unexpected URL: ${url}`)
       },
@@ -1196,17 +1365,27 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
       if (event.type === "updated") updated.resolve()
     })
 
-    // Return visit hits persisted starter cache immediately and upgrades to full in background.
+    // Return visit hits persisted starter cache immediately and revalidates against starter tier only.
     const cached = await service.acquire("en")
     expect(cached).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
     expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    await service.revalidate("en", cached)
+    expect(requests).toEqual(["/wordsets/manifest.json"])
 
+    // When starter tier updates, revalidate downloads updated starter tier and still does not upgrade to full.
+    manifest = fixtureManifest(full, starterV2)
+    await service.revalidate("en", cached)
     await updated.promise
-    expect(requests).toEqual(["/wordsets/manifest.json", manifest.datasets.en.url])
-    expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
-    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect(requests).toEqual(["/wordsets/manifest.json", "/wordsets/manifest.json", manifest.datasets.en.mobile!.url])
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(manifest.datasets.en.mobile!.checksum)
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
 
-    // Subsequent revalidation with full checksum does not re-download.
+    // Demand upgrade still works after reload and switches tracked tier to full.
+    await service.requestFullTier("en")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+
+    // Subsequent revalidation with full checksum compares against full tier and does not re-download.
     const countBefore = requests.length
     await service.revalidate("en", { ...full, assetChecksum: manifest.datasets.en.checksum })
     expect(requests.slice(countBefore)).toEqual(["/wordsets/manifest.json"])

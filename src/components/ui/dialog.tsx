@@ -4,6 +4,12 @@ import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 
 import { cn } from "@/lib/core"
+import {
+  canFocusElement,
+  getMainContentFocusTarget,
+  resolveFocusTarget,
+  type FocusTarget,
+} from "@/lib/a11y/focus"
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -26,23 +32,7 @@ function DialogOverlay({
   )
 }
 
-export type DialogFocusTarget = React.RefObject<HTMLElement | null> | (() => HTMLElement | null)
-
-function isElementDisabled(element: HTMLElement): boolean {
-  return (
-    ("disabled" in element && Boolean((element as HTMLButtonElement | HTMLInputElement).disabled)) ||
-    element.getAttribute("aria-disabled") === "true"
-  )
-}
-
-function canFocusElement(element: HTMLElement | null): element is HTMLElement {
-  return Boolean(element && element.isConnected && !isElementDisabled(element))
-}
-
-function resolveFocusTarget(target?: DialogFocusTarget): HTMLElement | null {
-  if (!target) return null
-  return typeof target === "function" ? target() : target.current
-}
+export type DialogFocusTarget = FocusTarget
 
 function DialogContent({
   className,
@@ -87,7 +77,7 @@ function DialogContent({
           return
         }
 
-        const mainFallback = typeof document !== "undefined" ? document.getElementById("main-content") : null
+        const mainFallback = getMainContentFocusTarget()
         if (canFocusElement(mainFallback)) {
           event.preventDefault()
           mainFallback.focus()

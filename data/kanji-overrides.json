@@ -1,0 +1,112 @@
+{
+  "一": {
+    "reading": "いち",
+    "meaning_en": "one",
+    "meaning_es": "uno"
+  },
+  "二": {
+    "reading": "に",
+    "meaning_en": "two",
+    "meaning_es": "dos"
+  },
+  "三": {
+    "reading": "さん",
+    "meaning_en": "three",
+    "meaning_es": "tres"
+  },
+  "四": {
+    "reading": "よん",
+    "meaning_en": "four",
+    "meaning_es": "cuatro"
+  },
+  "五": {
+    "reading": "ご",
+    "meaning_en": "five",
+    "meaning_es": "cinco"
+  },
+  "六": {
+    "reading": "ろく",
+    "meaning_en": "six",
+    "meaning_es": "seis"
+  },
+  "七": {
+    "reading": "なな",
+    "meaning_en": "seven",
+    "meaning_es": "siete"
+  },
+  "八": {
+    "reading": "はち",
+    "meaning_en": "eight",
+    "meaning_es": "ocho"
+  },
+  "九": {
+    "reading": "きゅう",
+    "meaning_en": "nine",
+    "meaning_es": "nueve"
+  },
+  "十": {
+    "reading": "じゅう",
+    "meaning_en": "ten",
+    "meaning_es": "diez"
+  },
+  "午": {
+    "reading": "ご",
+    "meaning_en": "noon",
+    "meaning_es": "mediodía"
+  },
+  "毎": {
+    "reading": "まい",
+    "meaning_en": "every",
+    "meaning_es": "cada"
+  },
+  "半": {
+    "reading": "はん",
+    "meaning_en": "half",
+    "meaning_es": "mitad"
+  },
+  "空": {
+    "reading": "そら",
+    "meaning_en": "sky",
+    "meaning_es": "cielo"
+  },
+  "校": {
+    "reading": "こう",
+    "meaning_en": "school",
+    "meaning_es": "escuela"
+  },
+  "本": {
+    "reading": "ほん",
+    "meaning_en": "book",
+    "meaning_es": "libro"
+  },
+  "社": {
+    "reading": "しゃ",
+    "meaning_en": "company",
+    "meaning_es": "empresa, sociedad"
+  },
+  "入": {
+    "reading": "はいる",
+    "meaning_en": "enter",
+    "meaning_es": "entrar"
+  },
+  "分": {
+    "reading": "ふん",
+    "meaning_en": "minute",
+    "meaning_es": "minuto"
+  },
+  "後": {
+    "reading": "うしろ",
+    "meaning_en": "behind",
+    "meaning_es": "detrás"
+  },
+  "語": {
+    "reading": "ご",
+    "meaning_en": "language",
+    "meaning_es": "idioma, palabra"
+  },
+  "生": {
+    "reading": "いきる",
+    "meaning_en": "live",
+    "meaning_es": "vivir, vida"
+  }
+}

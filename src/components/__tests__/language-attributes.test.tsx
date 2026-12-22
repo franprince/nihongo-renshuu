@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
 import * as kanjiData from "@/lib/japanese/kanji"
+import * as sharedJapanese from "@/lib/japanese/shared"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { I18nProvider, DEFAULT_LANG } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
@@ -341,11 +342,99 @@ describe("KanjiOptionCard and KanjiGameCard fallback meaning language attributes
     expect(screen.getByText("storm")).not.toHaveAttribute("lang")
   })
 
-  it("tags fallback kana with lang='ja' in KanjiOptionCard until romaji resolves", async () => {
-    render(
+  it("renders a height placeholder instead of duplicate kana until romaji resolves, then renders cached romaji synchronously", async () => {
+    // Let any romaji map load started by earlier renders settle so this test controls the next load.
+    await sharedJapanese.getKanaRomajiMap()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    let resolveMap!: (value: Record<string, string>) => void
+    const realKanaToRomaji = sharedJapanese.kanaToRomaji
+    const realGetKanaRomajiMap = sharedJapanese.getKanaRomajiMap
+    let mapReady = false
+
+    const kanaToRomajiSpy = spyOn(sharedJapanese, "kanaToRomaji").mockImplementation((text: string) =>
+      mapReady ? realKanaToRomaji(text) : "",
+    )
+    const getKanaRomajiMapSpy = spyOn(sharedJapanese, "getKanaRomajiMap").mockImplementation(
+      () => new Promise<Record<string, string>>((resolve) => { resolveMap = resolve }),
+    )
+
+    try {
+      const { container, unmount } = render(
+        <I18nProvider initialLang="es">
+          <KanjiOptionCard
+            kanji={kanjiWithEs}
+            difficulty="easy"
+            language="es"
+            isSelected={false}
+            isCorrect={null}
+            isRevealed={false}
+            onClick={mock()}
+            disabled={false}
+          />
+        </I18nProvider>,
+      )
+
+      // Before getKanaRomajiMap resolves, only the primary kana reading renders (no duplicate kana).
+      const initialKanaSpans = screen.getAllByText("みず")
+      expect(initialKanaSpans).toHaveLength(1)
+      expect(initialKanaSpans[0]).toHaveAttribute("lang", "ja")
+
+      // Secondary line renders an aria-hidden non-breaking space placeholder without lang.
+      const placeholder = container.querySelector("span[aria-hidden='true']")
+      expect(placeholder).not.toBeNull()
+      expect(placeholder?.textContent).toBe("\u00a0")
+      expect(placeholder).not.toHaveAttribute("lang")
+
+      // Populate real romaji cache and resolve the deferred promise.
+      const loadedMap = await realGetKanaRomajiMap()
+      mapReady = true
+      resolveMap(loadedMap)
+
+      // Once romaji resolves, the secondary reading renders romaji without lang="ja".
+      const romajiSpan = await screen.findByText("mizu")
+      expect(romajiSpan).not.toHaveAttribute("lang")
+      expect(screen.getAllByText("みず")).toHaveLength(1)
+
+      unmount()
+
+      // Subsequent mount resolves cached romaji synchronously on first render.
+      render(
+        <I18nProvider initialLang="es">
+          <KanjiOptionCard
+            kanji={kanjiWithEs}
+            difficulty="easy"
+            language="es"
+            isSelected={false}
+            isCorrect={null}
+            isRevealed={false}
+            onClick={mock()}
+            disabled={false}
+          />
+        </I18nProvider>,
+      )
+      const syncRomajiSpan = screen.getByText("mizu")
+      expect(syncRomajiSpan).not.toHaveAttribute("lang")
+      expect(screen.getAllByText("みず")).toHaveLength(1)
+    } finally {
+      kanaToRomajiSpy.mockRestore()
+      getKanaRomajiMapSpy.mockRestore()
+    }
+  })
+
+  it("keeps rendering '—' without lang when kanji.reading is missing and retries after a failed romaji map load", async () => {
+    const kanjiWithoutReading: KanjiEntry = {
+      char: "空",
+      reading: "",
+      meaning_en: "sky",
+      meaning_es: "cielo",
+      jlpt: "jlpt-n5",
+    }
+
+    const { unmount } = render(
       <I18nProvider initialLang="es">
         <KanjiOptionCard
-          kanji={kanjiWithEs}
+          kanji={kanjiWithoutReading}
           difficulty="easy"
           language="es"
           isSelected={false}
@@ -356,17 +445,72 @@ describe("KanjiOptionCard and KanjiGameCard fallback meaning language attributes
         />
       </I18nProvider>,
     )
+    const missingReading = screen.getByText("—")
+    expect(missingReading).not.toHaveAttribute("lang")
+    unmount()
 
-    // Before async getKanaRomajiMap resolves, both the main reading and fallback reading are kana with lang="ja".
-    const initialKanaSpans = screen.getAllByText("みず")
-    expect(initialKanaSpans).toHaveLength(2)
-    for (const span of initialKanaSpans) {
-      expect(span).toHaveAttribute("lang", "ja")
+    const realKanaToRomaji = sharedJapanese.kanaToRomaji
+    const realGetKanaRomajiMap = sharedJapanese.getKanaRomajiMap
+    let mapReady = false
+    let attempts = 0
+
+    const kanaToRomajiSpy = spyOn(sharedJapanese, "kanaToRomaji").mockImplementation((text: string) =>
+      mapReady ? realKanaToRomaji(text) : "",
+    )
+    const getKanaRomajiMapSpy = spyOn(sharedJapanese, "getKanaRomajiMap").mockImplementation(() => {
+      attempts += 1
+      if (attempts === 1) {
+        return Promise.reject(new Error("network failure"))
+      }
+      return realGetKanaRomajiMap().then((map) => {
+        mapReady = true
+        return map
+      })
+    })
+
+    try {
+      const firstRender = render(
+        <I18nProvider initialLang="es">
+          <KanjiOptionCard
+            kanji={kanjiWithEs}
+            difficulty="easy"
+            language="es"
+            isSelected={false}
+            isCorrect={null}
+            isRevealed={false}
+            onClick={mock()}
+            disabled={false}
+          />
+        </I18nProvider>,
+      )
+
+      await waitFor(() => expect(attempts).toBe(1))
+      expect(screen.getAllByText("みず")).toHaveLength(1)
+      expect(firstRender.container.querySelector("span[aria-hidden='true']")?.textContent).toBe("\u00a0")
+      firstRender.unmount()
+
+      render(
+        <I18nProvider initialLang="es">
+          <KanjiOptionCard
+            kanji={kanjiWithEs}
+            difficulty="easy"
+            language="es"
+            isSelected={false}
+            isCorrect={null}
+            isRevealed={false}
+            onClick={mock()}
+            disabled={false}
+          />
+        </I18nProvider>,
+      )
+
+      const retriedRomaji = await screen.findByText("mizu")
+      expect(retriedRomaji).not.toHaveAttribute("lang")
+      expect(attempts).toBe(2)
+    } finally {
+      kanaToRomajiSpy.mockRestore()
+      getKanaRomajiMapSpy.mockRestore()
     }
-
-    // Once romaji resolves, the secondary reading renders romaji without lang="ja".
-    const romajiSpan = await screen.findByText("mizu")
-    expect(romajiSpan).not.toHaveAttribute("lang")
   })
 
   it("tags fallback meanings and kana readings in KanjiGameCard ResultDisplay", async () => {

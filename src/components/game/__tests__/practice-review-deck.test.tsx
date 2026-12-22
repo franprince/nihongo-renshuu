@@ -1,6 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { LiveAnnouncerProvider } from "@/components/ui/live-region"
+import { KanjiPracticeClient } from "@/components/kanji/kanji-practice-client"
 import { I18nProvider } from "@/lib/i18n"
+import * as kanjiLib from "@/lib/japanese/kanji"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
@@ -34,30 +37,52 @@ function renderKanjiShell() {
   return render(
     <ThemeProvider>
       <I18nProvider initialLang="en">
-        <PracticePageShell<"kanji", KanjiEntry>
-          kind="kanji"
-          kicker="漢字の練習"
-          titleKey="kanjiTitle"
-          subtitleKey="kanjiSubtitle"
-          reviewDeck="kanji"
-          formatConfiguration={settings => settings.difficulty}
-          renderSubjectSettings={() => null}
-          renderGameCard={sessionProps => (
-            <div>
-              <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
-              <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
-              <button
-                type="button"
-                onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
-              >
-                Answer once
-              </button>
-              <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
-                Miss 月
-              </button>
-            </div>
-          )}
-        />
+        <LiveAnnouncerProvider>
+          <PracticePageShell<"kanji", KanjiEntry>
+            kind="kanji"
+            kicker="漢字の練習"
+            titleKey="kanjiTitle"
+            subtitleKey="kanjiSubtitle"
+            reviewDeck="kanji"
+            formatConfiguration={settings => settings.difficulty}
+            renderSubjectSettings={() => null}
+            renderGameCard={sessionProps => (
+              <div>
+                <span data-testid="review-size">{sessionProps.reviewQuestions?.length ?? 0}</span>
+                <span data-testid="review-chars">{sessionProps.reviewQuestions?.map(q => q.char).join(",") ?? ""}</span>
+                <button
+                  type="button"
+                  onClick={() => sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: false })}
+                >
+                  Answer once
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = sessionProps.reviewQuestions?.[0]
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: true })
+                    if (first) sessionProps.onQuestionCorrect?.(first)
+                  }}
+                >
+                  Master first
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const second = sessionProps.reviewQuestions?.[1]
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 2, correct: true })
+                    if (second) sessionProps.onQuestionCorrect?.(second)
+                  }}
+                >
+                  Master second
+                </button>
+                <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
+                  Miss 月
+                </button>
+              </div>
+            )}
+          />
+        </LiveAnnouncerProvider>
       </I18nProvider>
     </ThemeProvider>,
   )
@@ -175,9 +200,15 @@ describe("PracticePageShell review deck", () => {
         "Could not save your review deck because browser storage is full.",
       )
 
-      // Dismissing suppresses repeat background warnings during the same session
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      // Dismissing suppresses repeat background warnings during the same session and restores focus to #main-content
+      const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+      dismissBtn.focus()
+      fireEvent.click(dismissBtn)
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
+      const main = document.getElementById("main-content")
+      await waitFor(() => {
+        expect(document.activeElement === main).toBe(true)
+      })
 
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
@@ -210,6 +241,52 @@ describe("PracticePageShell review deck", () => {
       // A miss in the restarted session should resurface the warning
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(screen.getByTestId("review-deck-storage-error")).toBeTruthy()
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("announces background missed-item storage errors politely once and suppresses repeats until restart", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 1, difficulty: "easy" }))
+    let rendered!: ReturnType<typeof renderKanjiShell>
+    await act(async () => { rendered = renderKanjiShell() })
+    const politeTexts = () =>
+      Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+        slot => slot.textContent ?? "",
+      )
+    const assertiveTexts = () =>
+      Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="alert"]')).map(
+        slot => slot.textContent ?? "",
+      )
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    const expectedAnnouncement =
+      "Could not save your review deck because browser storage is full. Remove items from your review deck that you no longer need, then try again. Clearing site data would delete the entire deck."
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+      expect(assertiveTexts()).toEqual(["", ""])
+
+      // A second miss while the same warning is visible does not repeat the announcement
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+
+      // Dismissing suppresses further announcements for the session
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toEqual([expectedAnnouncement, ""])
+
+      // Restarting the session allows the warning to announce again
+      fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
+      fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
+      expect(politeTexts()).toContain(expectedAnnouncement)
     } finally {
       setMock.restore()
     }
@@ -263,5 +340,231 @@ describe("PracticePageShell review deck", () => {
 
     expect(screen.getByTestId("review-size").textContent).toBe("1")
     expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    const banner = screen.getByTestId("review-deck-banner")
+    expect(within(banner).getByText("Reviewing saved items")).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Back to practice" })).toBeTruthy()
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
+
+    // Clicking Manage during a Saved review pre-selects Saved and keeps the active review intact on close
+    fireEvent.click(within(banner).getByRole("button", { name: "Manage" }))
+    const activeDialog = await screen.findByRole("dialog")
+    expect(within(activeDialog).getByRole("button", { name: "Saved (1)" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(activeDialog).getByRole("button", { name: "All (2)" }).getAttribute("aria-pressed")).toBe("false")
+
+    fireEvent.click(within(activeDialog).getByRole("button", { name: "Close review deck" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("1")
+    expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing saved items")).toBeTruthy()
+
+    // Exiting review clears the stored filter
+    fireEvent.click(within(screen.getByTestId("review-deck-banner")).getByRole("button", { name: "Back to practice" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const afterExitDialog = await screen.findByRole("dialog")
+    expect(within(afterExitDialog).getByRole("button", { name: "All (2)" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("renders localized active review banner and progress badge copy in en, es, and ja", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    const cases = [
+      { lang: "en" as const, source: "saved" as const, banner: "Reviewing saved items", badge: "Reviewing saved", manage: "Manage" },
+      { lang: "en" as const, source: "missed" as const, banner: "Reviewing missed items", badge: "Reviewing missed", manage: "Manage" },
+      { lang: "es" as const, source: "saved" as const, banner: "Repasando elementos guardados", badge: "Repasando guardados", manage: "Gestionar" },
+      { lang: "es" as const, source: "missed" as const, banner: "Repasando elementos fallados", badge: "Repasando fallados", manage: "Gestionar" },
+      { lang: "ja" as const, source: "saved" as const, banner: "保存した項目を復習中", badge: "保存項目を復習中", manage: "管理" },
+      { lang: "ja" as const, source: "missed" as const, banner: "間違えた項目を復習中", badge: "間違いを復習中", manage: "管理" },
+    ]
+
+    for (const testCase of cases) {
+      window.history.replaceState(null, "", `/kanji?review=1&source=${testCase.source}`)
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang={testCase.lang}>
+              <PracticePageShell<"kanji", KanjiEntry>
+                kind="kanji"
+                kicker="漢字の練習"
+                titleKey="kanjiTitle"
+                subtitleKey="kanjiSubtitle"
+                reviewDeck="kanji"
+                formatConfiguration={settings => settings.difficulty}
+                renderSubjectSettings={() => null}
+                renderGameCard={() => <div />}
+              />
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      const banner = screen.getByTestId("review-deck-banner")
+      expect(within(banner).getByText(testCase.banner)).toBeTruthy()
+      expect(within(banner).getByRole("button", { name: testCase.manage })).toBeTruthy()
+      expect(screen.getByTestId("session-progress").textContent).toContain(testCase.badge)
+      expect(window.location.search).toBe("")
+      cleanup()
+    }
+  })
+
+  it("requires inline confirmation in ReviewDeckManagerDialog when launching review during an active session", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(within(dialog).getByRole("button", { name: "Review now (2)" })).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "End session & review" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+  })
+
+  it("reconciles active deck review when removing an item or clearing the deck mid-review", async () => {
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByTestId("review-chars").textContent).toBe("水,日")
+
+    // Remove 水 mid-review -> review restarts immediately with only 日
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove 水 from review deck" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("review-size").textContent).toBe("1")
+      expect(screen.getByTestId("review-chars").textContent).toBe("日")
+    })
+
+    // Clear the remaining deck mid-review -> exits review cleanly and hides banner
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear deck" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes, clear deck" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("review-size").textContent).toBe("0")
+      expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+    })
+  })
+
+  it("does not reset an active deck review when mastering missed items and preserves SessionSummaryCard on completion", async () => {
+    saveReviewItem("kanji", entry("日"), "missed", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+    // Mastering first missed item removes it from storage without resetting the active review
+    fireEvent.click(screen.getByRole("button", { name: "Master first" }))
+    expect(readReviewDeck("kanji")).toHaveLength(1)
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+    // Mastering final missed item empties storage and shows SessionSummaryCard
+    fireEvent.click(screen.getByRole("button", { name: "Master second" }))
+    expect(readReviewDeck("kanji")).toHaveLength(0)
+    expect(screen.getByText("Session complete")).toBeTruthy()
+  })
+
+  it("updates KanjiPracticeClient header configuration and subtitle during review and restores them on exit", async () => {
+    const mockKanji: KanjiEntry[] = [
+      { char: "日", reading: "ひ", meaning_en: "sun", jlpt: "jlpt-n5" },
+      { char: "月", reading: "つき", meaning_en: "moon", jlpt: "jlpt-n5" },
+      { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" },
+    ]
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockResolvedValue(mockKanji)
+    saveReviewItem("kanji", mockKanji[0]!, "saved", 1)
+
+    try {
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang="en">
+              <LiveAnnouncerProvider>
+                <KanjiPracticeClient />
+              </LiveAnnouncerProvider>
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      expect(screen.getByText("Easy · N5")).toBeTruthy()
+      expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
+      expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+      })
+
+      expect(screen.getByText("Review Deck · Kanji")).toBeTruthy()
+      expect(
+        screen.getByText(
+          "Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.",
+        ),
+      ).toBeTruthy()
+      expect(screen.queryByText("Easy · N5")).toBeNull()
+      expect(screen.queryByText("Match the kanji with its reading")).toBeNull()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Back to practice" }))
+      })
+
+      expect(screen.getByText("Easy · N5")).toBeTruthy()
+      expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
+      expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
+
+      // Verify localized review header labels in es and ja
+      const localizedCases = [
+        {
+          lang: "es" as const,
+          config: "Mazo de repaso · Kanji",
+          subtitle:
+            "Mazo de repaso: Elige la lectura correcta (1, 2 o 3) para tus kanji guardados y fallados y presiona Enter para continuar.",
+        },
+        {
+          lang: "ja" as const,
+          config: "復習デッキ · 漢字",
+          subtitle: "復習デッキ: 保存・間違えた漢字の読み方を1・2・3キーで選び、Enterキーで次へ進みます。",
+        },
+      ]
+
+      for (const testCase of localizedCases) {
+        cleanup()
+        window.history.replaceState(null, "", "/kanji?review=1")
+        await act(async () => {
+          render(
+            <ThemeProvider>
+              <I18nProvider initialLang={testCase.lang}>
+                <LiveAnnouncerProvider>
+                  <KanjiPracticeClient />
+                </LiveAnnouncerProvider>
+              </I18nProvider>
+            </ThemeProvider>,
+          )
+        })
+
+        expect(screen.getByText(testCase.config)).toBeTruthy()
+        expect(screen.getByText(testCase.subtitle)).toBeTruthy()
+      }
+    } finally {
+      loadSpy.mockRestore()
+    }
   })
 })

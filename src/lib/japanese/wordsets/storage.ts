@@ -6,7 +6,14 @@ import {
   encodeBinaryWordset,
   type TransferWordSets,
 } from "./compact"
-import type { DatasetLanguage, StoredWordsetEnvelope, WordsetStorage, WordSets } from "./contracts"
+import type {
+  DatasetLanguage,
+  StoredWordsetEnvelope,
+  WordsetAssetFormat,
+  WordsetStorage,
+  WordsetTier,
+  WordSets,
+} from "./contracts"
 import { WordsetError } from "./errors"
 import { getWordsetCacheKey } from "./policy"
 import { validateWordset, validateWordsetForTransfer } from "./validation"
@@ -31,10 +38,15 @@ export const hasValidEnvelopeShape = (value: unknown): value is StoredWordsetEnv
   Number(value.version) > 0 &&
   (value.assetChecksum === undefined ||
     (typeof value.assetChecksum === "string" && /^[a-f0-9]{64}$/.test(value.assetChecksum))) &&
+  (value.tier === undefined || value.tier === "full" || value.tier === "mobile") &&
   isUint8Array(value.bytes) &&
   value.bytes.byteLength > 0
 
-export function createWordsetEnvelope(data: TransferWordSets, bytes?: Uint8Array): StoredWordsetEnvelope {
+export function createWordsetEnvelope(
+  data: TransferWordSets,
+  bytes?: Uint8Array,
+  tier?: WordsetTier,
+): StoredWordsetEnvelope {
   const payloadBytes = bytes ?? encodeBinaryWordset(data)
   const envelope: StoredWordsetEnvelope = {
     format: STORED_WORDSET_FORMAT,
@@ -43,6 +55,9 @@ export function createWordsetEnvelope(data: TransferWordSets, bytes?: Uint8Array
   }
   if (data.assetChecksum !== undefined) {
     envelope.assetChecksum = data.assetChecksum
+  }
+  if (tier !== undefined) {
+    envelope.tier = tier
   }
   return envelope
 }
@@ -127,9 +142,15 @@ export const indexedDbStorage: WordsetStorage = {
   remove: async lang => { await cacheTransaction(lang, "readwrite", (store, key) => store.delete(key)) },
 }
 
+export type DownloadedWordsetMetadata = {
+  version: number
+  checksum: string
+  format?: WordsetAssetFormat
+}
+
 function decodeDownloadedBytesWith<T extends TransferWordSets>(
   bytes: Uint8Array,
-  metadata: { version: number; checksum: string },
+  metadata: DownloadedWordsetMetadata,
   validate: (parsed: unknown) => T,
 ): { data: T; envelope: StoredWordsetEnvelope } {
   let parsed: unknown
@@ -149,14 +170,39 @@ function decodeDownloadedBytesWith<T extends TransferWordSets>(
 
 export function decodeDownloadedBytesToBinary(
   bytes: Uint8Array,
-  metadata: { version: number; checksum: string },
+  metadata: DownloadedWordsetMetadata,
 ): StoredWordsetEnvelope {
+  if (metadata.format === COMPACT_WORDSET_BINARY_FORMAT) {
+    decodeBinaryWordsetLazy(bytes, {
+      version: metadata.version,
+      assetChecksum: metadata.checksum,
+    })
+    return {
+      format: STORED_WORDSET_FORMAT,
+      version: metadata.version,
+      assetChecksum: metadata.checksum,
+      bytes,
+    }
+  }
   return decodeDownloadedBytesWith(bytes, metadata, validateWordsetForTransfer).envelope
 }
 
 export function decodeDownloadedBytesSync(
   bytes: Uint8Array,
-  metadata: { version: number; checksum: string },
+  metadata: DownloadedWordsetMetadata,
 ): { data: WordSets; envelope: StoredWordsetEnvelope } {
+  if (metadata.format === COMPACT_WORDSET_BINARY_FORMAT) {
+    const data = decodeBinaryWordsetLazy(bytes, {
+      version: metadata.version,
+      assetChecksum: metadata.checksum,
+    })
+    const envelope: StoredWordsetEnvelope = {
+      format: STORED_WORDSET_FORMAT,
+      version: data.version,
+      assetChecksum: metadata.checksum,
+      bytes,
+    }
+    return { data, envelope }
+  }
   return decodeDownloadedBytesWith(bytes, metadata, validateWordset)
 }

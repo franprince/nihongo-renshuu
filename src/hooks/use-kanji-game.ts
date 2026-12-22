@@ -37,6 +37,8 @@ export interface UseKanjiGameReturn {
     handleSkip: () => void
 }
 
+const VALID_JLPT_LEVELS = new Set(["n5", "n4", "n3", "n2", "n1"])
+
 function getLevelsForDifficulty(difficulty: KanjiDifficulty): string[] {
     switch (difficulty) {
         case "easy":
@@ -46,6 +48,38 @@ function getLevelsForDifficulty(difficulty: KanjiDifficulty): string[] {
         case "hard":
             return ["n5", "n4", "n3", "n2", "n1"]
     }
+}
+
+export function parseKanjiJlptLevel(jlpt?: string): string | null {
+    if (!jlpt) return null
+    const normalized = jlpt.trim().toLowerCase().replace(/^jlpt-/, "")
+    return VALID_JLPT_LEVELS.has(normalized) ? normalized : null
+}
+
+function getLevelsToLoad(difficulty: KanjiDifficulty, reviewQuestions?: readonly KanjiEntry[]): string[] {
+    const levels = getLevelsForDifficulty(difficulty)
+    if (!reviewQuestions?.length) return levels
+    const reviewLevels = reviewQuestions
+        .map(entry => parseKanjiJlptLevel(entry.jlpt))
+        .filter((level): level is string => level !== null)
+    return [...new Set([...levels, ...reviewLevels])]
+}
+
+function getKanjiOptions(
+    list: KanjiEntry[],
+    correct: KanjiEntry,
+    matchJlptLevel: boolean,
+    count = 3,
+): KanjiEntry[] {
+    if (matchJlptLevel) {
+        const level = parseKanjiJlptLevel(correct.jlpt)
+        if (level) {
+            const sameLevel = list.filter(entry => parseKanjiJlptLevel(entry.jlpt) === level)
+            const options = getRandomOptions(sameLevel, correct, count)
+            if (options.length === count) return options
+        }
+    }
+    return getRandomOptions(list, correct, count)
 }
 
 export function useKanjiGame({
@@ -63,10 +97,11 @@ export function useKanjiGame({
         difficulty === "easy" &&
         !reviewQuestions?.length
     )
+    const levelsKey = getLevelsToLoad(difficulty, reviewQuestions).join(",")
     const [failed, setFailed] = useState(false)
     const [attempt, setAttempt] = useState(0)
-    const [kanjiPool, setKanjiPool] = useState<{ difficulty: KanjiDifficulty; entries: KanjiEntry[] } | null>(null)
-    const kanjiSet = kanjiPool?.difficulty === difficulty ? kanjiPool.entries : null
+    const [kanjiPool, setKanjiPool] = useState<{ levelsKey: string; entries: KanjiEntry[] } | null>(null)
+    const kanjiSet = kanjiPool?.levelsKey === levelsKey ? kanjiPool.entries : null
     const [loaded, setLoaded] = useState<{ sessionId: number; difficulty: KanjiDifficulty; id: number } | null>(() =>
         canUseInitial ? { sessionId, difficulty: "easy", id: 1 } : null,
     )
@@ -125,9 +160,12 @@ export function useKanjiGame({
         }
 
         const id = isBackgroundPrefetch ? request.current : ++request.current
+        const levelsToLoad = getLevelsToLoad(difficulty, reviewQuestions)
+        const effectLevelsKey = levelsToLoad.join(",")
+        const isReview = Boolean(reviewQuestions?.length)
         let active = true
 
-        loadKanjiByLevels(getLevelsForDifficulty(difficulty))
+        loadKanjiByLevels(levelsToLoad)
             .then(list => list.filter(k => k.reading))
             .then(list => {
                 if (!active) return
@@ -135,7 +173,7 @@ export function useKanjiGame({
 
                 if (isBackgroundPrefetch) {
                     backgroundErrorRef.current = false
-                    setKanjiPool({ difficulty, entries: list })
+                    setKanjiPool({ levelsKey: effectLevelsKey, entries: list })
                     const pending = pendingAdvanceRef.current
                     if (pending && pending.sessionId === sessionId && pending.difficulty === difficulty) {
                         pendingAdvanceRef.current = null
@@ -152,9 +190,9 @@ export function useKanjiGame({
                 reviewIndex.current = 0
                 const nextKanji = reviewQuestions?.[0] ?? getRandomKanji(list)
                 setFailed(false)
-                setKanjiPool({ difficulty, entries: list })
+                setKanjiPool({ levelsKey: effectLevelsKey, entries: list })
                 setCurrentKanji(nextKanji)
-                setOptions(getRandomOptions(list, nextKanji, 3))
+                setOptions(getKanjiOptions(list, nextKanji, isReview, 3))
                 setSelectedOption(null)
                 setLoaded({ sessionId, difficulty, id })
             })
@@ -189,9 +227,10 @@ export function useKanjiGame({
                 return
             }
             reviewIndex.current += 1
-            const newKanji = reviewQuestions?.length ? reviewQuestions[reviewIndex.current % reviewQuestions.length]! : getRandomKanji(kanjiSet, exclude ?? undefined)
+            const isReview = Boolean(reviewQuestions?.length)
+            const newKanji = isReview ? reviewQuestions![reviewIndex.current % reviewQuestions!.length]! : getRandomKanji(kanjiSet, exclude ?? undefined)
             setCurrentKanji(newKanji)
-            setOptions(getRandomOptions(kanjiSet, newKanji, 3))
+            setOptions(getKanjiOptions(kanjiSet, newKanji, isReview, 3))
             setSelectedOption(null)
             setLoaded({ sessionId, difficulty, id: ++request.current })
         },

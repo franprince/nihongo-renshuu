@@ -74,6 +74,17 @@ export async function fetchDeepLJson(
   return { ok: true, data }
 }
 
+/** Synchronously returns a cached DeepL response on a warm OriginCache hit, or `null` on a miss. */
+export function getCachedDeepLResponse<T>(
+  cache: OriginCache<CachedDeepLResult<T>>,
+  cacheKey: string,
+  headers: HeadersInit,
+): Response | null {
+  const cached = cache.get(cacheKey)
+  if (!cached?.ok) return null
+  return Response.json(cached.body, { headers })
+}
+
 /** Runs a cached DeepL lookup and converts its outcome into an HTTP response, returning `no-store` on abort. */
 export async function respondCachedDeepL<T>(
   cache: OriginCache<CachedDeepLResult<T>>,
