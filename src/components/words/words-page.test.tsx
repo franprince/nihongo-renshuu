@@ -647,4 +647,90 @@ describe("Words review deck source filtering", () => {
             localStorage.clear()
         }
     })
+
+    it("guards in-progress dialog review launch and reconciles mid-review removal, clear, and mastery on /words", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        const missedWord = { kana: "ぎゅう", romaji: "gyuu", type: "hiragana" as const, groups: [] }
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+        saveReviewItem("words", { word: missedWord, options: null }, "missed", 2)
+
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
+
+            // Answer once so the regular session is in progress
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "aiu" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+            await waitFor(() => expect(screen.getByRole("progressbar").getAttribute("value")).toBe("1"))
+
+            // Open Manage dialog and verify inline confirmation is required
+            fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+            const dialog = await screen.findByRole("dialog")
+            fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+            expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+            expect(screen.getByTestId("question-display").textContent).toBe("あいう")
+
+            // Confirm to start review (newest item ぎゅう renders first)
+            fireEvent.click(within(dialog).getByRole("button", { name: "End session & review" }))
+            await waitFor(() => {
+                expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
+            })
+            expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+            // Master missed word ぎゅう -> removed from storage without resetting the active review
+            const reviewInput = screen.getByRole("textbox")
+            fireEvent.change(reviewInput, { target: { value: "gyuu" } })
+            fireEvent.keyDown(reviewInput, { key: "Enter" })
+            await waitFor(() => expect(screen.getByText("1 rounds left")).toBeTruthy())
+            fireEvent.click(screen.getByRole("button", { name: en.nextWord }))
+            await waitFor(() => {
+                expect(screen.getByTestId("question-display").textContent).toBe("わたし")
+            })
+
+            // Re-add a second item and remove the active item via Manage dialog -> review reconciles
+            act(() => {
+                saveReviewItem("words", { word: missedWord, options: null }, "missed", 3)
+            })
+            fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+            const activeDialog = await screen.findByRole("dialog")
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Remove わたし from review deck" }))
+
+            await waitFor(() => {
+                expect(screen.queryByTestId("review-deck-banner")).toBeTruthy()
+                expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
+            })
+
+            // Clear the deck mid-review -> exits review cleanly and hides ReviewDeckBanner
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Clear deck" }))
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Yes, clear deck" }))
+
+            await waitFor(() => {
+                expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+                expect(screen.getByTestId("question-display").textContent).toBe("あいう")
+            })
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
 })

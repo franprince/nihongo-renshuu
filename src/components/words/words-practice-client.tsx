@@ -120,7 +120,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     onPersistMissed,
     onPersistMastered: removeMissedWord,
   })
-  const { startReviewWith, resetSession, updatePacing } = session
+  const { startReviewWith, resetSession, updatePacing, syncDeckReview } = session
   useEffect(() => {
     resetDismissal()
   }, [session.sessionId, resetDismissal])
@@ -182,9 +182,21 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     setIncorrectChars(new Map())
   }, [resetDismissal, resetSession])
 
+  const clearIncorrectChars = useCallback(() => {
+    setIncorrectChars(new Map())
+  }, [])
+
   const exitReview = useCallback(() => {
     reset(settings.playMode, settings.targetCount)
   }, [reset, settings.playMode, settings.targetCount])
+
+  useEffect(() => {
+    if (!session.reviewing || session.reviewSource !== "deck" || session.sessionComplete) return
+    syncDeckReview(filterReviewDeckQuestions(deckItems, session.reviewItemSource), {
+      onEmpty: exitReview,
+      onRestart: clearIncorrectChars,
+    })
+  }, [session.reviewing, session.reviewSource, session.reviewItemSource, session.sessionComplete, deckItems, syncDeckReview, exitReview, clearIncorrectChars])
 
   const openManager = useCallback(() => setManagerOpen(true), [])
   const openSettings = useCallback(() => setSettingsOpen(true), [])
@@ -243,6 +255,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
         onOpenChange={setManagerOpen}
         kind="words"
         initialFilter={session.reviewItemSource ?? "all"}
+        inProgress={session.answeredCount > 0 && !session.sessionComplete}
         onStartReview={startDeckReviewFromDialog}
       />
     )}
