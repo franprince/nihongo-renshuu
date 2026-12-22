@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { ArrowLeft } from "lucide-react"
 import { ReviewDeckErrorNotice } from "@/components/game/review-deck-error-notice"
 import { Button } from "@/components/ui/button"
@@ -23,6 +23,107 @@ export interface StudyBridgeBarProps {
   fromModule?: StudyBridgeSource
   onNavigate?: (href: string) => void
   onDockActiveChange?: (active: boolean) => void
+}
+
+type StudyBridgeActionsVariant = "inline" | "dock"
+
+interface StudyBridgeActionsProps {
+  variant: StudyBridgeActionsVariant
+  totalCount: number
+  wordsCount: number
+  kanjiCount: number
+  wordsLinkRef: RefObject<HTMLAnchorElement | null>
+  kanjiLinkRef: RefObject<HTMLAnchorElement | null>
+  manageButtonRef: RefObject<HTMLButtonElement | null>
+  onOpenManager: (trigger: HTMLButtonElement | null) => void
+}
+
+const STUDY_BRIDGE_ACTIONS_STYLES: Record<
+  StudyBridgeActionsVariant,
+  {
+    container: string
+    summary: string
+    wordsLink: string
+    kanjiLinkBase: string
+    manageButton: string
+  }
+> = {
+  inline: {
+    container: "ml-auto flex flex-wrap items-center gap-2.5",
+    summary: "text-xs font-medium text-muted-foreground",
+    wordsLink:
+      "inline-flex min-h-8 items-center rounded-lg border border-primary bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft",
+    kanjiLinkBase:
+      "inline-flex min-h-8 items-center rounded-lg border px-3 py-1.5 text-xs transition",
+    manageButton: "h-auto min-h-8 rounded-lg px-3 py-1.5 text-xs font-semibold",
+  },
+  dock: {
+    container: "flex flex-wrap items-center justify-center gap-2 sm:gap-2.5",
+    summary: "whitespace-nowrap pr-0.5 text-xs font-medium text-muted-foreground",
+    wordsLink:
+      "inline-flex min-h-8 items-center whitespace-nowrap rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft",
+    kanjiLinkBase:
+      "inline-flex min-h-8 items-center whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs transition",
+    manageButton:
+      "h-auto min-h-8 rounded-full bg-secondary/40 px-3.5 py-1.5 text-xs font-semibold hover:bg-secondary",
+  },
+}
+
+function StudyBridgeActions({
+  variant,
+  totalCount,
+  wordsCount,
+  kanjiCount,
+  wordsLinkRef,
+  kanjiLinkRef,
+  manageButtonRef,
+  onOpenManager,
+}: StudyBridgeActionsProps) {
+  const { t } = useI18n()
+  const styles = STUDY_BRIDGE_ACTIONS_STYLES[variant]
+
+  return (
+    <div className={styles.container}>
+      <span className={styles.summary}>
+        {t("reviewDeck.summary", { count: totalCount })}
+      </span>
+      {wordsCount > 0 && (
+        <Link
+          ref={wordsLinkRef}
+          href="/words?review=1"
+          className={styles.wordsLink}
+        >
+          {t("reviewDeck.practiceWords", { count: wordsCount })}
+        </Link>
+      )}
+      {kanjiCount > 0 && (
+        <Link
+          ref={kanjiLinkRef}
+          href="/kanji?review=1"
+          className={`${styles.kanjiLinkBase} ${
+            wordsCount === 0
+              ? "border-primary bg-primary-soft font-semibold text-primary-soft-foreground hover:bg-primary-soft"
+              : "border-border bg-card font-medium text-foreground hover:bg-secondary"
+          }`}
+        >
+          {t("reviewDeck.practiceKanji", { count: kanjiCount })}
+        </Link>
+      )}
+      <Button
+        ref={manageButtonRef}
+        type="button"
+        variant="outline"
+        size="sm"
+        className={styles.manageButton}
+        onClick={() => onOpenManager(manageButtonRef.current)}
+        onPointerEnter={preloadReviewDeckManagerDialog}
+        onPointerDown={preloadReviewDeckManagerDialog}
+        onFocus={preloadReviewDeckManagerDialog}
+      >
+        {t("reviewDeck.manage")}
+      </Button>
+    </div>
+  )
 }
 
 export function StudyBridgeBar({ fromModule, onNavigate, onDockActiveChange }: StudyBridgeBarProps) {
@@ -146,46 +247,16 @@ export function StudyBridgeBar({ fromModule, onNavigate, onDockActiveChange }: S
               </div>
 
               {totalCount > 0 && (
-                <div className="ml-auto flex flex-wrap items-center gap-2.5">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {t("reviewDeck.summary", { count: totalCount })}
-                  </span>
-                  {wordsCount > 0 && (
-                    <Link
-                      ref={practiceWordsLinkRef}
-                      href="/words?review=1"
-                      className="inline-flex min-h-8 items-center rounded-lg border border-primary bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft"
-                    >
-                      {t("reviewDeck.practiceWords", { count: wordsCount })}
-                    </Link>
-                  )}
-                  {kanjiCount > 0 && (
-                    <Link
-                      ref={practiceKanjiLinkRef}
-                      href="/kanji?review=1"
-                      className={`inline-flex min-h-8 items-center rounded-lg border px-3 py-1.5 text-xs transition ${
-                        wordsCount === 0
-                          ? "border-primary bg-primary-soft font-semibold text-primary-soft-foreground hover:bg-primary-soft"
-                          : "border-border bg-card font-medium text-foreground hover:bg-secondary"
-                      }`}
-                    >
-                      {t("reviewDeck.practiceKanji", { count: kanjiCount })}
-                    </Link>
-                  )}
-                  <Button
-                    ref={manageButtonRef}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-auto min-h-8 rounded-lg px-3 py-1.5 text-xs font-semibold"
-                    onClick={() => openManager(manageButtonRef.current)}
-                    onPointerEnter={preloadReviewDeckManagerDialog}
-                    onPointerDown={preloadReviewDeckManagerDialog}
-                    onFocus={preloadReviewDeckManagerDialog}
-                  >
-                    {t("reviewDeck.manage")}
-                  </Button>
-                </div>
+                <StudyBridgeActions
+                  variant="inline"
+                  totalCount={totalCount}
+                  wordsCount={wordsCount}
+                  kanjiCount={kanjiCount}
+                  wordsLinkRef={practiceWordsLinkRef}
+                  kanjiLinkRef={practiceKanjiLinkRef}
+                  manageButtonRef={manageButtonRef}
+                  onOpenManager={openManager}
+                />
               )}
             </div>
           )}
@@ -218,46 +289,16 @@ export function StudyBridgeBar({ fromModule, onNavigate, onDockActiveChange }: S
             }`}
           >
             {totalCount > 0 && (
-              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-                <span className="whitespace-nowrap pr-0.5 text-xs font-medium text-muted-foreground">
-                  {t("reviewDeck.summary", { count: totalCount })}
-                </span>
-                {wordsCount > 0 && (
-                  <Link
-                    ref={dockPracticeWordsLinkRef}
-                    href="/words?review=1"
-                    className="inline-flex min-h-8 items-center whitespace-nowrap rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft"
-                  >
-                    {t("reviewDeck.practiceWords", { count: wordsCount })}
-                  </Link>
-                )}
-                {kanjiCount > 0 && (
-                  <Link
-                    ref={dockPracticeKanjiLinkRef}
-                    href="/kanji?review=1"
-                    className={`inline-flex min-h-8 items-center whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs transition ${
-                      wordsCount === 0
-                        ? "border-primary bg-primary-soft font-semibold text-primary-soft-foreground hover:bg-primary-soft"
-                        : "border-border bg-card font-medium text-foreground hover:bg-secondary"
-                    }`}
-                  >
-                    {t("reviewDeck.practiceKanji", { count: kanjiCount })}
-                  </Link>
-                )}
-                <Button
-                  ref={dockManageButtonRef}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-auto min-h-8 rounded-full bg-secondary/40 px-3.5 py-1.5 text-xs font-semibold hover:bg-secondary"
-                  onClick={() => openManager(dockManageButtonRef.current)}
-                  onPointerEnter={preloadReviewDeckManagerDialog}
-                  onPointerDown={preloadReviewDeckManagerDialog}
-                  onFocus={preloadReviewDeckManagerDialog}
-                >
-                  {t("reviewDeck.manage")}
-                </Button>
-              </div>
+              <StudyBridgeActions
+                variant="dock"
+                totalCount={totalCount}
+                wordsCount={wordsCount}
+                kanjiCount={kanjiCount}
+                wordsLinkRef={dockPracticeWordsLinkRef}
+                kanjiLinkRef={dockPracticeKanjiLinkRef}
+                manageButtonRef={dockManageButtonRef}
+                onOpenManager={openManager}
+              />
             )}
 
             {storageError && (

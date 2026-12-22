@@ -754,4 +754,156 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       globalThis.IntersectionObserver = originalObserver
     }
   })
+
+  it("applies kanji-only primary emphasis styling and restores Manage focus identically in inline and docked variants", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+              <KanjiDetails char="私" onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const saveButtons = screen.getAllByRole("button", { name: "Save to review" })
+      // Save only kanji (wordsCount === 0, kanjiCount === 1)
+      fireEvent.click(saveButtons[1]!)
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const entry = observersByTarget.get(inlineBar)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: false,
+              intersectionRatio: 0,
+              boundingClientRect: {
+                top: -168,
+                bottom: -120,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: -168,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+
+      const dock = await screen.findByTestId("study-bridge-dock")
+
+      // Both inline and dock kanji links use primary emphasis when wordsCount === 0
+      const inlineKanjiLink = within(inlineBar).getByRole("link", { name: "Practice kanji (1)" })
+      const dockKanjiLink = within(dock).getByRole("link", { name: "Practice kanji (1)" })
+      for (const link of [inlineKanjiLink, dockKanjiLink]) {
+        expect(link.className).toContain("border-primary")
+        expect(link.className).toContain("bg-primary-soft")
+        expect(link.className).toContain("font-semibold")
+        expect(link.className).not.toContain("border-border")
+      }
+      expect(inlineKanjiLink.className).toContain("rounded-lg")
+      expect(dockKanjiLink.className).toContain("rounded-full")
+
+      // Inline Manage button opens dialog and restores focus to inline Manage button
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      inlineManageBtn.focus()
+      fireEvent.click(inlineManageBtn)
+      const inlineDialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(inlineDialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === inlineManageBtn).toBe(true)
+      })
+
+      // Dock Manage button opens dialog and restores focus to dock Manage button
+      const dockManageBtn = within(dock).getByRole("button", { name: "Manage" })
+      dockManageBtn.focus()
+      fireEvent.click(dockManageBtn)
+      const dockDialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(dockDialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === dockManageBtn).toBe(true)
+      })
+
+      // Saving a word switches both inline and dock kanji links back to secondary styling
+      fireEvent.click(saveButtons[0]!)
+      for (const link of [inlineKanjiLink, dockKanjiLink]) {
+        expect(link.className).toContain("border-border")
+        expect(link.className).toContain("bg-card")
+        expect(link.className).toContain("font-medium")
+        expect(link.className).not.toContain("border-primary")
+      }
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
 })

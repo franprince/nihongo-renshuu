@@ -50,7 +50,6 @@
   "reader.translation.openIn": "Open in {provider}",
   "reader.translation.translatedBy": "Translated by {provider}",
   "reader.translation.translating": "Translating",
-  "reader.translation.error": "Couldn’t translate: {message}.",
   "reader.translation.copy": "Copy translation",
   "reader.transcription.copyHiragana": "Copy hiragana",
   "reader.transcription.copyKatakana": "Copy katakana",

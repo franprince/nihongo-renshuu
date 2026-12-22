@@ -129,9 +129,9 @@ function CoreInterpolationProbe() {
   return (
     <div>
       <output data-testid="core-loading">{String(isLoading)}</output>
-      <output data-testid="core-left">{t("questionsLeft", { count: 5 })}</output>
+      <output data-testid="core-left">{t("roundsLeft", { count: 5 })}</output>
       <output data-testid="core-progress">{t("practice.questionProgress", { current: 3, total: 10 })}</output>
-      <output data-testid="core-unmatched">{t("questionsLeft", {})}</output>
+      <output data-testid="core-unmatched">{t("roundsLeft", {})}</output>
     </div>
   )
 }
@@ -145,7 +145,7 @@ function ReaderInterpolationProbe() {
       <output data-testid="strokes">{t("reader.kanji.strokes", { count: 12 })}</output>
       <output data-testid="char">{t("reader.kanji.strokeOrderOf", { char: "読" })}</output>
       <output data-testid="provider">{t("reader.translation.translatedBy", { provider: "DeepL" })}</output>
-      <output data-testid="error">{t("reader.translation.error", { message: "quota reached" })}</output>
+      <output data-testid="open-in">{t("reader.translation.openIn", { provider: "DeepL" })}</output>
       <output data-testid="unmatched">{t("reader.kanji.strokes", {})}</output>
       <button onClick={() => setLang("en")}>Switch EN</button>
       <button onClick={() => setLang("ja")}>Switch JA</button>
@@ -162,8 +162,8 @@ describe("t interpolation", () => {
       </I18nProvider>
     )
     expect(screen.getByTestId("core-loading")).toHaveTextContent("false")
-    expect(screen.getByTestId("core-left")).toHaveTextContent("Quedan 5")
-    expect(screen.getByTestId("core-unmatched")).toHaveTextContent("Quedan {count}")
+    expect(screen.getByTestId("core-left")).toHaveTextContent("Quedan 5 rondas")
+    expect(screen.getByTestId("core-unmatched")).toHaveTextContent("Quedan {count} rondas")
 
     rerender(
       <I18nProvider initialLang="en">
@@ -177,7 +177,7 @@ describe("t interpolation", () => {
       </I18nProvider>
     )
     await waitFor(() => expect(enView.getAllByTestId("core-loading")[1]).toHaveTextContent("false"))
-    expect(enView.getAllByTestId("core-left")[1]).toHaveTextContent("5 left")
+    expect(enView.getAllByTestId("core-left")[1]).toHaveTextContent("5 rounds left")
     expect(enView.getAllByTestId("core-progress")[1]).toHaveTextContent("3 of 10 completed")
   })
 
@@ -193,18 +193,20 @@ describe("t interpolation", () => {
     expect(screen.getByTestId("strokes")).toHaveTextContent("12 trazos")
     expect(screen.getByTestId("char")).toHaveTextContent("Orden de trazos de 読")
     expect(screen.getByTestId("provider")).toHaveTextContent("Traducido por DeepL")
-    expect(screen.getByTestId("error")).toHaveTextContent("No se pudo traducir: quota reached.")
+    expect(screen.getByTestId("open-in")).toHaveTextContent("Abrir en DeepL")
     expect(screen.getByTestId("unmatched")).toHaveTextContent("{count} trazos")
 
     act(() => screen.getByText("Switch EN").click())
     await waitFor(() => expect(screen.getByTestId("strokes")).toHaveTextContent("12 strokes"))
     expect(screen.getByTestId("char")).toHaveTextContent("Stroke order of 読")
     expect(screen.getByTestId("provider")).toHaveTextContent("Translated by DeepL")
+    expect(screen.getByTestId("open-in")).toHaveTextContent("Open in DeepL")
 
     act(() => screen.getByText("Switch JA").click())
     await waitFor(() => expect(screen.getByTestId("strokes")).toHaveTextContent("12画"))
     expect(screen.getByTestId("char")).toHaveTextContent("「読」の書き順")
     expect(screen.getByTestId("provider")).toHaveTextContent("DeepLによる翻訳")
+    expect(screen.getByTestId("open-in")).toHaveTextContent("DeepLで開く")
   })
 })
 
@@ -223,7 +225,7 @@ describe("stored language preload", () => {
       </I18nProvider>
     )
     expect(screen.getByTestId("core-loading")).toHaveTextContent("false")
-    expect(screen.getByTestId("core-left")).toHaveTextContent(ja.questionsLeft.replace("{count}", "5"))
+    expect(screen.getByTestId("core-left")).toHaveTextContent(ja.roundsLeft.replace("{count}", "5"))
     expect(screen.getByTestId("loading")).toHaveTextContent("false")
     expect(screen.getByTestId("strokes")).toHaveTextContent("12画")
   })
