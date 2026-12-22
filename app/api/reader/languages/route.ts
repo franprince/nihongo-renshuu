@@ -4,7 +4,7 @@
 import { FALLBACK_LANGUAGES } from '@/features/reader/lib/languages'
 
 import { abortedResponse, createOriginCache } from '../cache'
-import { type CachedDeepLResult, fetchDeepLJson, respondCachedDeepL } from '../deepl'
+import { type CachedDeepLResult, fetchDeepLJson, getCachedDeepLResponse, respondCachedDeepL } from '../deepl'
 import { checkRateLimit, hasUnexpectedParams, type RateLimitRule } from '../rateLimit'
 
 const CACHE_HEADERS = { 'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800' }
@@ -39,12 +39,15 @@ export async function GET(request?: Request): Promise<Response> {
 
   if (request?.signal?.aborted) return abortedResponse()
 
+  const cacheKey = key.endsWith(':fx') ? 'deepl-languages:free' : 'deepl-languages:pro'
+  const cached = getCachedDeepLResponse(languagesCache, cacheKey, CACHE_HEADERS)
+  if (cached) return cached
+
   const limited = await checkRateLimit(request, LANGUAGES_LIMIT)
   if (limited) return limited
 
   if (request?.signal?.aborted) return abortedResponse()
 
-  const cacheKey = key.endsWith(':fx') ? 'deepl-languages:free' : 'deepl-languages:pro'
   return respondCachedDeepL(
     languagesCache,
     cacheKey,
