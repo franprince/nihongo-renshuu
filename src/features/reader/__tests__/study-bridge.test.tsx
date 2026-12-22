@@ -1,8 +1,9 @@
-import { Profiler } from "react"
+import { Profiler, useState } from "react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
+import { canFocusElement } from "@/lib/a11y/focus"
 import { StudyBridgeBar } from "../components/StudyBridgeBar"
 import { EntryCard, SegmentCard } from "../components/WordCard"
 import { KanjiDetails } from "../components/KanjiSheet"
@@ -806,6 +807,518 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       fireEvent.click(saveButtons[1]!)
 
       const inlineBar = screen.getByTestId("study-bridge-bar")
+      const triggerIntersection = (isIntersecting: boolean, bottom: number) => {
+        const entry = observersByTarget.get(inlineBar)
+        act(() => {
+          entry?.callback(
+            [
+              {
+                target: inlineBar,
+                isIntersecting,
+                intersectionRatio: isIntersecting ? 1 : 0,
+                boundingClientRect: {
+                  top: bottom - 48,
+                  bottom,
+                  left: 0,
+                  right: 800,
+                  width: 800,
+                  height: 48,
+                  x: 0,
+                  y: bottom - 48,
+                  toJSON: () => ({}),
+                },
+                rootBounds: {
+                  top: 0,
+                  bottom: 800,
+                  left: 0,
+                  right: 1280,
+                  width: 1280,
+                  height: 800,
+                  x: 0,
+                  y: 0,
+                  toJSON: () => ({}),
+                },
+                intersectionRect: {
+                  top: 0,
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  width: 0,
+                  height: 0,
+                  x: 0,
+                  y: 0,
+                  toJSON: () => ({}),
+                },
+                time: 0,
+              },
+            ],
+            entry.observer,
+          )
+        })
+      }
+
+      // While undocked, inline bar is active and kanji link uses primary emphasis when wordsCount === 0
+      const inlineKanjiLink = within(inlineBar).getByRole("link", { name: "Practice kanji (1)" })
+      expect(inlineKanjiLink.className).toContain("border-primary")
+      expect(inlineKanjiLink.className).toContain("bg-primary-soft")
+      expect(inlineKanjiLink.className).toContain("font-semibold")
+      expect(inlineKanjiLink.className).not.toContain("border-border")
+      expect(inlineKanjiLink.className).toContain("rounded-lg")
+
+      // Inline Manage button opens dialog and restores focus to inline Manage button
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      inlineManageBtn.focus()
+      fireEvent.click(inlineManageBtn)
+      const inlineDialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(inlineDialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === inlineManageBtn).toBe(true)
+      })
+
+      // Dock activates: inline bar becomes inert/aria-hidden and dock exposes the single active landmark
+      triggerIntersection(false, -120)
+      const dock = await screen.findByTestId("study-bridge-dock")
+      expect(inlineBar.hasAttribute("inert")).toBe(true)
+      expect(inlineBar.getAttribute("aria-hidden")).toBe("true")
+
+      const dockKanjiLink = within(dock).getByRole("link", { name: "Practice kanji (1)" })
+      expect(dockKanjiLink.className).toContain("border-primary")
+      expect(dockKanjiLink.className).toContain("bg-primary-soft")
+      expect(dockKanjiLink.className).toContain("font-semibold")
+      expect(dockKanjiLink.className).not.toContain("border-border")
+      expect(dockKanjiLink.className).toContain("rounded-full")
+
+      // Dock Manage button opens dialog and restores focus to dock Manage button
+      const dockManageBtn = within(dock).getByRole("button", { name: "Manage" })
+      dockManageBtn.focus()
+      fireEvent.click(dockManageBtn)
+      const dockDialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(dockDialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === dockManageBtn).toBe(true)
+      })
+
+      // Saving a word switches both inline and dock kanji links back to secondary styling
+      fireEvent.click(saveButtons[0]!)
+      for (const link of [inlineKanjiLink, dockKanjiLink]) {
+        expect(link.className).toContain("border-border")
+        expect(link.className).toContain("bg-card")
+        expect(link.className).toContain("font-medium")
+        expect(link.className).not.toContain("border-primary")
+      }
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
+
+  it("syncs --study-dock-offset with ResizeObserver clearance + 12px buffer, falls back without ResizeObserver, and cleans up on undock/unmount", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const resizeCallbacks = new Map<Element, ResizeObserverCallback>()
+    const originalIntersectionObserver = globalThis.IntersectionObserver
+    const originalResizeObserver = globalThis.ResizeObserver
+    const originalInnerHeight = window.innerHeight
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    class MockResizeObserver implements ResizeObserver {
+      private readonly cb: ResizeObserverCallback
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        resizeCallbacks.set(target, this.cb)
+      }
+      unobserve(target: Element) {
+        resizeCallbacks.delete(target)
+      }
+      disconnect() {
+        for (const [el, cb] of resizeCallbacks.entries()) {
+          if (cb === this.cb) resizeCallbacks.delete(el)
+        }
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+    globalThis.ResizeObserver = MockResizeObserver
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 })
+
+    const triggerIntersection = (target: Element, isIntersecting: boolean, bottom: number) => {
+      const entry = observersByTarget.get(target)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target,
+              isIntersecting,
+              intersectionRatio: isIntersecting ? 1 : 0,
+              boundingClientRect: {
+                top: bottom - 48,
+                bottom,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: bottom - 48,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+    }
+
+    try {
+      saveReviewItem(
+        "words",
+        { word: { kana: "としょかん", kanji: "図書館", romaji: "toshokan", type: "hiragana", groups: [], meaning: "library" }, options: null },
+        "saved",
+        1,
+      )
+
+      const { unmount } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      expect(document.documentElement.style.getPropertyValue("--study-dock-offset")).toBe("")
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      triggerIntersection(inlineBar, false, -100)
+      const dock = await screen.findByTestId("study-bridge-dock")
+
+      // Mock realistic desktop dock rect: 56px tall, 20px above viewport bottom (top = 724)
+      let mockRect = { top: 724, bottom: 780, height: 56, left: 400, right: 880, width: 480, x: 400, y: 724 }
+      dock.getBoundingClientRect = () => ({ ...mockRect, toJSON: () => ({}) })
+
+      act(() => {
+        resizeCallbacks.get(dock)?.([], {} as ResizeObserver)
+      })
+      // clearance = 800 - 724 = 76, plus 12px buffer = 88px
+      expect(document.documentElement.style.getPropertyValue("--study-dock-offset")).toBe("88px")
+
+      // Simulate mobile wrapping resize: 118px tall, 12px above viewport bottom (top = 670)
+      mockRect = { top: 670, bottom: 788, height: 118, left: 12, right: 308, width: 296, x: 12, y: 670 }
+      act(() => {
+        resizeCallbacks.get(dock)?.([], {} as ResizeObserver)
+      })
+      // clearance = 800 - 670 = 130, plus 12px buffer = 142px
+      expect(document.documentElement.style.getPropertyValue("--study-dock-offset")).toBe("142px")
+
+      // Undocking removes --study-dock-offset
+      triggerIntersection(inlineBar, true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+      expect(document.documentElement.style.getPropertyValue("--study-dock-offset")).toBe("")
+
+      // Without ResizeObserver, docking still sets a safe default offset and cleans up on unmount
+      // @ts-expect-error testing missing ResizeObserver fallback
+      globalThis.ResizeObserver = undefined
+      triggerIntersection(inlineBar, false, -100)
+      await screen.findByTestId("study-bridge-dock")
+      expect(document.documentElement.style.getPropertyValue("--study-dock-offset")).toBe("88px")
+
+      unmount()
+      expect(document.documentElement.style.getPropertyValue("--study-dock-offset")).toBe("")
+    } finally {
+      globalThis.IntersectionObserver = originalIntersectionObserver
+      globalThis.ResizeObserver = originalResizeObserver
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight })
+      document.documentElement.style.removeProperty("--study-dock-offset")
+    }
+  })
+
+  it("exposes a single active region landmark when docked, transfers focus across variants, and defers inert while the back link is focused", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+
+    const triggerIntersection = (target: Element, isIntersecting: boolean, bottom: number) => {
+      const entry = observersByTarget.get(target)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target,
+              isIntersecting,
+              intersectionRatio: isIntersecting ? 1 : 0,
+              boundingClientRect: {
+                top: bottom - 48,
+                bottom,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: bottom - 48,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+    }
+
+    function Harness() {
+      const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null)
+      return (
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar fromModule="words" dockContainer={dockSlot} />
+              <div data-testid="analyzed-results">
+                <button type="button">Result action</button>
+              </div>
+              <div ref={setDockSlot} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>
+      )
+    }
+
+    try {
+      saveReviewItem(
+        "words",
+        { word: { kana: "としょかん", kanji: "図書館", romaji: "toshokan", type: "hiragana", groups: [], meaning: "library" }, options: null },
+        "saved",
+        1,
+      )
+
+      render(<Harness />)
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      const backLink = within(inlineBar).getByRole("link", { name: "Back to Words Practice" })
+      const resultBtn = screen.getByRole("button", { name: "Result action" })
+
+      // 1. Focus on inline Manage button transfers to dock Manage button when docking
+      act(() => {
+        inlineManageBtn.focus()
+      })
+      triggerIntersection(inlineBar, false, -120)
+
+      const dock = await screen.findByTestId("study-bridge-dock")
+      const dockManageBtn = within(dock).getByRole("button", { name: "Manage" })
+
+      // Only one active region landmark is exposed when docked
+      const regions = screen.getAllByRole("region")
+      expect(regions.length).toBe(1)
+      expect(regions[0] === dock).toBe(true)
+      expect(inlineBar.hasAttribute("inert")).toBe(true)
+      expect(inlineBar.getAttribute("aria-hidden")).toBe("true")
+      expect(canFocusElement(inlineManageBtn)).toBe(false)
+      expect(canFocusElement(dockManageBtn)).toBe(true)
+      expect(document.activeElement === dockManageBtn).toBe(true)
+
+      // Floating dock is portaled after analyzed results in DOM order
+      const resultsEl = screen.getByTestId("analyzed-results")
+      expect(Boolean(resultsEl.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+
+      // 2. Focus on dock Manage button transfers back to inline Manage button when undocking
+      triggerIntersection(inlineBar, true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+      expect(inlineBar.hasAttribute("inert")).toBe(false)
+      expect(inlineBar.getAttribute("aria-hidden")).toBeNull()
+      expect(canFocusElement(inlineManageBtn)).toBe(true)
+      expect(document.activeElement === inlineManageBtn).toBe(true)
+
+      // 3. Focus on inline-only back link defers inert until focus leaves the link
+      act(() => {
+        backLink.focus()
+      })
+      triggerIntersection(inlineBar, false, -120)
+      await screen.findByTestId("study-bridge-dock")
+      expect(inlineBar.hasAttribute("inert")).toBe(false)
+      expect(inlineBar.getAttribute("aria-hidden")).toBeNull()
+      expect(document.activeElement === backLink).toBe(true)
+
+      // Leaving the back link immediately applies inert and aria-hidden="true"
+      act(() => {
+        fireEvent.blur(backLink, { relatedTarget: resultBtn })
+        resultBtn.focus()
+      })
+      await waitFor(() => {
+        expect(inlineBar.hasAttribute("inert")).toBe(true)
+        expect(inlineBar.getAttribute("aria-hidden")).toBe("true")
+      })
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
+
+  it("restores focus to the active dock Manage button if docking occurs while ReviewDeckManagerDialog is open", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+
+    try {
+      saveReviewItem(
+        "words",
+        { word: { kana: "としょかん", kanji: "図書館", romaji: "toshokan", type: "hiragana", groups: [], meaning: "library" }, options: null },
+        "saved",
+        1,
+      )
+
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      inlineManageBtn.focus()
+      fireEvent.click(inlineManageBtn)
+      const dialog = await screen.findByRole("dialog")
+
+      // Dock activates while dialog is open -> inline bar becomes inert
       const entry = observersByTarget.get(inlineBar)
       act(() => {
         entry?.callback(
@@ -856,52 +1369,14 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
 
       const dock = await screen.findByTestId("study-bridge-dock")
 
-      // Both inline and dock kanji links use primary emphasis when wordsCount === 0
-      const inlineKanjiLink = within(inlineBar).getByRole("link", { name: "Practice kanji (1)" })
-      const dockKanjiLink = within(dock).getByRole("link", { name: "Practice kanji (1)" })
-      for (const link of [inlineKanjiLink, dockKanjiLink]) {
-        expect(link.className).toContain("border-primary")
-        expect(link.className).toContain("bg-primary-soft")
-        expect(link.className).toContain("font-semibold")
-        expect(link.className).not.toContain("border-border")
-      }
-      expect(inlineKanjiLink.className).toContain("rounded-lg")
-      expect(dockKanjiLink.className).toContain("rounded-full")
-
-      // Inline Manage button opens dialog and restores focus to inline Manage button
-      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
-      inlineManageBtn.focus()
-      fireEvent.click(inlineManageBtn)
-      const inlineDialog = await screen.findByRole("dialog")
-      fireEvent.keyDown(inlineDialog, { key: "Escape" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
       await waitFor(() => {
         expect(screen.queryByRole("dialog")).toBeNull()
       })
-      await waitFor(() => {
-        expect(document.activeElement === inlineManageBtn).toBe(true)
-      })
-
-      // Dock Manage button opens dialog and restores focus to dock Manage button
       const dockManageBtn = within(dock).getByRole("button", { name: "Manage" })
-      dockManageBtn.focus()
-      fireEvent.click(dockManageBtn)
-      const dockDialog = await screen.findByRole("dialog")
-      fireEvent.keyDown(dockDialog, { key: "Escape" })
-      await waitFor(() => {
-        expect(screen.queryByRole("dialog")).toBeNull()
-      })
       await waitFor(() => {
         expect(document.activeElement === dockManageBtn).toBe(true)
       })
-
-      // Saving a word switches both inline and dock kanji links back to secondary styling
-      fireEvent.click(saveButtons[0]!)
-      for (const link of [inlineKanjiLink, dockKanjiLink]) {
-        expect(link.className).toContain("border-border")
-        expect(link.className).toContain("bg-card")
-        expect(link.className).toContain("font-medium")
-        expect(link.className).not.toContain("border-primary")
-      }
     } finally {
       globalThis.IntersectionObserver = originalObserver
     }
