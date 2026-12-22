@@ -55,7 +55,7 @@ export function ScrollCueContainer({
       observer?.disconnect()
       window.removeEventListener("resize", updateScrollCue)
     }
-  }, [updateScrollCue, children])
+  }, [updateScrollCue])
 
   const handleFocus = useCallback(
     (event: FocusEvent<HTMLDivElement>) => {
