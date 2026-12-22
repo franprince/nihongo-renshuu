@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import type { RawWord } from '../lib/dictionary'
 import {
+  buildGlossArtifact,
   buildPreNormalizedGlosses,
   DEFAULT_JMDICT_SHA256,
   DEFAULT_JMDICT_URL,
@@ -242,5 +243,33 @@ describe('pre-normalized gloss builder', () => {
       [['eat', ''], ['live on']],
     ])
     expect(JSON.stringify(first)).toBe(JSON.stringify(second))
+  })
+
+  it('emits matching SHA-256 source digests in buildGlossArtifact and public/reader/data/meta.json', () => {
+    const rawWords: RawWord[] = [
+      [['記憶'], ['きおく'], [[['noun'], ['(formal) Memory', 'to recall (something)'], []]], 1, 'N3'],
+      [['食べる'], ['たべる'], [[['verb'], ['to eat', '(colloquial)'], []]], 1, 'N5'],
+    ]
+
+    const artifact = buildGlossArtifact(rawWords)
+    const expectedSource = createHash('sha256')
+      .update(JSON.stringify(rawWords.map((word) => word[2].map((sense) => sense[1]))))
+      .digest('hex')
+    const parsed = JSON.parse(artifact.json) as { source: string; glosses: string[][][] }
+
+    expect(artifact.source).toBe(expectedSource)
+    expect(parsed.source).toBe(expectedSource)
+    expect(parsed.glosses).toEqual(buildPreNormalizedGlosses(rawWords))
+
+    if (existsSync('public/reader/data/meta.json')) {
+      const meta = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8')) as {
+        glossDigests?: { common?: string; rest?: string }
+      }
+      const commonGloss = JSON.parse(readFileSync('public/reader/data/gloss-common.json', 'utf8')) as { source: string }
+      const restGloss = JSON.parse(readFileSync('public/reader/data/gloss-rest.json', 'utf8')) as { source: string }
+
+      expect(meta.glossDigests?.common).toBe(commonGloss.source)
+      expect(meta.glossDigests?.rest).toBe(restGloss.source)
+    }
   })
 })
