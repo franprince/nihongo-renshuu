@@ -76,6 +76,15 @@ function ensureStylesheetLoaded(
   }
 }
 
+export function ensureNotebookExtendedCjkFonts(theme?: Theme): void {
+  if (typeof document === "undefined") return
+  const activeTheme = theme ?? document.documentElement.getAttribute("data-theme")
+  if (!activeTheme || !isTheme(activeTheme) || !isNotebookTheme(activeTheme)) return
+  ensureStylesheetLoaded(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID, NOTEBOOK_CJK_EXTENDED_FONTS_HREF, {
+    nonBlocking: true,
+  })
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setStoredTheme] = useStoredPreference<Theme>(THEME_STORAGE_KEY, DEFAULT_THEME, isTheme)
   const pathname = usePathname()

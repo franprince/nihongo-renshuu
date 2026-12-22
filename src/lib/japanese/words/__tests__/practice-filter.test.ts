@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { resolvePracticeFilter } from "../filtering"
+import { BASIC_HIRAGANA_GROUP_IDS, isBasicHiraganaSelection, resolvePracticeFilter } from "../filtering"
+import { getCharacterGroups } from "../../shared/kana-dictionary-loader"
+import { beginnerSettings } from "@/lib/practice-preferences"
 import type { CharacterGroup } from "@/types/japanese"
 
 const groups: CharacterGroup[] = [
@@ -19,5 +21,24 @@ describe("active Words practice filters", () => {
     test("Custom restores its saved filter without changing the editing draft", () => {
         resolvePracticeFilter("katakana", customFilter, groups)
         expect(resolvePracticeFilter("custom", customFilter, groups)).toBe(customFilter)
+    })
+    test("beginnerSettings preserves h1-h10 via resolvePracticeFilter while standard hiragana keeps all 26 groups", async () => {
+        const allGroups = await getCharacterGroups()
+        const beginnerFilter = resolvePracticeFilter(beginnerSettings.mode, beginnerSettings.filter!, allGroups)
+        expect(beginnerFilter).toBe(beginnerSettings.filter!)
+        expect(beginnerFilter.selectedGroups).toEqual([...BASIC_HIRAGANA_GROUP_IDS])
+
+        const standardHiragana = resolvePracticeFilter("hiragana", beginnerSettings.filter!, allGroups)
+        expect(standardHiragana.selectedGroups).toHaveLength(26)
+        expect(standardHiragana.selectedGroups).toContain("h11_a")
+        expect(standardHiragana.selectedGroups).toContain("h26_a")
+    })
+    test("isBasicHiraganaSelection matches only the exact 10 gojūon hiragana rows", () => {
+        expect(isBasicHiraganaSelection(BASIC_HIRAGANA_GROUP_IDS)).toBe(true)
+        expect(isBasicHiraganaSelection([...BASIC_HIRAGANA_GROUP_IDS].reverse())).toBe(true)
+        expect(isBasicHiraganaSelection(BASIC_HIRAGANA_GROUP_IDS.slice(0, 9))).toBe(false)
+        expect(isBasicHiraganaSelection([...BASIC_HIRAGANA_GROUP_IDS, "h11_a"])).toBe(false)
+        expect(isBasicHiraganaSelection([...BASIC_HIRAGANA_GROUP_IDS.slice(0, 9), "h11_a"])).toBe(false)
+        expect(isBasicHiraganaSelection(["h1", "h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h9"])).toBe(false)
     })
 })

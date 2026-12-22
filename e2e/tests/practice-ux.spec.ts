@@ -121,10 +121,11 @@ test('beginner preset preserves saved settings while explicit save persists and 
     await expect(page.getByTestId('game-selector')).toHaveCount(4)
     for (const description of await page.getByTestId('game-selector').locator('p').all()) await expect(description).toBeVisible()
 
-    // First-time spotlight shows beginner bar; clicking runs 5 hiragana Guess questions without overwriting saved settings.
+    // First-time spotlight shows beginner bar; clicking runs 5 basic hiragana Guess questions without overwriting saved settings.
     await page.getByRole('button', { name: 'Start hiragana · 5 questions', exact: true }).click()
     await expect(page.getByTestId('guess-option')).toHaveCount(3)
     await expect(page).toHaveURL('/words')
+    await expect(page.locator('.config-tag')).toHaveText('Basic Hiragana · Guess the Char')
     await expect(page.getByTestId('session-progress')).toContainText('of 5')
     expect(await page.evaluate(() => localStorage.getItem('practice-settings-words-v1'))).toBe(JSON.stringify(customSettings))
 
@@ -139,17 +140,24 @@ test('beginner preset preserves saved settings while explicit save persists and 
     await page.getByRole('link', { name: 'Practice again', exact: true }).click()
     await expect(page.getByTestId('session-progress')).toContainText('0 of 20 completed')
 
-    // Opening settings during a beginner preset session and clicking Save Settings persists the new settings.
+    // Opening settings during a beginner preset session shows h1-h10 selected and clicking Save Settings persists the new settings.
     await page.goto('/words?preset=beginner')
     await expect(page.getByTestId('guess-option')).toHaveCount(3)
+    await expect(page.locator('.config-tag')).toHaveText('Basic Hiragana · Guess the Char')
     await expect(page.getByTestId('session-progress')).toContainText('of 5')
     await page.getByTestId('settings-trigger').click()
+    await expect(settings(page).getByRole('button', { name: 'あ', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(settings(page).getByRole('button', { name: 'わ', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(settings(page).getByRole('button', { name: 'が', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    await expect(settings(page).getByRole('button', { name: 'ぴゃ', exact: true })).toHaveAttribute('aria-pressed', 'false')
     await settings(page).getByRole('button', { name: '10', exact: true }).click()
     await settings(page).getByRole('button', { name: 'Save Settings', exact: true }).click()
     await expect(page.getByTestId('session-progress')).toContainText('of 10')
     const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('practice-settings-words-v1') || '{}'))
     expect(persisted.targetCount).toBe(10)
     expect(persisted.gameType).toBe('guess')
+    expect(persisted.mode).toBe('custom')
+    expect(persisted.filter.selectedGroups).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9', 'h10'])
 })
 
 test('every theme defines real colors; mobile feedback stays in normal document flow', async ({ page }) => {
@@ -264,4 +272,63 @@ test('a miss on the server-rendered kana question before the desktop wordset loa
     await page.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Incorrect' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('review-deck-words-v1'))).toBeNull()
+})
+
+test('session progress reflows without horizontal overflow at 320px across review filters and locales', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await mockWordset(page)
+    await page.route('**/kanji-n*.json', route => route.fulfill({ json: kanji }))
+
+    const mixedKanjiDeck = {
+        version: 1,
+        items: [
+            { key: kanji[0]!.char, source: 'saved', addedAt: 1, question: kanji[0]! },
+            { key: kanji[1]!.char, source: 'missed', addedAt: 2, question: kanji[1]! },
+        ],
+    }
+
+    await page.addInitScript(([words, kanjiItems]) => {
+        localStorage.setItem('review-deck-words-v1', JSON.stringify(words))
+        localStorage.setItem('review-deck-kanji-v1', JSON.stringify(kanjiItems))
+    }, [wordsDeck, mixedKanjiDeck] as const)
+
+    const cases = [
+        {
+            url: '/words?review=1&source=saved',
+            badges: { ES: 'Repasando guardados', EN: 'Reviewing saved', JA: '保存項目を復習中' },
+        },
+        {
+            url: '/words?review=1&source=missed',
+            badges: { ES: 'Repasando fallados', EN: 'Reviewing missed', JA: '間違いを復習中' },
+        },
+        {
+            url: '/kanji?review=1&source=saved',
+            badges: { ES: 'Repasando guardados', EN: 'Reviewing saved', JA: '保存項目を復習中' },
+        },
+        {
+            url: '/kanji?review=1&source=missed',
+            badges: { ES: 'Repasando fallados', EN: 'Reviewing missed', JA: '間違いを復習中' },
+        },
+    ] as const
+
+    for (const { url, badges } of cases) {
+        await page.goto(url)
+        const progress = page.getByTestId('session-progress')
+        await expect(progress).toBeVisible()
+
+        for (const lang of ['ES', 'EN', 'JA'] as const) {
+            await page.locator('.lang-switch').getByRole('radio').filter({ hasText: lang }).click()
+            await expect(progress).toContainText(badges[lang])
+            await expect(progress.locator('progress')).toBeVisible()
+
+            const metrics = await progress.evaluate(container => ({
+                docScrollWidth: document.documentElement.scrollWidth,
+                innerWidth: window.innerWidth,
+                containerScrollWidth: container.scrollWidth,
+                containerClientWidth: container.clientWidth,
+            }))
+            expect(metrics.docScrollWidth, `${url} (${lang}) document overflow`).toBeLessThanOrEqual(metrics.innerWidth)
+            expect(metrics.containerScrollWidth, `${url} (${lang}) container overflow`).toBeLessThanOrEqual(metrics.containerClientWidth)
+        }
+    }
 })

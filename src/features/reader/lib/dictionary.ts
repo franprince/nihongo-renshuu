@@ -1,3 +1,9 @@
+import {
+  createDictionaryWorkerDecoder,
+  type DictionaryWordDecoder,
+  type DictionaryWorkerDecoderOptions,
+  type RawWord,
+} from './dictionary-worker-client'
 import { commonWordTuplesFromWords, type CommonWordTuple } from './lexicon'
 
 type Sense = { pos: string[]; glosses: string[]; notes: string[] }
@@ -18,10 +24,17 @@ export type Kanji = {
   grade: number | null
   jlpt: string
 }
-export type Meta = { words: string; kanji: string; restCount?: number }
+export type Meta = {
+  words: string
+  kanji: string
+  restCount?: number
+  glossDigests?: {
+    common?: string
+    rest?: string
+  }
+}
 
-/** [kanji, kana, senses, flags, jlpt, search-only spellings]; see scripts/build-data.mjs. */
-export type RawWord = [string[], string[], [string[], string[], string[]][], number, string, string[]?]
+export type { RawWord }
 /** Pre-normalized trimmed glosses parallel to RawWord senses: senses[si][gi]. */
 export type PreNormalizedWordGlosses = string[][]
 type RawKanji = [string, string[], string[], string[], number, number | null, string]
@@ -39,6 +52,8 @@ type GlossBatch = {
   file: string
   start: number
   count: number
+  expectedSource?: string
+  glosses?: unknown[]
   status: 'pending' | 'loading' | 'done'
   promise?: Promise<void>
 }
@@ -54,6 +69,7 @@ let coreWordCount = 0
 let imeCommonTuples: CommonWordTuple[] | undefined
 let coreGlossBatch: GlossBatch | undefined
 let restGlossBatch: GlossBatch | undefined
+let expectedRestGlossDigest: string | undefined
 const wordsByKanji = new Map<string, KanjiWordBucket>()
 const INDEX_SLICE_BUDGET_MS = 8
 let dictionaryGeneration = 0
@@ -151,48 +167,136 @@ async function loadKanjiOnce(): Promise<Meta> {
   return meta
 }
 
+let dictionaryDecoder: DictionaryWordDecoder = createDictionaryWorkerDecoder()
+
+/** Overrides the dictionary decode worker factory/options for tests. Pass undefined to restore default. */
+export function setDictionaryDecoderForTests(options?: DictionaryWorkerDecoderOptions): void {
+  dictionaryDecoder.cancelAll()
+  dictionaryDecoder.terminate()
+  dictionaryDecoder = createDictionaryWorkerDecoder(options)
+}
+
+async function loadWordFile(
+  file: string,
+  gen: number,
+  beforeFirstBatch?: () => Promise<void>,
+  signal?: AbortSignal,
+): Promise<{ start: number | undefined; addedCount: number; cancelled: boolean }> {
+  let start: number | undefined
+  let addedCount = 0
+  let readyForBatches = beforeFirstBatch === undefined
+
+  const streamResult = await dictionaryDecoder.streamWords(file, {
+    signal,
+    onBatch: async (batch) => {
+      if (!readyForBatches) {
+        await beforeFirstBatch!()
+        readyForBatches = true
+      }
+      if (gen !== dictionaryGeneration) return false
+      if (start === undefined) start = words.length
+      if (!(await addWordsChunked(batch, gen))) return false
+      addedCount += batch.length
+      return gen === dictionaryGeneration
+    },
+  })
+
+  if (gen !== dictionaryGeneration || streamResult.cancelled) {
+    return { start, addedCount, cancelled: true }
+  }
+
+  if (!streamResult.usedWorker) {
+    const raw = await getJSON<RawWord[]>(file)
+    if (!readyForBatches) {
+      await beforeFirstBatch!()
+      readyForBatches = true
+    }
+    if (gen !== dictionaryGeneration) {
+      return { start, addedCount, cancelled: true }
+    }
+    const fallbackStart = words.length
+    if (!(await addWordsChunked(raw, gen))) {
+      return { start: fallbackStart, addedCount: 0, cancelled: true }
+    }
+    return { start: fallbackStart, addedCount: raw.length, cancelled: false }
+  }
+
+  return { start, addedCount, cancelled: false }
+}
+
 /** Loads the common vocabulary and the kanji; resolves once lookups work. */
 export function loadCore(): Promise<Meta> {
-  core ??= loadCoreOnce().catch((e) => {
-    core = undefined
-    throw e
-  })
+  if (!core) {
+    const promise = loadCoreOnce().catch((e) => {
+      if (core === promise) core = undefined
+      throw e
+    })
+    core = promise
+  }
   return core
 }
 
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 ? value : undefined
+
 async function loadCoreOnce(): Promise<Meta> {
   const gen = dictionaryGeneration
-  const [common, meta] = await Promise.all([
-    getJSON<RawWord[]>('words-common.json'),
-    loadKanji(),
+  const kanjiPromise = loadKanji()
+  const abortController = new AbortController()
+  kanjiPromise.catch(() => {
+    abortController.abort()
+  })
+
+  const [loaded, meta] = await Promise.all([
+    loadWordFile('words-common.json', gen, () => kanjiPromise.then(() => undefined), abortController.signal),
+    kanjiPromise,
   ])
-  const start = words.length
-  if (!(await addWordsChunked(common, gen))) return meta
+  if (loaded.cancelled || gen !== dictionaryGeneration) return meta
   coreWordCount = words.length
-  if (common.length > 0 && words.length === start + common.length) {
-    coreGlossBatch = { file: 'gloss-common.json', start, count: common.length, status: 'pending' }
+  const commonDigest = nonEmptyString(meta.glossDigests?.common)
+  const restDigest = nonEmptyString(meta.glossDigests?.rest)
+  expectedRestGlossDigest = restDigest
+  if (restGlossBatch && !restGlossBatch.expectedSource && restDigest) {
+    restGlossBatch.expectedSource = restDigest
+  }
+  if (loaded.addedCount > 0 && loaded.start !== undefined && words.length === loaded.start + loaded.addedCount) {
+    coreGlossBatch = {
+      file: 'gloss-common.json',
+      start: loaded.start,
+      count: loaded.addedCount,
+      expectedSource: commonDigest,
+      status: 'pending',
+    }
   }
   return meta
 }
 
 /** Loads the rest of JMdict (uncommon words); empty when only the common subset was built. */
 export function loadRest(): Promise<number> {
-  restCount ??= loadRestOnce().catch((e) => {
-    restCount = undefined
-    throw e
-  })
+  if (!restCount) {
+    const promise = loadRestOnce().catch((e) => {
+      if (restCount === promise) restCount = undefined
+      throw e
+    })
+    restCount = promise
+  }
   return restCount
 }
 
 async function loadRestOnce(): Promise<number> {
   const gen = dictionaryGeneration
-  const rest = await getJSON<RawWord[]>('words-rest.json')
-  const start = words.length
-  if (!(await addWordsChunked(rest, gen))) return 0
-  if (rest.length > 0 && words.length === start + rest.length) {
-    restGlossBatch = { file: 'gloss-rest.json', start, count: rest.length, status: 'pending' }
+  const loaded = await loadWordFile('words-rest.json', gen)
+  if (loaded.cancelled || gen !== dictionaryGeneration) return 0
+  if (loaded.addedCount > 0 && loaded.start !== undefined && words.length === loaded.start + loaded.addedCount) {
+    restGlossBatch = {
+      file: 'gloss-rest.json',
+      start: loaded.start,
+      count: loaded.addedCount,
+      expectedSource: expectedRestGlossDigest,
+      status: 'pending',
+    }
   }
-  return rest.length
+  return loaded.addedCount
 }
 
 export const lookup = (form: string): Word[] => byForm.get(form) ?? []
@@ -222,6 +326,8 @@ export function clearStrokeCache(): void {
 /** Clears all in-memory dictionary state. Exported for tests. */
 export function resetDictionary(): void {
   dictionaryGeneration++
+  dictionaryDecoder.cancelAll()
+  dictionaryDecoder.terminate()
   words.length = 0
   preNormalizedGlosses.length = 0
   byForm.clear()
@@ -231,6 +337,7 @@ export function resetDictionary(): void {
   imeCommonTuples = undefined
   coreGlossBatch = undefined
   restGlossBatch = undefined
+  expectedRestGlossDigest = undefined
   wordsByKanji.clear()
   glossIndexer.reset()
   kanjiIndexer.reset()
@@ -417,10 +524,90 @@ function addGlossPosting(word: Word, trimmed: string, si: number, gi: number) {
   }
 }
 
+function isValidPreNormalizedGlosses(word: Word, entry: unknown): entry is PreNormalizedWordGlosses {
+  if (!Array.isArray(entry) || entry.length !== word.senses.length) return false
+  for (let si = 0; si < entry.length; si++) {
+    const senseGlosses = entry[si]
+    const expectedLen = word.senses[si]!.glosses.length
+    if (!Array.isArray(senseGlosses) || senseGlosses.length !== expectedLen) return false
+    for (let gi = 0; gi < senseGlosses.length; gi++) {
+      if (typeof senseGlosses[gi] !== 'string') return false
+    }
+  }
+  return true
+}
+
+function isStringMatrix(entry: unknown): entry is PreNormalizedWordGlosses {
+  if (!Array.isArray(entry)) return false
+  for (let si = 0; si < entry.length; si++) {
+    const sense = entry[si]
+    if (!Array.isArray(sense)) return false
+    for (let gi = 0; gi < sense.length; gi++) {
+      if (typeof sense[gi] !== 'string') return false
+    }
+  }
+  return true
+}
+
+// Guards against cross-deployment cache skew where meta.json and gloss-*.json come from a newer
+// build than a cached words-*.json with the same word count.
+function matchesBoundarySample(batch: GlossBatch, glosses: unknown[]): boolean {
+  const count = batch.count
+  if (count <= 0) return true
+  const indices = [
+    0,
+    Math.floor(count / 4),
+    Math.floor(count / 2),
+    Math.floor((count * 3) / 4),
+    count - 1,
+  ]
+  let prev = -1
+  for (let k = 0; k < indices.length; k++) {
+    const i = indices[k]!
+    if (i === prev) continue
+    prev = i
+    const entry = glosses[i]
+    if (!isStringMatrix(entry)) continue
+    const word = words[batch.start + i]
+    if (!word || entry.length !== word.senses.length) return false
+    for (let si = 0; si < entry.length; si++) {
+      const expectedGlosses = word.senses[si]!.glosses
+      const actualGlosses = entry[si]!
+      if (actualGlosses.length !== expectedGlosses.length) return false
+      for (let gi = 0; gi < actualGlosses.length; gi++) {
+        if (actualGlosses[gi] !== normalizeGlossTrimmed(expectedGlosses[gi]!)) return false
+      }
+    }
+  }
+  return true
+}
+
+function takePreNormalizedGlosses(word: Word): unknown {
+  const id = word.id
+  const direct = preNormalizedGlosses[id]
+  if (direct !== undefined) {
+    preNormalizedGlosses[id] = undefined
+    return direct
+  }
+  const batch =
+    coreGlossBatch?.glosses && id >= coreGlossBatch.start && id < coreGlossBatch.start + coreGlossBatch.count
+      ? coreGlossBatch
+      : restGlossBatch?.glosses && id >= restGlossBatch.start && id < restGlossBatch.start + restGlossBatch.count
+        ? restGlossBatch
+        : undefined
+  if (!batch?.glosses) return undefined
+  const offset = id - batch.start
+  const entry = batch.glosses[offset]
+  batch.glosses[offset] = undefined
+  if (offset === batch.count - 1) {
+    batch.glosses = undefined
+  }
+  return entry
+}
+
 function indexWord(word: Word) {
-  const pre = preNormalizedGlosses[word.id]
-  if (pre) {
-    preNormalizedGlosses[word.id] = undefined
+  const pre = takePreNormalizedGlosses(word)
+  if (isValidPreNormalizedGlosses(word, pre)) {
     for (let si = 0; si < pre.length; si++) {
       const glosses = pre[si]!
       for (let gi = 0; gi < glosses.length; gi++) {
@@ -445,27 +632,24 @@ function loadGlossBatch(batch: GlossBatch, gen: number): Promise<void> {
   if (batch.status === 'done') return Promise.resolve()
   if (batch.promise) return batch.promise
   batch.status = 'loading'
-  const promise = getJSON<{ source: string; glosses: PreNormalizedWordGlosses[] }>(batch.file)
-    .then(async ({ source, glosses }) => {
-      if (gen !== dictionaryGeneration || !Array.isArray(glosses) || glosses.length !== batch.count) return
-      const original = words.slice(batch.start, batch.start + batch.count).map((word) =>
-        word.senses.map((sense) => sense.glosses),
-      )
-      // A matching length alone cannot distinguish two dictionary revisions.
-      const bytes = new TextEncoder().encode(JSON.stringify(original))
-      const digest = await crypto.subtle.digest('SHA-256', bytes)
-      const expected = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
-      if (gen !== dictionaryGeneration || source !== expected) return
-      const indexed = glossIndexer.getIndexedCount()
-      for (let i = 0; i < glosses.length; i++) {
-        const id = batch.start + i
-        const entry = glosses[i]
-        if (id < indexed || !Array.isArray(entry) || entry.length !== original[i]?.length) continue
-        if (entry.every((sense, j) => Array.isArray(sense) && sense.length === original[i]?.[j]?.length &&
-          sense.every((gloss) => typeof gloss === 'string'))) {
-          preNormalizedGlosses[id] = entry
-        }
+  const expectedSource = batch.expectedSource
+  const file = expectedSource ? `${batch.file}?v=${encodeURIComponent(expectedSource)}` : batch.file
+  const promise = getJSON<{ source?: unknown; glosses?: unknown }>(file)
+    .then((payload) => {
+      if (!payload || typeof payload !== 'object') return
+      const { source, glosses } = payload
+      if (
+        gen !== dictionaryGeneration ||
+        !expectedSource ||
+        typeof source !== 'string' ||
+        source !== expectedSource ||
+        !Array.isArray(glosses) ||
+        glosses.length !== batch.count ||
+        !matchesBoundarySample(batch, glosses)
+      ) {
+        return
       }
+      batch.glosses = glosses
     })
     .catch(() => {
       // Fall back to runtime normalizeGloss when pre-normalized gloss files are unavailable.

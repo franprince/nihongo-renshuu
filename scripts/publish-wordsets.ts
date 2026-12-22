@@ -3,6 +3,9 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
   buildMobileWordset,
+  COMPACT_WORDSET_BINARY_FORMAT,
+  decodeCompactWordsetForTransfer,
+  encodeBinaryWordset,
   encodeCompactWordset,
   validateWordset,
   validateManifest,
@@ -11,7 +14,7 @@ import {
   type WordsetMetadata,
 } from "../src/lib/japanese/wordsets/build"
 
-/** Publish deterministic compact-v2 full and mobile delivery payloads. Never remove older immutable assets in place. */
+/** Publish deterministic compact-bin-v1 full and mobile delivery payloads. Never remove older immutable assets in place. */
 export async function publishWordsets(
   publicDir: string,
   sourceDir: string = publicDir,
@@ -23,25 +26,29 @@ export async function publishWordsets(
     const sourceBytes = await readFile(path.join(sourceDir, `wordset-${language}.json`))
     const data = validateWordset(JSON.parse(sourceBytes.toString("utf8")))
 
-    const fullBytes = Buffer.from(JSON.stringify(encodeCompactWordset(data)), "utf8")
+    const fullCompact = decodeCompactWordsetForTransfer(encodeCompactWordset(data))
+    const fullBytes = Buffer.from(encodeBinaryWordset(fullCompact))
     const fullChecksum = createHash("sha256").update(fullBytes).digest("hex")
 
     const mobileData = buildMobileWordset(data)
-    const mobileBytes = Buffer.from(JSON.stringify(encodeCompactWordset(mobileData)), "utf8")
+    const mobileCompact = decodeCompactWordsetForTransfer(encodeCompactWordset(mobileData))
+    const mobileBytes = Buffer.from(encodeBinaryWordset(mobileCompact))
     const mobileChecksum = createHash("sha256").update(mobileBytes).digest("hex")
 
     const mobile: WordsetAssetMetadata = {
       version: mobileData.version,
       bytes: mobileBytes.length,
       checksum: mobileChecksum,
-      url: `/wordsets/${language}-mobile-${mobileChecksum}.json`,
+      url: `/wordsets/${language}-mobile-${mobileChecksum}.bin`,
+      format: COMPACT_WORDSET_BINARY_FORMAT,
     }
     const metadata: WordsetMetadata = {
       language,
       version: data.version,
       bytes: fullBytes.length,
       checksum: fullChecksum,
-      url: `/wordsets/${language}-${fullChecksum}.json`,
+      url: `/wordsets/${language}-${fullChecksum}.bin`,
+      format: COMPACT_WORDSET_BINARY_FORMAT,
       mobile,
     }
     return { fullBytes, mobileBytes, metadata }

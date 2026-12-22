@@ -15,11 +15,14 @@ export type WordsetEvent = { lang: DatasetLanguage } & (
   | { type: "update-available" | "updated" | "tier-upgraded" }
   | { type: "revalidation-failed" | "diagnostic"; error: WordsetError }
 )
+export type WordsetTier = "full" | "mobile"
 export type StoredWordsetFormat = "compact-bin-v1" | "compact-v1-bytes"
+export type WordsetAssetFormat = "compact-bin-v1" | "compact-v2"
 export interface StoredWordsetEnvelope {
   format: StoredWordsetFormat
   version: number
   assetChecksum?: string
+  tier?: WordsetTier
   bytes: Uint8Array
 }
 type StoredWordsetRecord = WordSets | StoredWordsetEnvelope
@@ -29,12 +32,12 @@ export interface WordsetStorage {
   remove(lang: DatasetLanguage): Promise<void>
 }
 
-export type WordsetTier = "full" | "mobile"
 export type WordsetAssetMetadata = {
   version: number
   bytes: number
   checksum: string
   url: string
+  format?: WordsetAssetFormat
 }
 export type WordsetMetadata = WordsetAssetMetadata & {
   language: DatasetLanguage

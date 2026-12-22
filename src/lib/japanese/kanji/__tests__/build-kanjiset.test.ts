@@ -3,14 +3,20 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import {
+    alignMeaningWithGlosses,
+    buildCommonWordIndex,
+    buildKanjiRecords,
+    deriveAlignedEntry,
     deriveMeaningEn,
     deriveReading,
     resolveJlptLevel,
+    type KanjiOverridesMap,
     type ReaderKanjiTuple,
+    type ReaderWordTuple,
 } from "../../../../../scripts/build-kanjiset"
 
 describe("offline KANJIDIC2 kanjiset builder", () => {
-    test("derives clean primary English meanings without affix or counter prefixes when alternatives exist", () => {
+    test("derives clean primary English meanings without affix, counter, or abbreviated prefixes when alternatives exist", () => {
         expect(deriveMeaningEn(["co-", "cooperation"])).toBe("cooperation")
         expect(deriveMeaningEn(["un-", "not yet"])).toBe("not yet")
         expect(deriveMeaningEn(["person"])).toBe("person")
@@ -18,6 +24,96 @@ describe("offline KANJIDIC2 kanjiset builder", () => {
         expect(deriveMeaningEn(["-times", "round", "game"])).toBe("round")
         expect(deriveMeaningEn(["counter for bows", "stretch"])).toBe("stretch")
         expect(deriveMeaningEn(["counter for articles"])).toBe("counter for articles")
+        expect(deriveMeaningEn(["Inst.", "institution", "temple"])).toBe("institution")
+    })
+
+    test("aligns KANJIDIC2 meanings with JMdict glosses and prefers primary non-numeric matches", () => {
+        expect(
+            alignMeaningWithGlosses(
+                ["relax", "cheap", "low", "quiet"],
+                ["cheap", "inexpensive"],
+            )?.meaning,
+        ).toBe("cheap")
+        expect(
+            alignMeaningWithGlosses(
+                ["circle", "yen", "round"],
+                ["yen (currency of Japan)", "circle"],
+            )?.meaning,
+        ).toBe("yen")
+        expect(
+            alignMeaningWithGlosses(
+                ["ten thousand", "10,000"],
+                ["10,000", "ten thousand", "myriad"],
+            )?.meaning,
+        ).toBe("ten thousand")
+        expect(
+            alignMeaningWithGlosses(
+                ["convenience", "facility", "letter"],
+                ["flight", "trip"],
+            ),
+        ).toBeNull()
+    })
+
+    test("ranks modern JMdict common readings above archaic kunyomi, affix-only entries, and falls back to compounds", () => {
+        const fixtureWords: ReaderWordTuple[] = [
+            [["魚"], ["さかな"], [[["noun"], ["fish"], []]], 1, "N5"],
+            [["安い"], ["やすい"], [[["i-adjective"], ["cheap", "inexpensive"], []]], 1, "N5"],
+            [["食べる"], ["たべる"], [[["ichidan verb"], ["to eat"], []]], 1, "N5"],
+            [["食う"], ["くう"], [[["godan verb"], ["to eat"], []]], 1, "N3"],
+            [["人"], ["じん"], [[["suffix"], ["-ian", "person"], []]], 1, "N5"],
+            [["人"], ["ひと"], [[["noun"], ["person", "someone"], []]], 1, ""],
+            [["図書館"], ["としょかん"], [[["noun"], ["library"], []]], 1, "N5"],
+            [["映画館"], ["えいがかん"], [[["noun"], ["movie theater"], []]], 1, "N4"],
+        ]
+        const index = buildCommonWordIndex(fixtureWords)
+
+        expect(deriveAlignedEntry("魚", ["fish"], ["ギョ"], ["うお", "さかな"], index)).toEqual({
+            reading: "さかな",
+            meaningEn: "fish",
+        })
+        expect(deriveAlignedEntry("安", ["relax", "cheap"], ["アン"], ["やす.い"], index)).toEqual({
+            reading: "やすい",
+            meaningEn: "cheap",
+        })
+        expect(deriveAlignedEntry("食", ["eat", "food"], ["ショク"], ["く.う", "た.べる"], index)).toEqual({
+            reading: "たべる",
+            meaningEn: "eat",
+        })
+        expect(deriveAlignedEntry("人", ["person"], ["ジン", "ニン"], ["ひと", "-り"], index)).toEqual({
+            reading: "ひと",
+            meaningEn: "person",
+        })
+        expect(deriveAlignedEntry("館", ["building", "mansion"], ["カン"], ["やかた", "たて"], index)).toEqual({
+            reading: "かん",
+            meaningEn: "building",
+        })
+    })
+
+    test("applies curated overrides after automated JMdict alignment in buildKanjiRecords", () => {
+        const fixtureKanji: ReaderKanjiTuple[] = [
+            ["空", ["empty", "sky"], ["クウ"], ["そら", "から"], 8, 1, "N5"],
+            ["校", ["exam", "school"], ["コウ"], [], 10, 1, "N5"],
+        ]
+        const fixtureWords: ReaderWordTuple[] = [
+            [["空"], ["から"], [[["noun"], ["emptiness", "empty"], []]], 1, "N5"],
+            [["空"], ["そら"], [[["noun"], ["sky"], []]], 1, ""],
+        ]
+        const overrides: KanjiOverridesMap = {
+            空: { reading: "そら", meaning_en: "sky", meaning_es: "cielo" },
+            校: { reading: "こう", meaning_en: "school", meaning_es: "escuela" },
+        }
+
+        const records = buildKanjiRecords(
+            fixtureKanji,
+            [],
+            { 空: "cielo, vacío", 校: "escuela" },
+            fixtureWords,
+            overrides,
+        )
+        expect(records).toEqual([
+            { char: "空", meaning_en: "sky", meaning_es: "cielo", reading: "そら", jlpt: "jlpt-n5" },
+            { char: "校", meaning_en: "school", meaning_es: "escuela", reading: "こう", jlpt: "jlpt-n5" },
+        ])
     })
 
     test("derives single clean hiragana readings from kunyomi or hiragana-converted onyomi", () => {

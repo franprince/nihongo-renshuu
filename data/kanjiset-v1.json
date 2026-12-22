@@ -2,12 +2,12 @@
   {
     "char": "亜",
     "meaning_en": "Asia",
-    "reading": "つぐ",
+    "reading": "あ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "哀",
-    "meaning_en": "pathetic",
+    "meaning_en": "pity",
     "reading": "あわれ",
     "jlpt": "jlpt-n1"
   },
@@ -15,13 +15,13 @@
     "char": "愛",
     "meaning_en": "love",
     "meaning_es": "amor",
-    "reading": "いとしい",
+    "reading": "あい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "挨",
     "meaning_en": "approach",
-    "reading": "ひらく",
+    "reading": "あい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -40,13 +40,13 @@
   {
     "char": "圧",
     "meaning_en": "pressure",
-    "reading": "おす",
+    "reading": "あつ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "扱",
     "meaning_en": "handle",
-    "reading": "あつかい",
+    "reading": "あつかう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -58,14 +58,14 @@
   },
   {
     "char": "安",
-    "meaning_en": "relax",
+    "meaning_en": "cheap",
     "meaning_es": "barato, tranquilo",
     "reading": "やすい",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "暗",
-    "meaning_en": "darkness",
+    "meaning_en": "grow dark",
     "meaning_es": "oscuro",
     "reading": "くらい",
     "jlpt": "jlpt-n4"
@@ -74,7 +74,7 @@
     "char": "案",
     "meaning_en": "plan",
     "meaning_es": "propuesta",
-    "reading": "つくえ",
+    "reading": "あん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -93,14 +93,14 @@
   },
   {
     "char": "位",
-    "meaning_en": "rank",
+    "meaning_en": "about",
     "meaning_es": "rango",
     "reading": "くらい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "依",
-    "meaning_en": "reliant",
+    "meaning_en": "depend on",
     "reading": "よる",
     "jlpt": "jlpt-n2"
   },
@@ -118,14 +118,14 @@
   },
   {
     "char": "委",
-    "meaning_en": "committee",
+    "meaning_en": "entrust to",
     "reading": "ゆだねる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "威",
     "meaning_en": "intimidate",
-    "reading": "おどす",
+    "reading": "い",
     "jlpt": "jlpt-n1"
   },
   {
@@ -144,7 +144,7 @@
   },
   {
     "char": "慰",
-    "meaning_en": "consolation",
+    "meaning_en": "comfort",
     "reading": "なぐさめる",
     "jlpt": "jlpt-n1"
   },
@@ -164,24 +164,24 @@
     "char": "為",
     "meaning_en": "do",
     "meaning_es": "propósito",
-    "reading": "ため",
+    "reading": "する",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "畏",
     "meaning_en": "fear",
-    "reading": "おそれる",
+    "reading": "かしこ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "異",
-    "meaning_en": "uncommon",
-    "reading": "こと",
+    "meaning_en": "different",
+    "reading": "ことなる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "移",
-    "meaning_en": "shift",
+    "meaning_en": "move",
     "meaning_es": "trasladar",
     "reading": "うつる",
     "jlpt": "jlpt-n2"
@@ -196,7 +196,7 @@
   {
     "char": "緯",
     "meaning_en": "horizontal",
-    "reading": "よこいと",
+    "reading": "い",
     "jlpt": "jlpt-n1"
   },
   {
@@ -209,18 +209,18 @@
   {
     "char": "萎",
     "meaning_en": "wither",
-    "reading": "な",
+    "reading": "しぼむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "衣",
-    "meaning_en": "garment",
+    "meaning_en": "clothes",
     "reading": "ころも",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "違",
-    "meaning_en": "difference",
+    "meaning_en": "differ",
     "meaning_es": "diferir",
     "reading": "ちがう",
     "jlpt": "jlpt-n3"
@@ -228,14 +228,14 @@
   {
     "char": "遺",
     "meaning_en": "bequeath",
-    "reading": "のこす",
+    "reading": "い",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "医",
-    "meaning_en": "doctor",
+    "meaning_en": "medicine",
     "meaning_es": "médico, medicina",
-    "reading": "いやす",
+    "reading": "い",
     "jlpt": "jlpt-n4"
   },
   {
@@ -252,15 +252,15 @@
   },
   {
     "char": "育",
-    "meaning_en": "bring up",
-    "reading": "そだつ",
+    "meaning_en": "raise",
+    "reading": "そだてる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "一",
     "meaning_en": "one",
     "meaning_es": "uno",
-    "reading": "ひとつ",
+    "reading": "いち",
     "jlpt": "jlpt-n5"
   },
   {
@@ -291,7 +291,7 @@
   },
   {
     "char": "芋",
-    "meaning_en": "taro",
+    "meaning_en": "tuber",
     "reading": "いも",
     "jlpt": "jlpt-n1"
   },
@@ -299,7 +299,7 @@
     "char": "印",
     "meaning_en": "stamp",
     "meaning_es": "sello",
-    "reading": "しるし",
+    "reading": "いん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -311,7 +311,7 @@
   },
   {
     "char": "員",
-    "meaning_en": "employee",
+    "meaning_en": "member",
     "meaning_es": "miembro, empleado",
     "reading": "いん",
     "jlpt": "jlpt-n4"
@@ -350,7 +350,7 @@
   },
   {
     "char": "院",
-    "meaning_en": "Inst.",
+    "meaning_en": "institution",
     "meaning_es": "institución, templo",
     "reading": "いん",
     "jlpt": "jlpt-n4"
@@ -364,7 +364,7 @@
   },
   {
     "char": "隠",
-    "meaning_en": "conceal",
+    "meaning_en": "hide",
     "reading": "かくす",
     "jlpt": "jlpt-n1"
   },
@@ -392,7 +392,7 @@
     "char": "羽",
     "meaning_en": "feathers",
     "meaning_es": "pluma, ala",
-    "reading": "は",
+    "reading": "はね",
     "jlpt": "jlpt-n2"
   },
   {
@@ -424,7 +424,7 @@
   },
   {
     "char": "浦",
-    "meaning_en": "bay",
+    "meaning_en": "inlet",
     "reading": "うら",
     "jlpt": "jlpt-n1"
   },
@@ -444,14 +444,14 @@
   },
   {
     "char": "餌",
-    "meaning_en": "food",
+    "meaning_en": "bait",
     "meaning_es": "alimento, cebo",
-    "reading": "え",
+    "reading": "えさ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "営",
-    "meaning_en": "camp",
+    "meaning_en": "conduct (business)",
     "reading": "いとなむ",
     "jlpt": "jlpt-n2"
   },
@@ -466,7 +466,7 @@
     "char": "映",
     "meaning_en": "reflect",
     "meaning_es": "reflejar, proyectar",
-    "reading": "うつる",
+    "reading": "うつす",
     "jlpt": "jlpt-n4"
   },
   {
@@ -478,7 +478,7 @@
   {
     "char": "永",
     "meaning_en": "eternity",
-    "reading": "ながい",
+    "reading": "えい",
     "jlpt": "jlpt-n2"
   },
   {
@@ -490,9 +490,9 @@
   },
   {
     "char": "英",
-    "meaning_en": "England",
+    "meaning_en": "English",
     "meaning_es": "Inglaterra, inglés",
-    "reading": "はなぶさ",
+    "reading": "えい",
     "jlpt": "jlpt-n4"
   },
   {
@@ -503,7 +503,7 @@
   },
   {
     "char": "詠",
-    "meaning_en": "recitation",
+    "meaning_en": "poem",
     "reading": "よむ",
     "jlpt": "jlpt-n1"
   },
@@ -515,7 +515,7 @@
   },
   {
     "char": "液",
-    "meaning_en": "fluid",
+    "meaning_en": "liquid",
     "meaning_es": "líquido",
     "reading": "えき",
     "jlpt": "jlpt-n2"
@@ -529,7 +529,7 @@
   {
     "char": "益",
     "meaning_en": "benefit",
-    "reading": "ます",
+    "reading": "えき",
     "jlpt": "jlpt-n1"
   },
   {
@@ -542,7 +542,7 @@
   {
     "char": "悦",
     "meaning_en": "ecstasy",
-    "reading": "よろこぶ",
+    "reading": "えつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -553,39 +553,39 @@
   },
   {
     "char": "越",
-    "meaning_en": "surpass",
+    "meaning_en": "cross over",
     "reading": "こす",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "閲",
     "meaning_en": "review",
-    "reading": "けみする",
+    "reading": "えつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "円",
-    "meaning_en": "circle",
+    "meaning_en": "yen",
     "meaning_es": "yen, círculo",
-    "reading": "まるい",
+    "reading": "えん",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "園",
-    "meaning_en": "park",
+    "meaning_en": "garden",
     "reading": "その",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "宴",
-    "meaning_en": "banquet",
+    "meaning_en": "party",
     "reading": "うたげ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "延",
-    "meaning_en": "prolong",
-    "reading": "のびる",
+    "meaning_en": "stretching",
+    "reading": "のべ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -602,7 +602,7 @@
   },
   {
     "char": "沿",
-    "meaning_en": "run alongside",
+    "meaning_en": "run along",
     "meaning_es": "a lo largo de",
     "reading": "そう",
     "jlpt": "jlpt-n1"
@@ -615,7 +615,7 @@
   },
   {
     "char": "炎",
-    "meaning_en": "inflammation",
+    "meaning_en": "flame",
     "meaning_es": "llama",
     "reading": "ほのお",
     "jlpt": "jlpt-n1"
@@ -624,7 +624,7 @@
     "char": "煙",
     "meaning_en": "smoke",
     "meaning_es": "humo",
-    "reading": "けむる",
+    "reading": "けむり",
     "jlpt": "jlpt-n2"
   },
   {
@@ -636,21 +636,21 @@
   },
   {
     "char": "縁",
-    "meaning_en": "affinity",
+    "meaning_en": "edge",
     "meaning_es": "vínculo, borde",
     "reading": "ふち",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "艶",
-    "meaning_en": "glossy",
+    "meaning_en": "luster",
     "meaning_es": "brillo",
     "reading": "つや",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "遠",
-    "meaning_en": "distant",
+    "meaning_en": "far",
     "meaning_es": "lejano, lejos",
     "reading": "とおい",
     "jlpt": "jlpt-n4"
@@ -672,13 +672,13 @@
   {
     "char": "汚",
     "meaning_en": "dirty",
-    "reading": "けがす",
+    "reading": "きたない",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "凹",
     "meaning_en": "concave",
-    "reading": "くぼむ",
+    "reading": "へこむ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -689,7 +689,7 @@
   },
   {
     "char": "奥",
-    "meaning_en": "heart",
+    "meaning_en": "interior",
     "meaning_es": "interior",
     "reading": "おく",
     "jlpt": "jlpt-n3"
@@ -698,13 +698,13 @@
     "char": "往",
     "meaning_en": "journey",
     "meaning_es": "ir",
-    "reading": "いく",
+    "reading": "おう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "応",
-    "meaning_en": "apply",
-    "reading": "あたる",
+    "meaning_en": "answer",
+    "reading": "こたえる",
     "jlpt": "jlpt-n2"
   },
   {
@@ -716,12 +716,12 @@
   {
     "char": "旺",
     "meaning_en": "flourishing",
-    "reading": "さかん",
+    "reading": "おう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "横",
-    "meaning_en": "sideways",
+    "meaning_en": "horizontal",
     "meaning_es": "lado, horizontal",
     "reading": "よこ",
     "jlpt": "jlpt-n3"
@@ -729,12 +729,12 @@
   {
     "char": "欧",
     "meaning_en": "Europe",
-    "reading": "うたう",
+    "reading": "おう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "殴",
-    "meaning_en": "assault",
+    "meaning_en": "hit",
     "reading": "なぐる",
     "jlpt": "jlpt-n1"
   },
@@ -796,14 +796,14 @@
     "char": "臆",
     "meaning_en": "timidity",
     "meaning_es": "temor",
-    "reading": "むね",
+    "reading": "おく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "乙",
     "meaning_en": "the latter",
     "meaning_es": "segundo",
-    "reading": "きのと",
+    "reading": "おつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -821,7 +821,7 @@
   },
   {
     "char": "恩",
-    "meaning_en": "grace",
+    "meaning_en": "favor",
     "meaning_es": "favor, gratitud",
     "reading": "おん",
     "jlpt": "jlpt-n1"
@@ -829,7 +829,7 @@
   {
     "char": "温",
     "meaning_en": "warm",
-    "reading": "あたたか",
+    "reading": "あたたまる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -854,13 +854,13 @@
   },
   {
     "char": "化",
-    "meaning_en": "change",
+    "meaning_en": "take the form of",
     "reading": "ばける",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "仮",
-    "meaning_en": "sham",
+    "meaning_en": "temporary",
     "meaning_es": "provisional",
     "reading": "かり",
     "jlpt": "jlpt-n3"
@@ -876,7 +876,7 @@
     "char": "価",
     "meaning_en": "value",
     "meaning_es": "valor",
-    "reading": "あたい",
+    "reading": "か",
     "jlpt": "jlpt-n3"
   },
   {
@@ -893,9 +893,9 @@
   },
   {
     "char": "可",
-    "meaning_en": "can",
+    "meaning_en": "approval",
     "meaning_es": "posible, aceptable",
-    "reading": "べき",
+    "reading": "か",
     "jlpt": "jlpt-n3"
   },
   {
@@ -907,7 +907,7 @@
   },
   {
     "char": "嫁",
-    "meaning_en": "marry into",
+    "meaning_en": "bride",
     "meaning_es": "nuera, esposa",
     "reading": "よめ",
     "jlpt": "jlpt-n1"
@@ -941,14 +941,14 @@
   },
   {
     "char": "果",
-    "meaning_en": "fruit",
+    "meaning_en": "achieve",
     "reading": "はたす",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "架",
     "meaning_en": "erect",
-    "reading": "かける",
+    "reading": "か",
     "jlpt": "jlpt-n1"
   },
   {
@@ -975,12 +975,12 @@
   {
     "char": "禍",
     "meaning_en": "calamity",
-    "reading": "わざわい",
+    "reading": "か",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "稼",
-    "meaning_en": "earnings",
+    "meaning_en": "work",
     "reading": "かせぐ",
     "jlpt": "jlpt-n1"
   },
@@ -1015,7 +1015,7 @@
     "char": "華",
     "meaning_en": "splendor",
     "meaning_es": "esplendor, flor",
-    "reading": "はな",
+    "reading": "か",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1026,7 +1026,7 @@
   },
   {
     "char": "課",
-    "meaning_en": "chapter",
+    "meaning_en": "lesson",
     "meaning_es": "lección, sección",
     "reading": "か",
     "jlpt": "jlpt-n3"
@@ -1035,12 +1035,12 @@
     "char": "貨",
     "meaning_en": "freight",
     "meaning_es": "mercancía",
-    "reading": "たから",
+    "reading": "か",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "過",
-    "meaning_en": "overdo",
+    "meaning_en": "go beyond",
     "reading": "すぎる",
     "jlpt": "jlpt-n3"
   },
@@ -1053,26 +1053,26 @@
   },
   {
     "char": "我",
-    "meaning_en": "ego",
+    "meaning_en": "I",
     "reading": "われ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "牙",
     "meaning_en": "tusk",
-    "reading": "きば",
+    "reading": "げ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "画",
     "meaning_en": "brush-stroke",
     "meaning_es": "dibujo, trazo",
-    "reading": "えがく",
+    "reading": "かく",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "芽",
-    "meaning_en": "bud",
+    "meaning_en": "sprout",
     "meaning_es": "brote",
     "reading": "め",
     "jlpt": "jlpt-n1"
@@ -1086,13 +1086,13 @@
   {
     "char": "雅",
     "meaning_en": "gracious",
-    "reading": "みやび",
+    "reading": "が",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "餓",
     "meaning_en": "starve",
-    "reading": "うえる",
+    "reading": "が",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1111,33 +1111,33 @@
   },
   {
     "char": "解",
-    "meaning_en": "unravel",
+    "meaning_en": "untie",
     "reading": "とく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "回",
-    "meaning_en": "round",
+    "meaning_en": "revolve",
     "meaning_es": "vez, girar",
     "reading": "まわる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "塊",
-    "meaning_en": "clod",
+    "meaning_en": "lump",
     "meaning_es": "masa, bloque",
     "reading": "かたまり",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "壊",
-    "meaning_en": "demolition",
+    "meaning_en": "break",
     "reading": "こわす",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "快",
-    "meaning_en": "cheerful",
+    "meaning_en": "pleasant",
     "reading": "こころよい",
     "jlpt": "jlpt-n2"
   },
@@ -1150,13 +1150,13 @@
   {
     "char": "悔",
     "meaning_en": "repent",
-    "reading": "くいる",
+    "reading": "くやしい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "懐",
     "meaning_en": "feelings",
-    "reading": "ふところ",
+    "reading": "なつかしい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1173,14 +1173,14 @@
   },
   {
     "char": "改",
-    "meaning_en": "reformation",
+    "meaning_en": "change",
     "reading": "あらためる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "械",
     "meaning_en": "contraption",
-    "reading": "かせ",
+    "reading": "かい",
     "jlpt": "jlpt-n2"
   },
   {
@@ -1215,7 +1215,7 @@
     "char": "絵",
     "meaning_en": "picture",
     "meaning_es": "dibujo",
-    "reading": "かい",
+    "reading": "え",
     "jlpt": "jlpt-n3"
   },
   {
@@ -1229,7 +1229,7 @@
     "char": "階",
     "meaning_en": "storey",
     "meaning_es": "piso, escalón",
-    "reading": "きざはし",
+    "reading": "かい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -1254,7 +1254,7 @@
   },
   {
     "char": "害",
-    "meaning_en": "harm",
+    "meaning_en": "injury",
     "meaning_es": "daño",
     "reading": "がい",
     "jlpt": "jlpt-n3"
@@ -1269,20 +1269,20 @@
   {
     "char": "慨",
     "meaning_en": "rue",
-    "reading": "なげく",
+    "reading": "がい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "概",
     "meaning_en": "outline",
-    "reading": "おおむね",
+    "reading": "がい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "涯",
     "meaning_en": "horizon",
     "meaning_es": "límite, orilla",
-    "reading": "はて",
+    "reading": "がい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1294,9 +1294,9 @@
   },
   {
     "char": "街",
-    "meaning_en": "boulevard",
+    "meaning_en": "street",
     "meaning_es": "calle, barrio",
-    "reading": "まち",
+    "reading": "がい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1309,12 +1309,12 @@
     "char": "骸",
     "meaning_en": "bone",
     "meaning_es": "restos mortales",
-    "reading": "むくろ",
+    "reading": "がい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "垣",
-    "meaning_en": "hedge",
+    "meaning_en": "fence",
     "reading": "かき",
     "jlpt": "jlpt-n1"
   },
@@ -1328,20 +1328,20 @@
     "char": "嚇",
     "meaning_en": "menacing",
     "meaning_es": "amenazar",
-    "reading": "おどす",
+    "reading": "かく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "各",
     "meaning_en": "each",
-    "reading": "おのおの",
+    "reading": "かく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "拡",
     "meaning_en": "broaden",
     "meaning_es": "ampliar",
-    "reading": "ひろがる",
+    "reading": "かく",
     "jlpt": "jlpt-n2"
   },
   {
@@ -1353,7 +1353,7 @@
   },
   {
     "char": "核",
-    "meaning_en": "nucleus",
+    "meaning_en": "core",
     "meaning_es": "núcleo",
     "reading": "かく",
     "jlpt": "jlpt-n1"
@@ -1368,7 +1368,7 @@
   {
     "char": "獲",
     "meaning_en": "seize",
-    "reading": "える",
+    "reading": "かく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1394,19 +1394,19 @@
     "char": "角",
     "meaning_en": "angle",
     "meaning_es": "ángulo, cuerno",
-    "reading": "かど",
+    "reading": "かく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "較",
     "meaning_en": "contrast",
-    "reading": "くらべる",
+    "reading": "かく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "郭",
     "meaning_en": "enclosure",
-    "reading": "くるわ",
+    "reading": "かく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1430,14 +1430,14 @@
   },
   {
     "char": "学",
-    "meaning_en": "study",
+    "meaning_en": "learning",
     "meaning_es": "estudiar, ciencia",
-    "reading": "まなぶ",
+    "reading": "がく",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "岳",
-    "meaning_en": "point",
+    "meaning_en": "mountain",
     "reading": "たけ",
     "jlpt": "jlpt-n1"
   },
@@ -1450,9 +1450,9 @@
   },
   {
     "char": "額",
-    "meaning_en": "forehead",
+    "meaning_en": "framed picture",
     "meaning_es": "frente, importe",
-    "reading": "ひたい",
+    "reading": "がく",
     "jlpt": "jlpt-n2"
   },
   {
@@ -1464,7 +1464,7 @@
   },
   {
     "char": "掛",
-    "meaning_en": "hang",
+    "meaning_en": "suspend",
     "meaning_es": "colgar",
     "reading": "かける",
     "jlpt": "jlpt-n1"
@@ -1477,8 +1477,8 @@
   },
   {
     "char": "割",
-    "meaning_en": "proportion",
-    "reading": "わる",
+    "meaning_en": "split",
+    "reading": "われる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -1489,14 +1489,14 @@
   },
   {
     "char": "括",
-    "meaning_en": "fasten",
+    "meaning_en": "tie up",
     "reading": "くくる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "活",
     "meaning_en": "lively",
-    "reading": "いきる",
+    "reading": "かつ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -1507,14 +1507,14 @@
   },
   {
     "char": "滑",
-    "meaning_en": "slippery",
+    "meaning_en": "slide",
     "reading": "すべる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "葛",
-    "meaning_en": "arrowroot",
-    "reading": "つづら",
+    "meaning_en": "kudzu",
+    "reading": "くず",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1526,7 +1526,7 @@
   {
     "char": "轄",
     "meaning_en": "control",
-    "reading": "くさび",
+    "reading": "かつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1545,7 +1545,7 @@
   },
   {
     "char": "釜",
-    "meaning_en": "kettle",
+    "meaning_en": "iron pot",
     "meaning_es": "olla, caldera",
     "reading": "かま",
     "jlpt": "jlpt-n1"
@@ -1558,20 +1558,20 @@
   },
   {
     "char": "刈",
-    "meaning_en": "reap",
+    "meaning_en": "cut",
     "reading": "かる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "瓦",
-    "meaning_en": "tile",
+    "meaning_en": "gram",
     "meaning_es": "teja",
-    "reading": "かわら",
+    "reading": "ぐらむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "乾",
-    "meaning_en": "drought",
+    "meaning_en": "dry",
     "reading": "かわく",
     "jlpt": "jlpt-n3"
   },
@@ -1597,35 +1597,35 @@
   },
   {
     "char": "勘",
-    "meaning_en": "intuition",
+    "meaning_en": "perception",
     "meaning_es": "intuición",
     "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "勧",
-    "meaning_en": "persuade",
+    "meaning_en": "recommend",
     "reading": "すすめる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "巻",
-    "meaning_en": "scroll",
+    "meaning_en": "coil",
     "meaning_es": "rollo, volumen",
     "reading": "まく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "喚",
-    "meaning_en": "yell",
+    "meaning_en": "cry",
     "meaning_es": "llamar",
     "reading": "わめく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "堪",
-    "meaning_en": "withstand",
-    "reading": "たえる",
+    "meaning_en": "endure",
+    "reading": "こらえる",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1642,7 +1642,7 @@
   },
   {
     "char": "寛",
-    "meaning_en": "tolerant",
+    "meaning_en": "relax",
     "reading": "くつろぐ",
     "jlpt": "jlpt-n1"
   },
@@ -1662,26 +1662,26 @@
   },
   {
     "char": "患",
-    "meaning_en": "afflicted",
+    "meaning_en": "be ill",
     "reading": "わずらう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "感",
-    "meaning_en": "emotion",
+    "meaning_en": "feeling",
     "reading": "かん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "慣",
-    "meaning_en": "accustomed",
+    "meaning_en": "get used to",
     "reading": "なれる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "憾",
     "meaning_en": "remorse",
-    "reading": "うらむ",
+    "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1712,7 +1712,7 @@
   {
     "char": "歓",
     "meaning_en": "delight",
-    "reading": "よろこぶ",
+    "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1733,7 +1733,7 @@
     "char": "環",
     "meaning_en": "ring",
     "meaning_es": "anillo",
-    "reading": "わ",
+    "reading": "かん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -1759,13 +1759,13 @@
     "char": "管",
     "meaning_en": "pipe",
     "meaning_es": "tubo",
-    "reading": "くだ",
+    "reading": "かん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "簡",
     "meaning_en": "simplicity",
-    "reading": "えらぶ",
+    "reading": "かん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -1779,7 +1779,7 @@
     "char": "缶",
     "meaning_en": "tin can",
     "meaning_es": "lata",
-    "reading": "かま",
+    "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1796,9 +1796,9 @@
   },
   {
     "char": "観",
-    "meaning_en": "outlook",
+    "meaning_en": "look",
     "meaning_es": "observar",
-    "reading": "みる",
+    "reading": "かん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -1811,18 +1811,18 @@
     "char": "還",
     "meaning_en": "send back",
     "meaning_es": "regresar",
-    "reading": "かえる",
+    "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "鑑",
     "meaning_en": "specimen",
-    "reading": "かんがみる",
+    "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "間",
-    "meaning_en": "interval",
+    "meaning_en": "space",
     "meaning_es": "intervalo, espacio",
     "reading": "あいだ",
     "jlpt": "jlpt-n5"
@@ -1836,34 +1836,34 @@
   },
   {
     "char": "関",
-    "meaning_en": "connection",
-    "reading": "せき",
+    "meaning_en": "concerning",
+    "reading": "かかわる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "陥",
-    "meaning_en": "collapse",
+    "meaning_en": "fall into",
     "reading": "おちいる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "韓",
     "meaning_en": "Korea",
-    "reading": "から",
+    "reading": "かん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "館",
     "meaning_en": "building",
     "meaning_es": "edificio",
-    "reading": "やかた",
+    "reading": "かん",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "丸",
     "meaning_en": "round",
     "meaning_es": "círculo",
-    "reading": "まる",
+    "reading": "まるい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -1894,7 +1894,7 @@
   },
   {
     "char": "岩",
-    "meaning_en": "boulder",
+    "meaning_en": "rock",
     "meaning_es": "roca",
     "reading": "いわ",
     "jlpt": "jlpt-n2"
@@ -1914,14 +1914,14 @@
   },
   {
     "char": "願",
-    "meaning_en": "petition",
+    "meaning_en": "wish",
     "meaning_es": "deseo",
     "reading": "ねがう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "企",
-    "meaning_en": "undertake",
+    "meaning_en": "plan",
     "reading": "くわだてる",
     "jlpt": "jlpt-n1"
   },
@@ -1929,7 +1929,7 @@
     "char": "伎",
     "meaning_en": "deed",
     "meaning_es": "destreza",
-    "reading": "わざ",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1946,7 +1946,7 @@
   },
   {
     "char": "器",
-    "meaning_en": "utensil",
+    "meaning_en": "vessel",
     "meaning_es": "recipiente",
     "reading": "うつわ",
     "jlpt": "jlpt-n3"
@@ -1961,7 +1961,7 @@
   {
     "char": "奇",
     "meaning_en": "strange",
-    "reading": "くしき",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
@@ -1980,7 +1980,7 @@
     "char": "希",
     "meaning_en": "hope",
     "meaning_es": "esperanza, raro",
-    "reading": "まれ",
+    "reading": "き",
     "jlpt": "jlpt-n2"
   },
   {
@@ -1991,14 +1991,14 @@
   },
   {
     "char": "忌",
-    "meaning_en": "mourning",
-    "reading": "いむ",
+    "meaning_en": "detestable",
+    "reading": "いまわしい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "揮",
     "meaning_en": "brandish",
-    "reading": "ふるう",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2017,7 +2017,7 @@
   },
   {
     "char": "既",
-    "meaning_en": "previously",
+    "meaning_en": "already",
     "reading": "すでに",
     "jlpt": "jlpt-n1"
   },
@@ -2032,20 +2032,20 @@
     "char": "棋",
     "meaning_en": "chess piece",
     "meaning_es": "juego de tablero",
-    "reading": "ご",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "棄",
     "meaning_en": "abandon",
     "meaning_es": "abandonar",
-    "reading": "すてる",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "機",
-    "meaning_en": "loom",
-    "reading": "はた",
+    "meaning_en": "opportunity",
+    "reading": "き",
     "jlpt": "jlpt-n3"
   },
   {
@@ -2059,7 +2059,7 @@
     "char": "気",
     "meaning_en": "spirit",
     "meaning_es": "espíritu, energía",
-    "reading": "いき",
+    "reading": "き",
     "jlpt": "jlpt-n5"
   },
   {
@@ -2071,7 +2071,7 @@
   {
     "char": "畿",
     "meaning_en": "capital",
-    "reading": "みやこ",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2109,12 +2109,12 @@
   {
     "char": "貴",
     "meaning_en": "precious",
-    "reading": "たっとい",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "起",
-    "meaning_en": "rouse",
+    "meaning_en": "get up",
     "meaning_es": "levantarse, ocurrir",
     "reading": "おきる",
     "jlpt": "jlpt-n4"
@@ -2127,13 +2127,13 @@
   },
   {
     "char": "輝",
-    "meaning_en": "radiance",
+    "meaning_en": "shine",
     "reading": "かがやく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "飢",
-    "meaning_en": "hungry",
+    "meaning_en": "starve",
     "reading": "うえる",
     "jlpt": "jlpt-n1"
   },
@@ -2158,8 +2158,8 @@
   },
   {
     "char": "偽",
-    "meaning_en": "falsehood",
-    "reading": "いつわる",
+    "meaning_en": "counterfeit",
+    "reading": "にせ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2170,19 +2170,19 @@
   },
   {
     "char": "宜",
-    "meaning_en": "best regards",
+    "meaning_en": "good",
     "reading": "よろしい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "戯",
-    "meaning_en": "frolic",
+    "meaning_en": "play",
     "reading": "たわむれる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "技",
-    "meaning_en": "skill",
+    "meaning_en": "art",
     "meaning_es": "técnica",
     "reading": "わざ",
     "jlpt": "jlpt-n3"
@@ -2190,12 +2190,12 @@
   {
     "char": "擬",
     "meaning_en": "mimic",
-    "reading": "まがい",
+    "reading": "ぎ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "欺",
-    "meaning_en": "deceit",
+    "meaning_en": "delude",
     "reading": "あざむく",
     "jlpt": "jlpt-n1"
   },
@@ -2203,7 +2203,7 @@
     "char": "犠",
     "meaning_en": "sacrifice",
     "meaning_es": "sacrificio",
-    "reading": "いけにえ",
+    "reading": "ぎ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2233,14 +2233,14 @@
   {
     "char": "吉",
     "meaning_en": "good luck",
-    "reading": "よし",
+    "reading": "きつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "喫",
     "meaning_en": "consume",
     "meaning_es": "consumir",
-    "reading": "のむ",
+    "reading": "きつ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -2251,7 +2251,7 @@
   },
   {
     "char": "却",
-    "meaning_en": "instead",
+    "meaning_en": "on the contrary",
     "reading": "かえって",
     "jlpt": "jlpt-n1"
   },
@@ -2266,20 +2266,20 @@
     "char": "脚",
     "meaning_en": "skids",
     "meaning_es": "pierna",
-    "reading": "あし",
+    "reading": "きゃく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "虐",
-    "meaning_en": "tyrannize",
+    "meaning_en": "oppress",
     "reading": "しいたげる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "逆",
-    "meaning_en": "inverted",
+    "meaning_en": "reverse",
     "meaning_es": "inverso",
-    "reading": "さか",
+    "reading": "ぎゃく",
     "jlpt": "jlpt-n3"
   },
   {
@@ -2304,21 +2304,21 @@
   },
   {
     "char": "及",
-    "meaning_en": "reach out",
+    "meaning_en": "exert",
     "meaning_es": "alcanzar",
-    "reading": "およぶ",
+    "reading": "およぼす",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "吸",
-    "meaning_en": "suck",
+    "meaning_en": "inhale",
     "reading": "すう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "宮",
     "meaning_en": "Shinto shrine",
-    "reading": "みや",
+    "reading": "きゅう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2330,14 +2330,14 @@
   },
   {
     "char": "急",
-    "meaning_en": "hurry",
+    "meaning_en": "sudden",
     "meaning_es": "urgente, apresurarse",
-    "reading": "いそぐ",
+    "reading": "きゅう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "救",
-    "meaning_en": "salvation",
+    "meaning_en": "rescue",
     "meaning_es": "salvar",
     "reading": "すくう",
     "jlpt": "jlpt-n2"
@@ -2346,12 +2346,12 @@
     "char": "朽",
     "meaning_en": "decay",
     "meaning_es": "pudrirse",
-    "reading": "くちる",
+    "reading": "きゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "求",
-    "meaning_en": "request",
+    "meaning_en": "want",
     "reading": "もとめる",
     "jlpt": "jlpt-n3"
   },
@@ -2363,28 +2363,28 @@
   },
   {
     "char": "球",
-    "meaning_en": "ball",
+    "meaning_en": "sphere",
     "meaning_es": "esfera, pelota",
-    "reading": "たま",
+    "reading": "きゅう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "究",
     "meaning_en": "research",
     "meaning_es": "investigar",
-    "reading": "きわめる",
+    "reading": "きゅう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "窮",
     "meaning_en": "hard up",
     "meaning_es": "agotarse, apuro",
-    "reading": "きわめる",
+    "reading": "きゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "級",
-    "meaning_en": "class",
+    "meaning_en": "grade",
     "meaning_es": "nivel, clase",
     "reading": "きゅう",
     "jlpt": "jlpt-n2"
@@ -2392,20 +2392,20 @@
   {
     "char": "糾",
     "meaning_en": "twist",
-    "reading": "ただす",
+    "reading": "きゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "給",
     "meaning_en": "salary",
-    "reading": "たまう",
+    "reading": "きゅう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "旧",
-    "meaning_en": "old times",
+    "meaning_en": "former",
     "meaning_es": "antiguo",
-    "reading": "ふるい",
+    "reading": "きゅう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -2417,14 +2417,14 @@
   },
   {
     "char": "去",
-    "meaning_en": "gone",
+    "meaning_en": "leave",
     "meaning_es": "pasado, irse",
     "reading": "さる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "居",
-    "meaning_en": "reside",
+    "meaning_en": "to be",
     "reading": "いる",
     "jlpt": "jlpt-n3"
   },
@@ -2437,20 +2437,20 @@
   },
   {
     "char": "拒",
-    "meaning_en": "repel",
+    "meaning_en": "refuse",
     "reading": "こばむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "拠",
     "meaning_en": "foothold",
-    "reading": "よる",
+    "reading": "きょ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "挙",
     "meaning_en": "raise",
-    "reading": "あげる",
+    "reading": "きょ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2469,44 +2469,44 @@
   {
     "char": "距",
     "meaning_en": "long-distance",
-    "reading": "へだたる",
+    "reading": "きょ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "漁",
     "meaning_en": "fishing",
-    "reading": "あさる",
+    "reading": "りょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "魚",
     "meaning_en": "fish",
     "meaning_es": "pez, pescado",
-    "reading": "うお",
+    "reading": "さかな",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "享",
     "meaning_en": "enjoy",
-    "reading": "うける",
+    "reading": "きょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "京",
-    "meaning_en": "capital",
+    "meaning_en": "10**16",
     "meaning_es": "capital",
-    "reading": "みやこ",
+    "reading": "きょう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "供",
     "meaning_en": "submit",
-    "reading": "そなえる",
+    "reading": "とも",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "競",
-    "meaning_en": "emulate",
+    "meaning_en": "contest",
     "reading": "きそう",
     "jlpt": "jlpt-n2"
   },
@@ -2514,7 +2514,7 @@
     "char": "共",
     "meaning_en": "together",
     "meaning_es": "juntos",
-    "reading": "とも",
+    "reading": "ともに",
     "jlpt": "jlpt-n3"
   },
   {
@@ -2537,7 +2537,7 @@
   },
   {
     "char": "境",
-    "meaning_en": "boundary",
+    "meaning_en": "border",
     "meaning_es": "límite",
     "reading": "さかい",
     "jlpt": "jlpt-n3"
@@ -2545,7 +2545,7 @@
   {
     "char": "峡",
     "meaning_en": "gorge",
-    "reading": "はざま",
+    "reading": "きょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2569,7 +2569,7 @@
   },
   {
     "char": "挟",
-    "meaning_en": "pinch",
+    "meaning_en": "between",
     "reading": "はさむ",
     "jlpt": "jlpt-n2"
   },
@@ -2591,30 +2591,30 @@
     "char": "況",
     "meaning_en": "condition",
     "meaning_es": "situación",
-    "reading": "まして",
+    "reading": "きょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "狂",
-    "meaning_en": "lunatic",
+    "meaning_en": "crazy",
     "reading": "くるう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "狭",
-    "meaning_en": "cramped",
+    "meaning_en": "narrow",
     "reading": "せまい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "矯",
     "meaning_en": "rectify",
-    "reading": "ためる",
+    "reading": "きょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "胸",
-    "meaning_en": "bosom",
+    "meaning_en": "chest",
     "meaning_es": "pecho",
     "reading": "むね",
     "jlpt": "jlpt-n2"
@@ -2623,19 +2623,19 @@
     "char": "脅",
     "meaning_en": "threaten",
     "meaning_es": "amenazar",
-    "reading": "おびやかす",
+    "reading": "おどかす",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "興",
-    "meaning_en": "entertain",
-    "reading": "おこる",
+    "meaning_en": "interest",
+    "reading": "きょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "郷",
     "meaning_en": "home town",
-    "reading": "さと",
+    "reading": "きょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2647,14 +2647,14 @@
   },
   {
     "char": "響",
-    "meaning_en": "echo",
+    "meaning_en": "resound",
     "meaning_es": "resonar",
     "reading": "ひびく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "驚",
-    "meaning_en": "wonder",
+    "meaning_en": "be surprised",
     "meaning_es": "sorprenderse",
     "reading": "おどろく",
     "jlpt": "jlpt-n1"
@@ -2663,18 +2663,18 @@
     "char": "仰",
     "meaning_en": "face-up",
     "meaning_es": "mirar hacia arriba",
-    "reading": "あおぐ",
+    "reading": "おっしゃる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "凝",
-    "meaning_en": "congeal",
+    "meaning_en": "stiff",
     "reading": "こる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "暁",
-    "meaning_en": "daybreak",
+    "meaning_en": "dawn",
     "reading": "あかつき",
     "jlpt": "jlpt-n1"
   },
@@ -2682,14 +2682,14 @@
     "char": "業",
     "meaning_en": "business",
     "meaning_es": "negocio, profesión",
-    "reading": "わざ",
+    "reading": "ぎょう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "局",
     "meaning_en": "bureau",
     "meaning_es": "oficina, partida",
-    "reading": "つぼね",
+    "reading": "きょく",
     "jlpt": "jlpt-n3"
   },
   {
@@ -2701,14 +2701,14 @@
   },
   {
     "char": "極",
-    "meaning_en": "extreme",
+    "meaning_en": "very",
     "meaning_es": "extremo",
-    "reading": "きわめる",
+    "reading": "ごく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "玉",
-    "meaning_en": "jewel",
+    "meaning_en": "ball",
     "meaning_es": "joya, bola",
     "reading": "たま",
     "jlpt": "jlpt-n2"
@@ -2721,7 +2721,7 @@
   },
   {
     "char": "勤",
-    "meaning_en": "diligence",
+    "meaning_en": "serve",
     "reading": "つとめる",
     "jlpt": "jlpt-n3"
   },
@@ -2729,14 +2729,14 @@
     "char": "均",
     "meaning_en": "level",
     "meaning_es": "uniforme",
-    "reading": "ならす",
+    "reading": "きん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "巾",
     "meaning_en": "towel",
     "meaning_es": "paño",
-    "reading": "おおい",
+    "reading": "きん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2753,7 +2753,7 @@
   },
   {
     "char": "琴",
-    "meaning_en": "harp",
+    "meaning_en": "koto",
     "meaning_es": "koto, cítara",
     "reading": "こと",
     "jlpt": "jlpt-n1"
@@ -2775,12 +2775,12 @@
     "char": "緊",
     "meaning_en": "tense",
     "meaning_es": "tensión",
-    "reading": "しめる",
+    "reading": "きん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "菌",
-    "meaning_en": "germ",
+    "meaning_en": "fungus",
     "reading": "きん",
     "jlpt": "jlpt-n1"
   },
@@ -2795,7 +2795,7 @@
     "char": "謹",
     "meaning_en": "discreet",
     "meaning_es": "respeto, prudencia",
-    "reading": "つつしむ",
+    "reading": "きん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2822,19 +2822,19 @@
     "char": "銀",
     "meaning_en": "silver",
     "meaning_es": "plata",
-    "reading": "しろがね",
+    "reading": "ぎん",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "九",
     "meaning_en": "nine",
     "meaning_es": "nueve",
-    "reading": "ここの",
+    "reading": "きゅう",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "句",
-    "meaning_en": "phrase",
+    "meaning_en": "sentence",
     "meaning_es": "frase",
     "reading": "く",
     "jlpt": "jlpt-n1"
@@ -2848,20 +2848,20 @@
   },
   {
     "char": "苦",
-    "meaning_en": "suffering",
-    "reading": "くるしい",
+    "meaning_en": "feel bitter",
+    "reading": "にがい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "駆",
-    "meaning_en": "drive",
+    "meaning_en": "run",
     "meaning_es": "correr, impulsar",
     "reading": "かける",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "駒",
-    "meaning_en": "pony",
+    "meaning_en": "horse",
     "reading": "こま",
     "jlpt": "jlpt-n1"
   },
@@ -2873,8 +2873,8 @@
   },
   {
     "char": "愚",
-    "meaning_en": "foolish",
-    "reading": "おろか",
+    "meaning_en": "folly",
+    "reading": "ぐ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2886,8 +2886,8 @@
   },
   {
     "char": "空",
-    "meaning_en": "empty",
-    "meaning_es": "cielo, vacío",
+    "meaning_en": "sky",
+    "meaning_es": "cielo",
     "reading": "そら",
     "jlpt": "jlpt-n5"
   },
@@ -2901,7 +2901,7 @@
   {
     "char": "遇",
     "meaning_en": "meet",
-    "reading": "あう",
+    "reading": "ぐう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2920,7 +2920,7 @@
   {
     "char": "屈",
     "meaning_en": "yield",
-    "reading": "かがむ",
+    "reading": "くつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2932,7 +2932,7 @@
   {
     "char": "窟",
     "meaning_en": "cavern",
-    "reading": "いわや",
+    "reading": "くつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -2950,7 +2950,7 @@
   },
   {
     "char": "繰",
-    "meaning_en": "winding",
+    "meaning_en": "reel",
     "reading": "くる",
     "jlpt": "jlpt-n1"
   },
@@ -2963,12 +2963,12 @@
   {
     "char": "勲",
     "meaning_en": "meritorious deed",
-    "reading": "いさお",
+    "reading": "くん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "君",
-    "meaning_en": "mister",
+    "meaning_en": "you",
     "meaning_es": "tú, señor",
     "reading": "きみ",
     "jlpt": "jlpt-n3"
@@ -2981,49 +2981,49 @@
   },
   {
     "char": "訓",
-    "meaning_en": "instruction",
+    "meaning_en": "Japanese character reading",
     "meaning_es": "enseñanza",
-    "reading": "おしえる",
+    "reading": "くん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "群",
-    "meaning_en": "flock",
+    "meaning_en": "group",
     "meaning_es": "grupo",
-    "reading": "むれる",
+    "reading": "ぐん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "軍",
     "meaning_en": "army",
     "meaning_es": "ejército",
-    "reading": "いくさ",
+    "reading": "ぐん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "郡",
-    "meaning_en": "county",
+    "meaning_en": "district",
     "meaning_es": "distrito",
-    "reading": "こおり",
+    "reading": "ぐん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "係",
-    "meaning_en": "person in charge",
+    "meaning_en": "duty",
     "meaning_es": "encargado, relación",
-    "reading": "かかる",
+    "reading": "かかり",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "傾",
-    "meaning_en": "lean",
+    "meaning_en": "incline",
     "meaning_es": "inclinar",
     "reading": "かたむく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "刑",
-    "meaning_en": "punish",
+    "meaning_en": "penalty",
     "meaning_es": "castigo",
     "reading": "けい",
     "jlpt": "jlpt-n1"
@@ -3038,12 +3038,12 @@
   {
     "char": "啓",
     "meaning_en": "disclose",
-    "reading": "ひらく",
+    "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "型",
-    "meaning_en": "mould",
+    "meaning_en": "type",
     "meaning_es": "molde, tipo",
     "reading": "かた",
     "jlpt": "jlpt-n2"
@@ -3051,38 +3051,38 @@
   {
     "char": "契",
     "meaning_en": "pledge",
-    "reading": "ちぎる",
+    "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "形",
-    "meaning_en": "shape",
+    "meaning_en": "form",
     "meaning_es": "forma",
-    "reading": "かた",
+    "reading": "かたち",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "径",
     "meaning_en": "diameter",
     "meaning_es": "diámetro, sendero",
-    "reading": "みち",
+    "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "恵",
-    "meaning_en": "favor",
+    "meaning_en": "blessing",
     "reading": "めぐむ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "慶",
     "meaning_en": "jubilation",
-    "reading": "よろこび",
+    "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "憩",
-    "meaning_en": "recess",
+    "meaning_en": "rest",
     "reading": "いこい",
     "jlpt": "jlpt-n1"
   },
@@ -3094,14 +3094,14 @@
   },
   {
     "char": "携",
-    "meaning_en": "portable",
+    "meaning_en": "carry (in hand)",
     "meaning_es": "llevar consigo",
     "reading": "たずさえる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "敬",
-    "meaning_en": "awe",
+    "meaning_en": "revere",
     "reading": "うやまう",
     "jlpt": "jlpt-n2"
   },
@@ -3116,32 +3116,32 @@
     "char": "渓",
     "meaning_en": "mountain stream",
     "meaning_es": "valle, arroyo",
-    "reading": "たに",
+    "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "稽",
     "meaning_en": "think",
-    "reading": "かんがえる",
+    "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "系",
-    "meaning_en": "lineage",
+    "meaning_en": "system",
     "meaning_es": "sistema, linaje",
     "reading": "けい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "経",
-    "meaning_en": "sutra",
+    "meaning_en": "pass thru",
     "meaning_es": "pasar, transcurrir",
     "reading": "へる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "継",
-    "meaning_en": "inherit",
+    "meaning_en": "succeed",
     "reading": "つぐ",
     "jlpt": "jlpt-n1"
   },
@@ -3153,15 +3153,15 @@
   },
   {
     "char": "蛍",
-    "meaning_en": "lightning-bug",
+    "meaning_en": "firefly",
     "reading": "ほたる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "計",
-    "meaning_en": "plot",
+    "meaning_en": "plan",
     "meaning_es": "plan, medir",
-    "reading": "はかる",
+    "reading": "けい",
     "jlpt": "jlpt-n4"
   },
   {
@@ -3173,7 +3173,7 @@
   {
     "char": "警",
     "meaning_en": "admonish",
-    "reading": "いましめる",
+    "reading": "けい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -3192,8 +3192,8 @@
   },
   {
     "char": "芸",
-    "meaning_en": "technique",
-    "reading": "うえる",
+    "meaning_en": "art",
+    "reading": "げい",
     "jlpt": "jlpt-n2"
   },
   {
@@ -3243,14 +3243,14 @@
   {
     "char": "傑",
     "meaning_en": "greatness",
-    "reading": "すぐれる",
+    "reading": "けつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "欠",
     "meaning_en": "lack",
     "meaning_es": "faltar",
-    "reading": "かける",
+    "reading": "かく",
     "jlpt": "jlpt-n3"
   },
   {
@@ -3261,7 +3261,7 @@
   },
   {
     "char": "潔",
-    "meaning_en": "undefiled",
+    "meaning_en": "gallant",
     "reading": "いさぎよい",
     "jlpt": "jlpt-n1"
   },
@@ -3288,21 +3288,21 @@
   },
   {
     "char": "月",
-    "meaning_en": "month",
+    "meaning_en": "moon",
     "meaning_es": "mes, luna",
     "reading": "つき",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "件",
-    "meaning_en": "affair",
-    "reading": "くだん",
+    "meaning_en": "matter",
+    "reading": "けん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "倹",
     "meaning_en": "frugal",
-    "reading": "つましい",
+    "reading": "けん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3326,20 +3326,20 @@
   },
   {
     "char": "剣",
-    "meaning_en": "sabre",
-    "reading": "つるぎ",
+    "meaning_en": "sword",
+    "reading": "けん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "圏",
     "meaning_en": "sphere",
     "meaning_es": "círculo, esfera",
-    "reading": "かこい",
+    "reading": "けん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "堅",
-    "meaning_en": "strict",
+    "meaning_en": "hard",
     "reading": "かたい",
     "jlpt": "jlpt-n1"
   },
@@ -3347,7 +3347,7 @@
     "char": "嫌",
     "meaning_en": "dislike",
     "meaning_es": "desagrado",
-    "reading": "きらう",
+    "reading": "いや",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3367,7 +3367,7 @@
     "char": "懸",
     "meaning_en": "state of suspension",
     "meaning_es": "suspender, colgar",
-    "reading": "かける",
+    "reading": "け",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3379,14 +3379,14 @@
   {
     "char": "検",
     "meaning_en": "examination",
-    "reading": "しらべる",
+    "reading": "けん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "権",
-    "meaning_en": "authority",
+    "meaning_en": "rights",
     "meaning_es": "derecho, autoridad",
-    "reading": "おもり",
+    "reading": "けん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -3399,12 +3399,12 @@
   {
     "char": "献",
     "meaning_en": "offering",
-    "reading": "たてまつる",
+    "reading": "けん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "研",
-    "meaning_en": "polish",
+    "meaning_en": "sharpen",
     "meaning_es": "pulir, estudiar",
     "reading": "とぐ",
     "jlpt": "jlpt-n4"
@@ -3420,7 +3420,7 @@
     "char": "県",
     "meaning_en": "prefecture",
     "meaning_es": "prefectura",
-    "reading": "かける",
+    "reading": "けん",
     "jlpt": "jlpt-n4"
   },
   {
@@ -3440,27 +3440,27 @@
   {
     "char": "謙",
     "meaning_en": "self-effacing",
-    "reading": "へりくだる",
+    "reading": "けん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "賢",
-    "meaning_en": "intelligent",
+    "meaning_en": "wise",
     "reading": "かしこい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "軒",
-    "meaning_en": "flats",
+    "meaning_en": "eaves",
     "meaning_es": "alero",
     "reading": "のき",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "遣",
-    "meaning_en": "dispatch",
+    "meaning_en": "do",
     "meaning_es": "enviar",
-    "reading": "つかう",
+    "reading": "やる",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3479,26 +3479,26 @@
   {
     "char": "顕",
     "meaning_en": "appear",
-    "reading": "あきらか",
+    "reading": "けん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "験",
     "meaning_en": "verification",
     "meaning_es": "examen, experiencia",
-    "reading": "あかし",
+    "reading": "けん",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "元",
-    "meaning_en": "beginning",
+    "meaning_en": "origin",
     "meaning_es": "origen, principio",
     "reading": "もと",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "原",
-    "meaning_en": "meadow",
+    "meaning_en": "field",
     "meaning_es": "origen, llanura",
     "reading": "はら",
     "jlpt": "jlpt-n3"
@@ -3506,12 +3506,12 @@
   {
     "char": "厳",
     "meaning_en": "stern",
-    "reading": "おごそか",
+    "reading": "きびしい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "幻",
-    "meaning_en": "phantasm",
+    "meaning_en": "vision",
     "reading": "まぼろし",
     "jlpt": "jlpt-n1"
   },
@@ -3523,7 +3523,7 @@
   },
   {
     "char": "減",
-    "meaning_en": "dwindle",
+    "meaning_en": "decrease",
     "reading": "へる",
     "jlpt": "jlpt-n3"
   },
@@ -3538,7 +3538,7 @@
     "char": "玄",
     "meaning_en": "mysterious",
     "meaning_es": "misterioso, oscuro",
-    "reading": "くろ",
+    "reading": "げん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3562,7 +3562,7 @@
   },
   {
     "char": "限",
-    "meaning_en": "limit",
+    "meaning_en": "restrict",
     "meaning_es": "límite",
     "reading": "かぎる",
     "jlpt": "jlpt-n3"
@@ -3590,7 +3590,7 @@
     "char": "固",
     "meaning_en": "harden",
     "meaning_es": "sólido",
-    "reading": "かためる",
+    "reading": "かたまる",
     "jlpt": "jlpt-n2"
   },
   {
@@ -3611,7 +3611,7 @@
     "char": "庫",
     "meaning_en": "warehouse",
     "meaning_es": "almacén",
-    "reading": "くら",
+    "reading": "こ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -3631,7 +3631,7 @@
     "char": "故",
     "meaning_en": "happenstance",
     "meaning_es": "causa, motivo",
-    "reading": "ゆえ",
+    "reading": "こ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -3690,7 +3690,7 @@
     "char": "五",
     "meaning_en": "five",
     "meaning_es": "cinco",
-    "reading": "いつ",
+    "reading": "ご",
     "jlpt": "jlpt-n5"
   },
   {
@@ -3703,7 +3703,7 @@
     "char": "午",
     "meaning_en": "noon",
     "meaning_es": "mediodía",
-    "reading": "うま",
+    "reading": "ご",
     "jlpt": "jlpt-n5"
   },
   {
@@ -3722,20 +3722,20 @@
   {
     "char": "後",
     "meaning_en": "behind",
-    "meaning_es": "detrás, después",
-    "reading": "のち",
+    "meaning_es": "detrás",
+    "reading": "うしろ",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "御",
     "meaning_en": "honorable",
     "meaning_es": "honor, respeto",
-    "reading": "おん",
+    "reading": "ご",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "悟",
-    "meaning_en": "enlightenment",
+    "meaning_en": "perceive",
     "meaning_es": "comprender",
     "reading": "さとる",
     "jlpt": "jlpt-n1"
@@ -3749,21 +3749,21 @@
   },
   {
     "char": "語",
-    "meaning_en": "word",
+    "meaning_en": "language",
     "meaning_es": "idioma, palabra",
-    "reading": "かたる",
+    "reading": "ご",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "誤",
-    "meaning_en": "mistake",
+    "meaning_en": "err",
     "reading": "あやまる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "護",
     "meaning_en": "safeguard",
-    "reading": "まもる",
+    "reading": "ご",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3787,19 +3787,19 @@
   {
     "char": "候",
     "meaning_en": "climate",
-    "reading": "そうろう",
+    "reading": "こう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "光",
-    "meaning_en": "ray",
+    "meaning_en": "light",
     "meaning_es": "luz, rayo",
-    "reading": "ひかる",
+    "reading": "ひかり",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "公",
-    "meaning_en": "public",
+    "meaning_en": "official",
     "meaning_es": "público",
     "reading": "おおやけ",
     "jlpt": "jlpt-n3"
@@ -3807,7 +3807,7 @@
   {
     "char": "功",
     "meaning_en": "achievement",
-    "reading": "いさお",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3819,7 +3819,7 @@
   {
     "char": "勾",
     "meaning_en": "be bent",
-    "reading": "かぎ",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -3837,9 +3837,9 @@
   },
   {
     "char": "向",
-    "meaning_en": "yonder",
+    "meaning_en": "beyond",
     "meaning_es": "dirección",
-    "reading": "むく",
+    "reading": "むこう",
     "jlpt": "jlpt-n3"
   },
   {
@@ -3863,7 +3863,7 @@
   },
   {
     "char": "好",
-    "meaning_en": "fond",
+    "meaning_en": "like something",
     "meaning_es": "gustar, agradable",
     "reading": "このむ",
     "jlpt": "jlpt-n4"
@@ -3902,7 +3902,7 @@
   },
   {
     "char": "広",
-    "meaning_en": "wide",
+    "meaning_en": "spacious",
     "meaning_es": "ancho, amplio",
     "reading": "ひろい",
     "jlpt": "jlpt-n4"
@@ -3916,49 +3916,49 @@
   {
     "char": "恒",
     "meaning_en": "constancy",
-    "reading": "つね",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "慌",
-    "meaning_en": "disconcerted",
+    "meaning_en": "be confused",
     "reading": "あわてる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "抗",
     "meaning_en": "confront",
-    "reading": "あらがう",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "拘",
     "meaning_en": "arrest",
-    "reading": "かかわる",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "控",
-    "meaning_en": "withdraw",
+    "meaning_en": "hold back",
     "meaning_es": "contenerse, reserva",
     "reading": "ひかえる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "攻",
-    "meaning_en": "aggression",
+    "meaning_en": "attack",
     "reading": "せめる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "更",
-    "meaning_en": "grow late",
-    "reading": "さら",
+    "meaning_en": "again",
+    "reading": "さらに",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "校",
-    "meaning_en": "exam",
+    "meaning_en": "school",
     "meaning_es": "escuela",
     "reading": "こう",
     "jlpt": "jlpt-n5"
@@ -3966,19 +3966,19 @@
   {
     "char": "梗",
     "meaning_en": "for the most part",
-    "reading": "ふさぐ",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "構",
     "meaning_en": "posture",
     "meaning_es": "estructura",
-    "reading": "かまえる",
+    "reading": "かまう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "江",
-    "meaning_en": "creek",
+    "meaning_en": "inlet",
     "reading": "え",
     "jlpt": "jlpt-n1"
   },
@@ -3997,14 +3997,14 @@
   },
   {
     "char": "溝",
-    "meaning_en": "gutter",
+    "meaning_en": "ditch",
     "reading": "みぞ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "甲",
-    "meaning_en": "armor",
-    "reading": "きのえ",
+    "meaning_en": "carapace",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4015,32 +4015,32 @@
   },
   {
     "char": "硬",
-    "meaning_en": "stiff",
+    "meaning_en": "hard",
     "reading": "かたい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "稿",
-    "meaning_en": "draft",
-    "reading": "わら",
+    "meaning_en": "manuscript",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "紅",
-    "meaning_en": "crimson",
+    "meaning_en": "deep red",
     "meaning_es": "rojo intenso",
-    "reading": "べに",
+    "reading": "くれない",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "絞",
-    "meaning_en": "strangle",
+    "meaning_en": "wring",
     "reading": "しぼる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "綱",
-    "meaning_en": "hawser",
+    "meaning_en": "rope",
     "meaning_es": "cuerda gruesa",
     "reading": "つな",
     "jlpt": "jlpt-n1"
@@ -4053,7 +4053,7 @@
   },
   {
     "char": "考",
-    "meaning_en": "consider",
+    "meaning_en": "think over",
     "meaning_es": "pensar, considerar",
     "reading": "かんがえる",
     "jlpt": "jlpt-n4"
@@ -4061,7 +4061,7 @@
   {
     "char": "肯",
     "meaning_en": "agreement",
-    "reading": "がえんじる",
+    "reading": "こう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -4072,8 +4072,8 @@
   },
   {
     "char": "荒",
-    "meaning_en": "laid waste",
-    "reading": "あらす",
+    "meaning_en": "rough",
+    "reading": "あれる",
     "jlpt": "jlpt-n2"
   },
   {
@@ -4098,7 +4098,7 @@
   {
     "char": "貢",
     "meaning_en": "tribute",
-    "reading": "みつぐ",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4123,7 +4123,7 @@
   {
     "char": "鉱",
     "meaning_en": "mineral",
-    "reading": "あらがね",
+    "reading": "こう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -4141,18 +4141,18 @@
   {
     "char": "項",
     "meaning_en": "paragraph",
-    "reading": "うなじ",
+    "reading": "こう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "香",
-    "meaning_en": "incense",
-    "reading": "か",
+    "meaning_en": "smell",
+    "reading": "かおり",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "高",
-    "meaning_en": "tall",
+    "meaning_en": "high",
     "meaning_es": "alto, caro",
     "reading": "たかい",
     "jlpt": "jlpt-n5"
@@ -4165,9 +4165,9 @@
   },
   {
     "char": "号",
-    "meaning_en": "nickname",
+    "meaning_en": "number",
     "meaning_es": "número, señal",
-    "reading": "さけぶ",
+    "reading": "ごう",
     "jlpt": "jlpt-n3"
   },
   {
@@ -4185,27 +4185,27 @@
   },
   {
     "char": "豪",
-    "meaning_en": "overpowering",
-    "reading": "えらい",
+    "meaning_en": "Australia",
+    "reading": "ごう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "克",
     "meaning_en": "overcome",
     "meaning_es": "superar",
-    "reading": "かつ",
+    "reading": "こく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "刻",
-    "meaning_en": "engrave",
+    "meaning_en": "cut fine",
     "meaning_es": "grabar, instante",
     "reading": "きざむ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "告",
-    "meaning_en": "revelation",
+    "meaning_en": "tell",
     "meaning_es": "informar",
     "reading": "つげる",
     "jlpt": "jlpt-n3"
@@ -4244,14 +4244,14 @@
   },
   {
     "char": "腰",
-    "meaning_en": "loins",
+    "meaning_en": "waist",
     "meaning_es": "cintura",
     "reading": "こし",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "骨",
-    "meaning_en": "skeleton",
+    "meaning_en": "bone",
     "meaning_es": "hueso",
     "reading": "ほね",
     "jlpt": "jlpt-n2"
@@ -4286,7 +4286,7 @@
   {
     "char": "墾",
     "meaning_en": "ground-breaking",
-    "reading": "はる",
+    "reading": "こん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4297,14 +4297,14 @@
   },
   {
     "char": "恨",
-    "meaning_en": "regret",
+    "meaning_en": "bear a grudge",
     "reading": "うらむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "懇",
     "meaning_en": "sociable",
-    "reading": "ねんごろ",
+    "reading": "こん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4324,19 +4324,19 @@
   {
     "char": "混",
     "meaning_en": "mix",
-    "reading": "まじる",
+    "reading": "まぜる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "痕",
     "meaning_en": "mark",
     "meaning_es": "huella, cicatriz",
-    "reading": "あと",
+    "reading": "こん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "紺",
-    "meaning_en": "dark blue",
+    "meaning_en": "navy",
     "meaning_es": "azul marino",
     "reading": "こん",
     "jlpt": "jlpt-n1"
@@ -4355,8 +4355,8 @@
   },
   {
     "char": "唆",
-    "meaning_en": "tempt",
-    "reading": "そそる",
+    "meaning_en": "instigate",
+    "reading": "そそのかす",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4397,7 +4397,7 @@
     "char": "詐",
     "meaning_en": "lie",
     "meaning_es": "engaño",
-    "reading": "いつわる",
+    "reading": "さ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4409,26 +4409,26 @@
   },
   {
     "char": "座",
-    "meaning_en": "squat",
+    "meaning_en": "sit",
     "reading": "すわる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "挫",
     "meaning_en": "crush",
-    "reading": "くじく",
+    "reading": "ざ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "債",
-    "meaning_en": "bond",
+    "meaning_en": "debt",
     "reading": "さい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "催",
-    "meaning_en": "sponsor",
-    "reading": "もようす",
+    "meaning_en": "hold (a meeting)",
+    "reading": "もよおす",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4440,13 +4440,13 @@
   },
   {
     "char": "最",
-    "meaning_en": "utmost",
+    "meaning_en": "most",
     "reading": "もっとも",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "塞",
-    "meaning_en": "close",
+    "meaning_en": "block",
     "reading": "ふさぐ",
     "jlpt": "jlpt-n1"
   },
@@ -4478,7 +4478,7 @@
   },
   {
     "char": "採",
-    "meaning_en": "pick",
+    "meaning_en": "take",
     "reading": "とる",
     "jlpt": "jlpt-n2"
   },
@@ -4491,14 +4491,14 @@
   },
   {
     "char": "歳",
-    "meaning_en": "year-end",
+    "meaning_en": "age",
     "meaning_es": "edad, años",
-    "reading": "とし",
+    "reading": "さい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "済",
-    "meaning_en": "settle (debt, etc.)",
+    "meaning_en": "finish",
     "reading": "すむ",
     "jlpt": "jlpt-n3"
   },
@@ -4517,7 +4517,7 @@
   },
   {
     "char": "砕",
-    "meaning_en": "smash",
+    "meaning_en": "break",
     "reading": "くだく",
     "jlpt": "jlpt-n1"
   },
@@ -4525,52 +4525,52 @@
     "char": "祭",
     "meaning_en": "ritual",
     "meaning_es": "festival",
-    "reading": "まつる",
+    "reading": "まつり",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "斎",
     "meaning_en": "purification",
     "meaning_es": "purificación",
-    "reading": "とき",
+    "reading": "さい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "細",
-    "meaning_en": "dainty",
+    "meaning_en": "slender",
     "reading": "ほそい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "菜",
-    "meaning_en": "vegetable",
+    "meaning_en": "greens",
     "meaning_es": "verdura",
     "reading": "な",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "裁",
-    "meaning_en": "tailor",
-    "reading": "たつ",
+    "meaning_en": "judge",
+    "reading": "さばく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "載",
     "meaning_en": "ride",
-    "reading": "のせる",
+    "reading": "のる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "際",
     "meaning_en": "occasion",
     "meaning_es": "ocasión, límite",
-    "reading": "きわ",
+    "reading": "さい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "剤",
     "meaning_en": "dose",
-    "reading": "かる",
+    "reading": "ざい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4587,7 +4587,7 @@
   },
   {
     "char": "罪",
-    "meaning_en": "guilt",
+    "meaning_en": "crime",
     "meaning_es": "delito, culpa",
     "reading": "つみ",
     "jlpt": "jlpt-n2"
@@ -4596,7 +4596,7 @@
     "char": "財",
     "meaning_en": "property",
     "meaning_es": "riqueza",
-    "reading": "たから",
+    "reading": "ざい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -4610,18 +4610,18 @@
     "char": "阪",
     "meaning_en": "heights",
     "meaning_es": "pendiente",
-    "reading": "さか",
+    "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "咲",
-    "meaning_en": "blossom",
+    "meaning_en": "bloom",
     "reading": "さく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "崎",
-    "meaning_en": "promontory",
+    "meaning_en": "cape",
     "meaning_es": "cabo, promontorio",
     "reading": "さき",
     "jlpt": "jlpt-n1"
@@ -4629,7 +4629,7 @@
   {
     "char": "埼",
     "meaning_en": "cape",
-    "reading": "さき",
+    "reading": "さい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4641,14 +4641,14 @@
   },
   {
     "char": "削",
-    "meaning_en": "plane",
+    "meaning_en": "sharpen",
     "reading": "けずる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "搾",
     "meaning_en": "squeeze",
-    "reading": "しぼる",
+    "reading": "さく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -4659,14 +4659,14 @@
   },
   {
     "char": "柵",
-    "meaning_en": "stockade",
+    "meaning_en": "fence",
     "meaning_es": "cerca",
-    "reading": "しがらむ",
+    "reading": "さく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "策",
-    "meaning_en": "scheme",
+    "meaning_en": "plan",
     "meaning_es": "plan, medida",
     "reading": "さく",
     "jlpt": "jlpt-n1"
@@ -4692,9 +4692,9 @@
   },
   {
     "char": "冊",
-    "meaning_en": "tome",
+    "meaning_en": "volume",
     "meaning_es": "tomo, libro",
-    "reading": "ふみ",
+    "reading": "さつ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -4713,27 +4713,27 @@
   {
     "char": "拶",
     "meaning_en": "be imminent",
-    "reading": "せまる",
+    "reading": "さつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "撮",
-    "meaning_en": "snapshot",
+    "meaning_en": "take pictures",
     "meaning_es": "fotografiar",
     "reading": "とる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "擦",
-    "meaning_en": "grate",
+    "meaning_en": "rub",
     "reading": "する",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "札",
-    "meaning_en": "tag",
+    "meaning_en": "paper money",
     "meaning_es": "billete, tarjeta",
-    "reading": "ふだ",
+    "reading": "さつ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -4747,12 +4747,12 @@
     "char": "雑",
     "meaning_en": "miscellaneous",
     "meaning_es": "mezcla",
-    "reading": "まじえる",
+    "reading": "ざつ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "皿",
-    "meaning_en": "dish",
+    "meaning_en": "plate",
     "meaning_es": "plato",
     "reading": "さら",
     "jlpt": "jlpt-n3"
@@ -4761,7 +4761,7 @@
     "char": "三",
     "meaning_en": "three",
     "meaning_es": "tres",
-    "reading": "み",
+    "reading": "さん",
     "jlpt": "jlpt-n5"
   },
   {
@@ -4773,7 +4773,7 @@
   },
   {
     "char": "参",
-    "meaning_en": "nonplussed",
+    "meaning_en": "going",
     "meaning_es": "participar",
     "reading": "まいる",
     "jlpt": "jlpt-n3"
@@ -4800,12 +4800,12 @@
   {
     "char": "桟",
     "meaning_en": "scaffold",
-    "reading": "かけはし",
+    "reading": "さん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "産",
-    "meaning_en": "products",
+    "meaning_en": "give birth",
     "meaning_es": "producir, nacimiento",
     "reading": "うむ",
     "jlpt": "jlpt-n4"
@@ -4813,7 +4813,7 @@
   {
     "char": "算",
     "meaning_en": "calculate",
-    "reading": "そろ",
+    "reading": "さん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -4824,26 +4824,26 @@
   },
   {
     "char": "賛",
-    "meaning_en": "approve",
-    "reading": "たすける",
+    "meaning_en": "praise",
+    "reading": "さん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "酸",
     "meaning_en": "acid",
     "meaning_es": "ácido",
-    "reading": "すい",
+    "reading": "さん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "斬",
-    "meaning_en": "beheading",
+    "meaning_en": "kill",
     "reading": "きる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "暫",
-    "meaning_en": "temporarily",
+    "meaning_en": "moment",
     "reading": "しばらく",
     "jlpt": "jlpt-n1"
   },
@@ -4855,14 +4855,14 @@
   },
   {
     "char": "仕",
-    "meaning_en": "attend",
+    "meaning_en": "serve",
     "meaning_es": "servir, trabajar",
     "reading": "つかえる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "伺",
-    "meaning_en": "pay respects",
+    "meaning_en": "ask",
     "reading": "うかがう",
     "jlpt": "jlpt-n2"
   },
@@ -4875,14 +4875,14 @@
   },
   {
     "char": "刺",
-    "meaning_en": "thorn",
+    "meaning_en": "pierce",
     "meaning_es": "pinchar",
     "reading": "さす",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "司",
-    "meaning_en": "director",
+    "meaning_en": "administer",
     "reading": "つかさどる",
     "jlpt": "jlpt-n2"
   },
@@ -4902,21 +4902,21 @@
     "char": "四",
     "meaning_en": "four",
     "meaning_es": "cuatro",
-    "reading": "よ",
+    "reading": "よん",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "士",
     "meaning_en": "gentleman",
     "meaning_es": "guerrero, especialista",
-    "reading": "さむらい",
+    "reading": "し",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "始",
-    "meaning_en": "commence",
+    "meaning_en": "begin",
     "meaning_es": "comenzar, empezar",
-    "reading": "はじめる",
+    "reading": "はじまる",
     "jlpt": "jlpt-n4"
   },
   {
@@ -4950,14 +4950,14 @@
   {
     "char": "師",
     "meaning_en": "expert",
-    "reading": "いくさ",
+    "reading": "し",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "志",
     "meaning_en": "intention",
     "meaning_es": "aspiración",
-    "reading": "しりんぐ",
+    "reading": "こころざし",
     "jlpt": "jlpt-n3"
   },
   {
@@ -4976,7 +4976,7 @@
   },
   {
     "char": "支",
-    "meaning_en": "branch",
+    "meaning_en": "support",
     "reading": "ささえる",
     "jlpt": "jlpt-n3"
   },
@@ -4989,13 +4989,13 @@
   },
   {
     "char": "旨",
-    "meaning_en": "delicious",
+    "meaning_en": "purport",
     "reading": "むね",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "枝",
-    "meaning_en": "bough",
+    "meaning_en": "branch",
     "meaning_es": "rama",
     "reading": "えだ",
     "jlpt": "jlpt-n2"
@@ -5009,16 +5009,16 @@
   },
   {
     "char": "死",
-    "meaning_en": "death",
+    "meaning_en": "die",
     "meaning_es": "muerte, morir",
     "reading": "しぬ",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "氏",
-    "meaning_en": "family name",
+    "meaning_en": "clan",
     "meaning_es": "apellido, clan",
-    "reading": "うじ",
+    "reading": "し",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5029,9 +5029,9 @@
   },
   {
     "char": "私",
-    "meaning_en": "private",
+    "meaning_en": "I",
     "meaning_es": "yo, privado",
-    "reading": "わたくし",
+    "reading": "わたし",
     "jlpt": "jlpt-n4"
   },
   {
@@ -5071,35 +5071,35 @@
   },
   {
     "char": "至",
-    "meaning_en": "climax",
+    "meaning_en": "reach",
     "reading": "いたる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "視",
     "meaning_en": "inspection",
-    "reading": "みる",
+    "reading": "し",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "詞",
     "meaning_en": "part of speech",
     "meaning_es": "palabra, letra de canción",
-    "reading": "ことば",
+    "reading": "し",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "詩",
     "meaning_en": "poem",
     "meaning_es": "poema",
-    "reading": "うた",
+    "reading": "し",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "試",
-    "meaning_en": "test",
+    "meaning_en": "try",
     "meaning_es": "probar, examen",
-    "reading": "こころみる",
+    "reading": "ためす",
     "jlpt": "jlpt-n4"
   },
   {
@@ -5124,19 +5124,19 @@
   {
     "char": "賜",
     "meaning_en": "grant",
-    "reading": "たまわる",
+    "reading": "し",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "雌",
-    "meaning_en": "feminine",
+    "meaning_en": "female",
     "meaning_es": "hembra",
     "reading": "めす",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "飼",
-    "meaning_en": "domesticate",
+    "meaning_en": "keep",
     "reading": "かう",
     "jlpt": "jlpt-n1"
   },
@@ -5144,25 +5144,25 @@
     "char": "歯",
     "meaning_en": "tooth",
     "meaning_es": "diente",
-    "reading": "よわい",
+    "reading": "は",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "事",
-    "meaning_en": "matter",
+    "meaning_en": "thing",
     "meaning_es": "asunto, cosa",
     "reading": "こと",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "似",
-    "meaning_en": "becoming",
+    "meaning_en": "resemble",
     "reading": "にる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "侍",
-    "meaning_en": "waiter",
+    "meaning_en": "samurai",
     "meaning_es": "samurái",
     "reading": "さむらい",
     "jlpt": "jlpt-n1"
@@ -5171,12 +5171,12 @@
     "char": "児",
     "meaning_en": "newborn babe",
     "meaning_es": "niño",
-    "reading": "こ",
+    "reading": "じ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "字",
-    "meaning_en": "character",
+    "meaning_en": "section of village",
     "meaning_es": "carácter, letra",
     "reading": "あざ",
     "jlpt": "jlpt-n4"
@@ -5191,7 +5191,7 @@
   {
     "char": "慈",
     "meaning_en": "mercy",
-    "reading": "いつくしむ",
+    "reading": "じ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5212,7 +5212,7 @@
     "char": "次",
     "meaning_en": "next",
     "meaning_es": "siguiente",
-    "reading": "つぐ",
+    "reading": "つぎ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -5223,8 +5223,8 @@
   },
   {
     "char": "治",
-    "meaning_en": "reign",
-    "reading": "おさめる",
+    "meaning_en": "heal",
+    "reading": "なおる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -5282,7 +5282,7 @@
   {
     "char": "識",
     "meaning_en": "discriminating",
-    "reading": "しる",
+    "reading": "しき",
     "jlpt": "jlpt-n3"
   },
   {
@@ -5301,7 +5301,7 @@
   },
   {
     "char": "執",
-    "meaning_en": "tenacious",
+    "meaning_en": "take hold",
     "reading": "とる",
     "jlpt": "jlpt-n1"
   },
@@ -5321,7 +5321,7 @@
     "char": "室",
     "meaning_en": "room",
     "meaning_es": "habitación, sala",
-    "reading": "むろ",
+    "reading": "しつ",
     "jlpt": "jlpt-n4"
   },
   {
@@ -5346,29 +5346,29 @@
   },
   {
     "char": "質",
-    "meaning_en": "substance",
+    "meaning_en": "quality",
     "meaning_es": "calidad, sustancia",
-    "reading": "たち",
+    "reading": "しつ",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "実",
-    "meaning_en": "reality",
+    "meaning_en": "truth",
     "meaning_es": "fruto, realidad",
-    "reading": "み",
+    "reading": "じつ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "芝",
-    "meaning_en": "turf",
+    "meaning_en": "lawn",
     "meaning_es": "césped",
     "reading": "しば",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "舎",
-    "meaning_en": "cottage",
-    "reading": "やどる",
+    "meaning_en": "hut",
+    "reading": "しゃ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5380,25 +5380,25 @@
   },
   {
     "char": "射",
-    "meaning_en": "shoot",
-    "reading": "いる",
+    "meaning_en": "shine into",
+    "reading": "さす",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "捨",
-    "meaning_en": "discard",
+    "meaning_en": "throw away",
     "reading": "すてる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "赦",
     "meaning_en": "pardon",
-    "reading": "ゆるす",
+    "reading": "しゃ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "斜",
-    "meaning_en": "diagonal",
+    "meaning_en": "slanting",
     "meaning_es": "inclinado",
     "reading": "ななめ",
     "jlpt": "jlpt-n1"
@@ -5413,12 +5413,12 @@
     "char": "社",
     "meaning_en": "company",
     "meaning_es": "empresa, sociedad",
-    "reading": "やしろ",
+    "reading": "しゃ",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "者",
-    "meaning_en": "someone",
+    "meaning_en": "person",
     "meaning_es": "persona",
     "reading": "もの",
     "jlpt": "jlpt-n4"
@@ -5438,7 +5438,7 @@
   },
   {
     "char": "遮",
-    "meaning_en": "intercept",
+    "meaning_en": "interrupt",
     "meaning_es": "bloquear",
     "reading": "さえぎる",
     "jlpt": "jlpt-n1"
@@ -5452,7 +5452,7 @@
   {
     "char": "邪",
     "meaning_en": "wicked",
-    "reading": "よこしま",
+    "reading": "じゃ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5465,7 +5465,7 @@
   {
     "char": "尺",
     "meaning_en": "shaku",
-    "reading": "さし",
+    "reading": "しゃく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5476,14 +5476,14 @@
   },
   {
     "char": "酌",
-    "meaning_en": "bar-tending",
+    "meaning_en": "serving sake",
     "reading": "くむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "釈",
     "meaning_en": "explanation",
-    "reading": "とく",
+    "reading": "しゃく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5495,7 +5495,7 @@
   {
     "char": "寂",
     "meaning_en": "loneliness",
-    "reading": "さび",
+    "reading": "さびしい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5507,7 +5507,7 @@
   },
   {
     "char": "主",
-    "meaning_en": "lord",
+    "meaning_en": "master",
     "meaning_es": "señor, principal",
     "reading": "ぬし",
     "jlpt": "jlpt-n4"
@@ -5520,7 +5520,7 @@
   },
   {
     "char": "守",
-    "meaning_en": "guard",
+    "meaning_en": "protect",
     "reading": "まもる",
     "jlpt": "jlpt-n3"
   },
@@ -5541,45 +5541,45 @@
   {
     "char": "殊",
     "meaning_en": "particularly",
-    "reading": "こと",
+    "reading": "しゅ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "狩",
     "meaning_en": "hunt",
-    "reading": "かる",
+    "reading": "かり",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "珠",
     "meaning_en": "pearl",
     "meaning_es": "perla",
-    "reading": "たま",
+    "reading": "しゅ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "種",
-    "meaning_en": "species",
+    "meaning_en": "seed",
     "meaning_es": "semilla, especie",
     "reading": "たね",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "腫",
-    "meaning_en": "tumor",
+    "meaning_en": "swelling",
     "reading": "はれる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "趣",
-    "meaning_en": "purport",
+    "meaning_en": "gist",
     "meaning_es": "gusto, interés",
     "reading": "おもむき",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "酒",
-    "meaning_en": "sake",
+    "meaning_en": "alcohol",
     "meaning_es": "alcohol, sake",
     "reading": "さけ",
     "jlpt": "jlpt-n3"
@@ -5599,25 +5599,25 @@
   },
   {
     "char": "受",
-    "meaning_en": "accept",
+    "meaning_en": "receive",
     "reading": "うける",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "呪",
-    "meaning_en": "spell",
-    "reading": "まじなう",
+    "meaning_en": "curse",
+    "reading": "のろい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "寿",
-    "meaning_en": "longevity",
+    "meaning_en": "congratulations",
     "reading": "ことぶき",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "授",
-    "meaning_en": "impart",
+    "meaning_en": "grant",
     "meaning_es": "otorgar, enseñar",
     "reading": "さずける",
     "jlpt": "jlpt-n3"
@@ -5626,7 +5626,7 @@
     "char": "樹",
     "meaning_en": "timber",
     "meaning_es": "árbol",
-    "reading": "き",
+    "reading": "じゅ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5638,12 +5638,12 @@
   {
     "char": "囚",
     "meaning_en": "captured",
-    "reading": "とらわれる",
+    "reading": "しゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "収",
-    "meaning_en": "income",
+    "meaning_en": "store",
     "reading": "おさめる",
     "jlpt": "jlpt-n3"
   },
@@ -5656,13 +5656,13 @@
   },
   {
     "char": "宗",
-    "meaning_en": "religion",
-    "reading": "むね",
+    "meaning_en": "sect",
+    "reading": "しゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "就",
-    "meaning_en": "concerning",
+    "meaning_en": "take position",
     "reading": "つく",
     "jlpt": "jlpt-n1"
   },
@@ -5670,12 +5670,12 @@
     "char": "州",
     "meaning_en": "state",
     "meaning_es": "estado, provincia",
-    "reading": "す",
+    "reading": "しゅう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "修",
-    "meaning_en": "discipline",
+    "meaning_en": "study",
     "meaning_es": "reparar, estudiar",
     "reading": "おさめる",
     "jlpt": "jlpt-n2"
@@ -5683,7 +5683,7 @@
   {
     "char": "愁",
     "meaning_en": "distress",
-    "reading": "うれえる",
+    "reading": "しゅう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5730,14 +5730,14 @@
     "char": "舟",
     "meaning_en": "boat",
     "meaning_es": "barca",
-    "reading": "ふね",
+    "reading": "しゅう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "衆",
-    "meaning_en": "masses",
+    "meaning_en": "great numbers",
     "meaning_es": "multitud",
-    "reading": "おおい",
+    "reading": "しゅう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5762,7 +5762,7 @@
   {
     "char": "酬",
     "meaning_en": "repay",
-    "reading": "むくいる",
+    "reading": "しゅう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5780,7 +5780,7 @@
   },
   {
     "char": "住",
-    "meaning_en": "dwell",
+    "meaning_en": "live",
     "meaning_es": "vivir, residir",
     "reading": "すむ",
     "jlpt": "jlpt-n4"
@@ -5795,24 +5795,24 @@
     "char": "十",
     "meaning_en": "ten",
     "meaning_es": "diez",
-    "reading": "とお",
+    "reading": "じゅう",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "従",
-    "meaning_en": "accompany",
+    "meaning_en": "obey",
     "reading": "したがう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "柔",
     "meaning_en": "tender",
-    "reading": "やわらか",
+    "reading": "やわらかい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "汁",
-    "meaning_en": "soup",
+    "meaning_en": "juice",
     "meaning_es": "sopa, jugo",
     "reading": "しる",
     "jlpt": "jlpt-n1"
@@ -5820,19 +5820,19 @@
   {
     "char": "渋",
     "meaning_en": "astringent",
-    "reading": "しぶ",
+    "reading": "しぶい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "獣",
-    "meaning_en": "animal",
+    "meaning_en": "beast",
     "meaning_es": "bestia",
     "reading": "けもの",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "縦",
-    "meaning_en": "vertical",
+    "meaning_en": "height",
     "meaning_es": "vertical",
     "reading": "たて",
     "jlpt": "jlpt-n1"
@@ -5841,14 +5841,14 @@
     "char": "重",
     "meaning_en": "heavy",
     "meaning_es": "pesado, importante",
-    "reading": "え",
+    "reading": "おもい",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "銃",
     "meaning_en": "gun",
     "meaning_es": "arma de fuego",
-    "reading": "つつ",
+    "reading": "じゅう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5859,7 +5859,7 @@
   },
   {
     "char": "宿",
-    "meaning_en": "inn",
+    "meaning_en": "lodging",
     "meaning_es": "alojamiento",
     "reading": "やど",
     "jlpt": "jlpt-n3"
@@ -5886,7 +5886,7 @@
   {
     "char": "粛",
     "meaning_en": "solemn",
-    "reading": "つつしむ",
+    "reading": "しゅく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -5899,12 +5899,12 @@
   {
     "char": "熟",
     "meaning_en": "mellow",
-    "reading": "うれる",
+    "reading": "じゅく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "出",
-    "meaning_en": "exit",
+    "meaning_en": "leave",
     "meaning_es": "salir",
     "reading": "でる",
     "jlpt": "jlpt-n5"
@@ -5912,12 +5912,12 @@
   {
     "char": "術",
     "meaning_en": "art",
-    "reading": "すべ",
+    "reading": "じゅつ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "述",
-    "meaning_en": "mention",
+    "meaning_en": "state",
     "reading": "のべる",
     "jlpt": "jlpt-n2"
   },
@@ -5929,14 +5929,14 @@
   },
   {
     "char": "春",
-    "meaning_en": "springtime",
+    "meaning_en": "spring (season)",
     "meaning_es": "primavera",
     "reading": "はる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "瞬",
-    "meaning_en": "wink",
+    "meaning_en": "twinkle",
     "reading": "またたく",
     "jlpt": "jlpt-n1"
   },
@@ -5954,7 +5954,7 @@
   },
   {
     "char": "旬",
-    "meaning_en": "decameron",
+    "meaning_en": "ten-day period",
     "reading": "じゅん",
     "jlpt": "jlpt-n1"
   },
@@ -5991,7 +5991,7 @@
   },
   {
     "char": "巡",
-    "meaning_en": "patrol",
+    "meaning_en": "go around",
     "reading": "めぐる",
     "jlpt": "jlpt-n1"
   },
@@ -6003,7 +6003,7 @@
   },
   {
     "char": "順",
-    "meaning_en": "obey",
+    "meaning_en": "order",
     "meaning_es": "orden, turno",
     "reading": "じゅん",
     "jlpt": "jlpt-n3"
@@ -6012,14 +6012,14 @@
     "char": "処",
     "meaning_en": "dispose",
     "meaning_es": "lugar, tratar",
-    "reading": "ところ",
+    "reading": "しょ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "初",
     "meaning_en": "first time",
     "meaning_es": "principio",
-    "reading": "はじめ",
+    "reading": "はじめて",
     "jlpt": "jlpt-n3"
   },
   {
@@ -6031,7 +6031,7 @@
   },
   {
     "char": "暑",
-    "meaning_en": "sultry",
+    "meaning_en": "hot",
     "meaning_es": "caluroso",
     "reading": "あつい",
     "jlpt": "jlpt-n4"
@@ -6045,7 +6045,7 @@
   },
   {
     "char": "緒",
-    "meaning_en": "thong",
+    "meaning_en": "cord",
     "reading": "お",
     "jlpt": "jlpt-n2"
   },
@@ -6066,12 +6066,12 @@
     "char": "諸",
     "meaning_en": "various",
     "meaning_es": "varios",
-    "reading": "もろ",
+    "reading": "しょ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "助",
-    "meaning_en": "help",
+    "meaning_en": "rescue",
     "meaning_es": "ayudar",
     "reading": "たすける",
     "jlpt": "jlpt-n3"
@@ -6079,7 +6079,7 @@
   {
     "char": "叙",
     "meaning_en": "confer",
-    "reading": "ついず",
+    "reading": "じょ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6091,7 +6091,7 @@
   },
   {
     "char": "序",
-    "meaning_en": "preface",
+    "meaning_en": "occasion",
     "meaning_es": "orden, prefacio",
     "reading": "ついで",
     "jlpt": "jlpt-n1"
@@ -6100,12 +6100,12 @@
     "char": "徐",
     "meaning_en": "gradually",
     "meaning_es": "gradualmente",
-    "reading": "おもむろに",
+    "reading": "じょ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "除",
-    "meaning_en": "exclude",
+    "meaning_en": "remove",
     "reading": "のぞく",
     "jlpt": "jlpt-n3"
   },
@@ -6118,13 +6118,13 @@
   },
   {
     "char": "償",
-    "meaning_en": "reparation",
+    "meaning_en": "make up for",
     "reading": "つぐなう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "勝",
-    "meaning_en": "victory",
+    "meaning_en": "win",
     "reading": "かつ",
     "jlpt": "jlpt-n3"
   },
@@ -6142,20 +6142,20 @@
   },
   {
     "char": "召",
-    "meaning_en": "seduce",
+    "meaning_en": "call",
     "reading": "めす",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "商",
-    "meaning_en": "make a deal",
+    "meaning_en": "merchant",
     "meaning_es": "comercio",
-    "reading": "あきなう",
+    "reading": "しょう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "唱",
-    "meaning_en": "chant",
+    "meaning_en": "recite",
     "meaning_es": "cantar",
     "reading": "となえる",
     "jlpt": "jlpt-n1"
@@ -6163,24 +6163,24 @@
   {
     "char": "奨",
     "meaning_en": "exhort",
-    "reading": "すすめる",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "宵",
-    "meaning_en": "wee hours",
+    "meaning_en": "evening",
     "reading": "よい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "将",
-    "meaning_en": "leader",
-    "reading": "まさに",
+    "meaning_en": "commander",
+    "reading": "しょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "小",
-    "meaning_en": "little",
+    "meaning_en": "small",
     "meaning_es": "pequeño",
     "reading": "ちいさい",
     "jlpt": "jlpt-n5"
@@ -6194,7 +6194,7 @@
   },
   {
     "char": "尚",
-    "meaning_en": "esteem",
+    "meaning_en": "still",
     "meaning_es": "aún, además",
     "reading": "なお",
     "jlpt": "jlpt-n1"
@@ -6214,7 +6214,7 @@
   },
   {
     "char": "承",
-    "meaning_en": "acquiesce",
+    "meaning_en": "hear",
     "reading": "うけたまわる",
     "jlpt": "jlpt-n2"
   },
@@ -6226,7 +6226,7 @@
   },
   {
     "char": "招",
-    "meaning_en": "beckon",
+    "meaning_en": "invite",
     "meaning_es": "invitar",
     "reading": "まねく",
     "jlpt": "jlpt-n2"
@@ -6235,13 +6235,13 @@
     "char": "掌",
     "meaning_en": "palm of hand",
     "meaning_es": "palma de la mano",
-    "reading": "てのひら",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "昇",
     "meaning_en": "rise up",
-    "reading": "のぼる",
+    "reading": "しょう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -6272,7 +6272,7 @@
   },
   {
     "char": "消",
-    "meaning_en": "extinguish",
+    "meaning_en": "blow out",
     "reading": "きえる",
     "jlpt": "jlpt-n3"
   },
@@ -6280,39 +6280,39 @@
     "char": "渉",
     "meaning_en": "ford",
     "meaning_es": "cruzar, negociar",
-    "reading": "わたる",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "焼",
-    "meaning_en": "bake",
+    "meaning_en": "burning",
     "reading": "やく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "焦",
-    "meaning_en": "char",
+    "meaning_en": "burn",
     "reading": "こげる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "照",
-    "meaning_en": "illuminate",
+    "meaning_en": "shine",
     "meaning_es": "iluminar",
     "reading": "てる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "症",
-    "meaning_en": "symptoms",
+    "meaning_en": "illness",
     "meaning_es": "síntoma",
     "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "省",
-    "meaning_en": "government ministry",
-    "reading": "かえりみる",
+    "meaning_en": "omit",
+    "reading": "はぶく",
     "jlpt": "jlpt-n3"
   },
   {
@@ -6330,18 +6330,18 @@
   {
     "char": "祥",
     "meaning_en": "auspicious",
-    "reading": "さいわい",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "称",
     "meaning_en": "appellation",
-    "reading": "たたえる",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "章",
-    "meaning_en": "badge",
+    "meaning_en": "chapter",
     "meaning_es": "capítulo",
     "reading": "しょう",
     "jlpt": "jlpt-n3"
@@ -6368,13 +6368,13 @@
   {
     "char": "肖",
     "meaning_en": "resemblance",
-    "reading": "あやかる",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "衝",
     "meaning_en": "collide",
-    "reading": "つく",
+    "reading": "しょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6385,7 +6385,7 @@
   },
   {
     "char": "証",
-    "meaning_en": "evidence",
+    "meaning_en": "proof",
     "meaning_es": "prueba",
     "reading": "あかし",
     "jlpt": "jlpt-n1"
@@ -6404,16 +6404,16 @@
   },
   {
     "char": "象",
-    "meaning_en": "elephant",
+    "meaning_en": "shape",
     "meaning_es": "elefante, imagen",
-    "reading": "かたどる",
+    "reading": "しょう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "賞",
     "meaning_en": "prize",
     "meaning_es": "premio",
-    "reading": "ほめる",
+    "reading": "しょう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -6438,14 +6438,14 @@
   },
   {
     "char": "丈",
-    "meaning_en": "length",
+    "meaning_en": "height",
     "meaning_es": "altura, longitud",
     "reading": "たけ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "乗",
-    "meaning_en": "ride",
+    "meaning_en": "board",
     "meaning_es": "montar, subir",
     "reading": "のる",
     "jlpt": "jlpt-n4"
@@ -6459,7 +6459,7 @@
   {
     "char": "剰",
     "meaning_en": "surplus",
-    "reading": "あまつさえ",
+    "reading": "じょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6471,7 +6471,7 @@
   },
   {
     "char": "場",
-    "meaning_en": "location",
+    "meaning_en": "place",
     "meaning_es": "lugar, sitio",
     "reading": "ば",
     "jlpt": "jlpt-n4"
@@ -6479,13 +6479,13 @@
   {
     "char": "壌",
     "meaning_en": "lot",
-    "reading": "つち",
+    "reading": "じょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "嬢",
-    "meaning_en": "lass",
-    "reading": "むすめ",
+    "meaning_en": "Miss",
+    "reading": "じょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6498,32 +6498,32 @@
     "char": "情",
     "meaning_en": "feelings",
     "meaning_es": "sentimiento",
-    "reading": "なさけ",
+    "reading": "じょう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "条",
     "meaning_en": "article",
     "meaning_es": "cláusula, franja",
-    "reading": "えだ",
+    "reading": "じょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "浄",
     "meaning_en": "clean",
-    "reading": "きよめる",
+    "reading": "じょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "状",
-    "meaning_en": "status quo",
+    "meaning_en": "form",
     "meaning_es": "estado, condición",
     "reading": "じょう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "畳",
-    "meaning_en": "tatami mat",
+    "meaning_en": "fold",
     "meaning_es": "tatami, plegar",
     "reading": "たたむ",
     "jlpt": "jlpt-n2"
@@ -6536,14 +6536,14 @@
   },
   {
     "char": "譲",
-    "meaning_en": "defer",
+    "meaning_en": "transfer",
     "reading": "ゆずる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "醸",
     "meaning_en": "brew",
-    "reading": "かもす",
+    "reading": "じょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6555,7 +6555,7 @@
   {
     "char": "嘱",
     "meaning_en": "entrust",
-    "reading": "しょくする",
+    "reading": "しょく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6567,7 +6567,7 @@
   {
     "char": "拭",
     "meaning_en": "wipe",
-    "reading": "ぬぐう",
+    "reading": "ふく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6579,7 +6579,7 @@
   {
     "char": "殖",
     "meaning_en": "augment",
-    "reading": "ふえる",
+    "reading": "しょく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6591,7 +6591,7 @@
   },
   {
     "char": "職",
-    "meaning_en": "post",
+    "meaning_en": "work",
     "meaning_es": "empleo",
     "reading": "しょく",
     "jlpt": "jlpt-n3"
@@ -6605,22 +6605,22 @@
   },
   {
     "char": "触",
-    "meaning_en": "contact",
-    "reading": "ふれる",
+    "meaning_en": "touch",
+    "reading": "さわる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "食",
     "meaning_en": "eat",
     "meaning_es": "comer, comida",
-    "reading": "くう",
+    "reading": "たべる",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "辱",
     "meaning_en": "embarrass",
     "meaning_es": "humillación",
-    "reading": "はずかしめる",
+    "reading": "じょく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6632,19 +6632,19 @@
   },
   {
     "char": "伸",
-    "meaning_en": "expand",
+    "meaning_en": "stretch",
     "reading": "のびる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "信",
-    "meaning_en": "faith",
+    "meaning_en": "fidelity",
     "reading": "しん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "侵",
-    "meaning_en": "encroach",
+    "meaning_en": "invade",
     "reading": "おかす",
     "jlpt": "jlpt-n1"
   },
@@ -6663,32 +6663,32 @@
   },
   {
     "char": "寝",
-    "meaning_en": "lie down",
+    "meaning_en": "sleep",
     "reading": "ねる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "審",
     "meaning_en": "hearing",
-    "reading": "つまびらか",
+    "reading": "しん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "心",
-    "meaning_en": "heart",
+    "meaning_en": "mind",
     "meaning_es": "corazón, mente",
     "reading": "こころ",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "慎",
-    "meaning_en": "humility",
+    "meaning_en": "be careful",
     "reading": "つつしむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "振",
-    "meaning_en": "shake",
+    "meaning_en": "wave",
     "meaning_es": "agitar",
     "reading": "ふる",
     "jlpt": "jlpt-n1"
@@ -6709,7 +6709,7 @@
   },
   {
     "char": "浸",
-    "meaning_en": "immersed",
+    "meaning_en": "soak",
     "reading": "ひたす",
     "jlpt": "jlpt-n1"
   },
@@ -6727,9 +6727,9 @@
   },
   {
     "char": "真",
-    "meaning_en": "true",
+    "meaning_en": "reality",
     "meaning_es": "verdadero, realidad",
-    "reading": "ま",
+    "reading": "しん",
     "jlpt": "jlpt-n4"
   },
   {
@@ -6749,7 +6749,7 @@
   {
     "char": "臣",
     "meaning_en": "retainer",
-    "reading": "しん",
+    "reading": "じん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -6761,8 +6761,8 @@
   },
   {
     "char": "薪",
-    "meaning_en": "fuel",
-    "reading": "たきぎ",
+    "meaning_en": "kindling",
+    "reading": "まき",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6774,13 +6774,13 @@
   },
   {
     "char": "診",
-    "meaning_en": "checkup",
+    "meaning_en": "examine",
     "reading": "みる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "身",
-    "meaning_en": "somebody",
+    "meaning_en": "person",
     "meaning_es": "cuerpo",
     "reading": "み",
     "jlpt": "jlpt-n3"
@@ -6807,8 +6807,8 @@
   },
   {
     "char": "震",
-    "meaning_en": "quake",
-    "reading": "ふるう",
+    "meaning_en": "shake",
+    "reading": "ふるえる",
     "jlpt": "jlpt-n2"
   },
   {
@@ -6820,13 +6820,13 @@
   },
   {
     "char": "仁",
-    "meaning_en": "humanity",
+    "meaning_en": "benevolence",
     "reading": "じん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "刃",
-    "meaning_en": "blade",
+    "meaning_en": "edge",
     "meaning_es": "filo",
     "reading": "は",
     "jlpt": "jlpt-n1"
@@ -6841,12 +6841,12 @@
     "char": "甚",
     "meaning_en": "tremendously",
     "meaning_es": "muy, extremo",
-    "reading": "はなはだ",
+    "reading": "はなはだしい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "尽",
-    "meaning_en": "exhaust",
+    "meaning_en": "run out of",
     "reading": "つきる",
     "jlpt": "jlpt-n1"
   },
@@ -6872,7 +6872,7 @@
   {
     "char": "須",
     "meaning_en": "ought",
-    "reading": "すべからく",
+    "reading": "す",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6884,9 +6884,9 @@
   },
   {
     "char": "図",
-    "meaning_en": "map",
+    "meaning_en": "drawing",
     "meaning_es": "mapa, dibujo",
-    "reading": "え",
+    "reading": "ず",
     "jlpt": "jlpt-n4"
   },
   {
@@ -6897,7 +6897,7 @@
   },
   {
     "char": "垂",
-    "meaning_en": "droop",
+    "meaning_en": "hang",
     "reading": "たれる",
     "jlpt": "jlpt-n1"
   },
@@ -6909,7 +6909,7 @@
   },
   {
     "char": "推",
-    "meaning_en": "conjecture",
+    "meaning_en": "support",
     "reading": "おす",
     "jlpt": "jlpt-n1"
   },
@@ -6929,7 +6929,7 @@
   {
     "char": "睡",
     "meaning_en": "drowsy",
-    "reading": "ねむる",
+    "reading": "すい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6949,19 +6949,19 @@
   {
     "char": "遂",
     "meaning_en": "consummate",
-    "reading": "とげる",
+    "reading": "ついに",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "酔",
-    "meaning_en": "drunk",
+    "meaning_en": "feel sick",
     "reading": "よう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "随",
     "meaning_en": "follow",
-    "reading": "まにまに",
+    "reading": "ずい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6974,7 +6974,7 @@
     "char": "崇",
     "meaning_en": "adore",
     "meaning_es": "venerar",
-    "reading": "あがめる",
+    "reading": "すう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -6987,7 +6987,7 @@
   {
     "char": "枢",
     "meaning_en": "hinge",
-    "reading": "とぼそ",
+    "reading": "すう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7006,14 +7006,14 @@
   },
   {
     "char": "裾",
-    "meaning_en": "cuff",
+    "meaning_en": "hem",
     "meaning_es": "dobladillo, falda",
     "reading": "すそ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "澄",
-    "meaning_en": "lucidity",
+    "meaning_en": "be clear",
     "reading": "すむ",
     "jlpt": "jlpt-n1"
   },
@@ -7025,34 +7025,34 @@
   },
   {
     "char": "世",
-    "meaning_en": "generation",
+    "meaning_en": "world",
     "meaning_es": "mundo, generación",
     "reading": "よ",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "瀬",
-    "meaning_en": "rapids",
+    "meaning_en": "shallows",
     "reading": "せ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "畝",
-    "meaning_en": "furrow",
-    "reading": "せ",
+    "meaning_en": "ridge",
+    "reading": "うね",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "是",
     "meaning_en": "just so",
     "meaning_es": "correcto",
-    "reading": "これ",
+    "reading": "ぜ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "凄",
     "meaning_en": "uncanny",
-    "reading": "さむい",
+    "reading": "すごい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7084,27 +7084,27 @@
   },
   {
     "char": "性",
-    "meaning_en": "sex",
+    "meaning_en": "nature",
     "meaning_es": "naturaleza, sexo",
-    "reading": "さが",
+    "reading": "せい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "成",
-    "meaning_en": "turn into",
+    "meaning_en": "become",
     "reading": "なる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "政",
-    "meaning_en": "politics",
+    "meaning_en": "government",
     "reading": "まつりごと",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "整",
     "meaning_en": "organize",
-    "reading": "ととのえる",
+    "reading": "ととのう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -7142,27 +7142,27 @@
   },
   {
     "char": "生",
-    "meaning_en": "life",
-    "meaning_es": "vida, nacer",
+    "meaning_en": "live",
+    "meaning_es": "vivir, vida",
     "reading": "いきる",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "盛",
     "meaning_en": "boom",
-    "reading": "もる",
+    "reading": "さかん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "精",
-    "meaning_en": "refined",
-    "reading": "しらげる",
+    "meaning_en": "energy",
+    "reading": "せい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "聖",
     "meaning_en": "holy",
-    "reading": "ひじり",
+    "reading": "せい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7174,7 +7174,7 @@
   },
   {
     "char": "製",
-    "meaning_en": "made in...",
+    "meaning_en": "manufacture",
     "meaning_es": "fabricar",
     "reading": "せい",
     "jlpt": "jlpt-n3"
@@ -7188,34 +7188,34 @@
   },
   {
     "char": "誠",
-    "meaning_en": "sincerity",
+    "meaning_en": "truth",
     "meaning_es": "sinceridad",
     "reading": "まこと",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "誓",
-    "meaning_en": "vow",
+    "meaning_en": "swear",
     "reading": "ちかう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "請",
     "meaning_en": "solicit",
-    "reading": "こう",
+    "reading": "せい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "逝",
     "meaning_en": "departed",
     "meaning_es": "fallecer",
-    "reading": "ゆく",
+    "reading": "せい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "醒",
     "meaning_en": "awake",
-    "reading": "さます",
+    "reading": "せい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7234,7 +7234,7 @@
   {
     "char": "斉",
     "meaning_en": "adjusted",
-    "reading": "そろう",
+    "reading": "せい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7254,7 +7254,7 @@
     "char": "席",
     "meaning_en": "seat",
     "meaning_es": "asiento",
-    "reading": "むしろ",
+    "reading": "せき",
     "jlpt": "jlpt-n3"
   },
   {
@@ -7266,18 +7266,18 @@
   {
     "char": "戚",
     "meaning_en": "grieve",
-    "reading": "いたむ",
+    "reading": "せき",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "斥",
     "meaning_en": "reject",
-    "reading": "しりぞける",
+    "reading": "せき",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "昔",
-    "meaning_en": "once upon a time",
+    "meaning_en": "old times",
     "meaning_es": "antiguamente",
     "reading": "むかし",
     "jlpt": "jlpt-n2"
@@ -7298,12 +7298,12 @@
   {
     "char": "積",
     "meaning_en": "volume",
-    "reading": "つむ",
+    "reading": "つもり",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "籍",
-    "meaning_en": "enroll",
+    "meaning_en": "membership",
     "reading": "せき",
     "jlpt": "jlpt-n1"
   },
@@ -7322,7 +7322,7 @@
   },
   {
     "char": "責",
-    "meaning_en": "blame",
+    "meaning_en": "condemn",
     "reading": "せめる",
     "jlpt": "jlpt-n2"
   },
@@ -7350,30 +7350,30 @@
   {
     "char": "拙",
     "meaning_en": "bungling",
-    "reading": "つたない",
+    "reading": "せつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "接",
-    "meaning_en": "touch",
+    "meaning_en": "piece together",
     "reading": "つぐ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "摂",
-    "meaning_en": "vicarious",
-    "reading": "おさめる",
+    "meaning_en": "take in",
+    "reading": "とる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "折",
-    "meaning_en": "fold",
+    "meaning_en": "break",
     "reading": "おる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "設",
-    "meaning_en": "establishment",
+    "meaning_en": "prepare",
     "meaning_es": "establecer",
     "reading": "もうける",
     "jlpt": "jlpt-n3"
@@ -7387,16 +7387,16 @@
   },
   {
     "char": "節",
-    "meaning_en": "node",
+    "meaning_en": "occasion",
     "meaning_es": "sección, estación",
-    "reading": "ふし",
+    "reading": "せつ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "説",
-    "meaning_en": "opinion",
+    "meaning_en": "theory",
     "meaning_es": "explicación, teoría",
-    "reading": "とく",
+    "reading": "せつ",
     "jlpt": "jlpt-n4"
   },
   {
@@ -7421,8 +7421,8 @@
   },
   {
     "char": "仙",
-    "meaning_en": "hermit",
-    "reading": "せん",
+    "meaning_en": "cent",
+    "reading": "せんと",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7436,30 +7436,30 @@
     "char": "千",
     "meaning_en": "thousand",
     "meaning_es": "mil",
-    "reading": "ち",
+    "reading": "せん",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "占",
-    "meaning_en": "fortune-telling",
+    "meaning_en": "occupy",
     "reading": "しめる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "宣",
     "meaning_en": "proclaim",
-    "reading": "のたまう",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "専",
-    "meaning_en": "specialty",
+    "meaning_en": "solely",
     "reading": "もっぱら",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "川",
-    "meaning_en": "stream",
+    "meaning_en": "river",
     "meaning_es": "río",
     "reading": "かわ",
     "jlpt": "jlpt-n5"
@@ -7468,18 +7468,18 @@
     "char": "戦",
     "meaning_en": "war",
     "meaning_es": "guerra, combatir",
-    "reading": "いくさ",
+    "reading": "たたかう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "扇",
-    "meaning_en": "fan",
+    "meaning_en": "folding fan",
     "reading": "おうぎ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "栓",
-    "meaning_en": "plug",
+    "meaning_en": "stopper",
     "meaning_es": "tapón",
     "reading": "せん",
     "jlpt": "jlpt-n1"
@@ -7512,28 +7512,28 @@
   },
   {
     "char": "潜",
-    "meaning_en": "submerge",
+    "meaning_en": "hide",
     "meaning_es": "sumergirse, ocultarse",
-    "reading": "ひそむ",
+    "reading": "もぐる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "煎",
-    "meaning_en": "broil",
-    "reading": "せんじる",
+    "meaning_en": "roast",
+    "reading": "いる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "旋",
     "meaning_en": "rotation",
-    "reading": "めぐる",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "線",
     "meaning_en": "line",
     "meaning_es": "línea",
-    "reading": "すじ",
+    "reading": "せん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -7564,42 +7564,42 @@
   {
     "char": "薦",
     "meaning_en": "recommend",
-    "reading": "すすめる",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "詮",
     "meaning_en": "discussion",
-    "reading": "せんずる",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "践",
     "meaning_en": "tread",
-    "reading": "ふむ",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "選",
-    "meaning_en": "elect",
+    "meaning_en": "choose",
     "reading": "えらぶ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "遷",
     "meaning_en": "transition",
-    "reading": "うつる",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "銭",
     "meaning_en": "coin",
-    "reading": "ぜに",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "鮮",
-    "meaning_en": "fresh",
+    "meaning_en": "vivid",
     "reading": "あざやか",
     "jlpt": "jlpt-n1"
   },
@@ -7612,61 +7612,61 @@
   },
   {
     "char": "善",
-    "meaning_en": "virtuous",
+    "meaning_en": "good",
     "meaning_es": "bien, virtud",
-    "reading": "よい",
+    "reading": "ぜん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "漸",
-    "meaning_en": "steadily",
+    "meaning_en": "finally",
     "reading": "ようやく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "然",
     "meaning_en": "sort of thing",
-    "reading": "しか",
+    "reading": "しかし",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "全",
-    "meaning_en": "whole",
-    "reading": "まったく",
+    "meaning_en": "all",
+    "reading": "すべて",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "禅",
     "meaning_en": "Zen",
     "meaning_es": "zen, meditación",
-    "reading": "しずか",
+    "reading": "ぜん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "繕",
-    "meaning_en": "darning",
+    "meaning_en": "mend",
     "meaning_es": "remendar",
     "reading": "つくろう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "膳",
-    "meaning_en": "small low table",
+    "meaning_en": "tray",
     "meaning_es": "bandeja de comida",
-    "reading": "かしわ",
+    "reading": "ぜん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "塑",
     "meaning_en": "model",
-    "reading": "でく",
+    "reading": "そ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "措",
     "meaning_en": "set aside",
     "meaning_es": "tomar medidas",
-    "reading": "おく",
+    "reading": "そ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7683,13 +7683,13 @@
   },
   {
     "char": "疎",
-    "meaning_en": "alienate",
-    "reading": "うとい",
+    "meaning_en": "sparse",
+    "reading": "まばら",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "礎",
-    "meaning_en": "cornerstone",
+    "meaning_en": "foundation stone",
     "reading": "いしずえ",
     "jlpt": "jlpt-n1"
   },
@@ -7716,25 +7716,25 @@
   {
     "char": "素",
     "meaning_en": "elementary",
-    "reading": "もと",
+    "reading": "す",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "組",
-    "meaning_en": "association",
+    "meaning_en": "construct",
     "meaning_es": "grupo, unir",
     "reading": "くむ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "訴",
-    "meaning_en": "accusation",
+    "meaning_en": "appeal to",
     "reading": "うったえる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "阻",
-    "meaning_en": "thwart",
+    "meaning_en": "prevent",
     "meaning_es": "impedir",
     "reading": "はばむ",
     "jlpt": "jlpt-n1"
@@ -7747,7 +7747,7 @@
   },
   {
     "char": "僧",
-    "meaning_en": "Buddhist priest",
+    "meaning_en": "monk",
     "meaning_es": "monje",
     "reading": "そう",
     "jlpt": "jlpt-n1"
@@ -7756,32 +7756,32 @@
     "char": "創",
     "meaning_en": "genesis",
     "meaning_es": "crear",
-    "reading": "つくる",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "双",
     "meaning_en": "pair",
-    "reading": "ふた",
+    "reading": "そう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "倉",
     "meaning_en": "godown",
     "meaning_es": "almacén",
-    "reading": "くら",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "喪",
-    "meaning_en": "miss",
+    "meaning_en": "mourning",
     "reading": "も",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "壮",
     "meaning_en": "robust",
-    "reading": "さかん",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7793,7 +7793,7 @@
   {
     "char": "爽",
     "meaning_en": "refreshing",
-    "reading": "あきらか",
+    "reading": "さわやか",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7804,14 +7804,14 @@
   },
   {
     "char": "想",
-    "meaning_en": "idea",
-    "reading": "おもう",
+    "meaning_en": "conception",
+    "reading": "そう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "捜",
     "meaning_en": "search",
-    "reading": "さがす",
+    "reading": "そう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -7829,13 +7829,13 @@
   },
   {
     "char": "操",
-    "meaning_en": "maneuver",
+    "meaning_en": "fidelity",
     "reading": "みさお",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "早",
-    "meaning_en": "early",
+    "meaning_en": "fast",
     "meaning_es": "temprano, rápido",
     "reading": "はやい",
     "jlpt": "jlpt-n4"
@@ -7857,7 +7857,7 @@
     "char": "槽",
     "meaning_en": "vat",
     "meaning_es": "depósito, tanque",
-    "reading": "ふね",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -7880,9 +7880,9 @@
   },
   {
     "char": "相",
-    "meaning_en": "mutual",
+    "meaning_en": "minister of state",
     "meaning_es": "mutuo, aspecto",
-    "reading": "あい",
+    "reading": "しょう",
     "jlpt": "jlpt-n3"
   },
   {
@@ -7894,9 +7894,9 @@
   },
   {
     "char": "総",
-    "meaning_en": "general",
+    "meaning_en": "whole",
     "meaning_es": "total",
-    "reading": "すべて",
+    "reading": "そう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -7909,12 +7909,12 @@
   {
     "char": "荘",
     "meaning_en": "villa",
-    "reading": "ほうき",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "葬",
-    "meaning_en": "interment",
+    "meaning_en": "bury",
     "reading": "ほうむる",
     "jlpt": "jlpt-n1"
   },
@@ -7926,7 +7926,7 @@
   },
   {
     "char": "装",
-    "meaning_en": "attire",
+    "meaning_en": "dress",
     "reading": "よそおう",
     "jlpt": "jlpt-n3"
   },
@@ -7939,14 +7939,14 @@
   },
   {
     "char": "送",
-    "meaning_en": "escort",
+    "meaning_en": "send",
     "meaning_es": "enviar",
     "reading": "おくる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "遭",
-    "meaning_en": "encounter",
+    "meaning_en": "meet",
     "reading": "あう",
     "jlpt": "jlpt-n1"
   },
@@ -7959,13 +7959,13 @@
   },
   {
     "char": "騒",
-    "meaning_en": "boisterous",
+    "meaning_en": "make noise",
     "reading": "さわぐ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "像",
-    "meaning_en": "statue",
+    "meaning_en": "image",
     "meaning_es": "imagen, estatua",
     "reading": "ぞう",
     "jlpt": "jlpt-n2"
@@ -7973,7 +7973,7 @@
   {
     "char": "増",
     "meaning_en": "increase",
-    "reading": "ます",
+    "reading": "ふえる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -7985,8 +7985,8 @@
   },
   {
     "char": "臓",
-    "meaning_en": "entrails",
-    "reading": "はらわた",
+    "meaning_en": "viscera",
+    "reading": "ぞう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -8005,12 +8005,12 @@
   {
     "char": "造",
     "meaning_en": "create",
-    "reading": "つくる",
+    "reading": "ぞう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "促",
-    "meaning_en": "stimulate",
+    "meaning_en": "urge",
     "meaning_es": "impulsar",
     "reading": "うながす",
     "jlpt": "jlpt-n1"
@@ -8019,19 +8019,19 @@
     "char": "側",
     "meaning_en": "side",
     "meaning_es": "lado",
-    "reading": "かわ",
+    "reading": "がわ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "則",
     "meaning_en": "rule",
-    "reading": "のっとる",
+    "reading": "そく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "即",
-    "meaning_en": "instant",
-    "reading": "つく",
+    "meaning_en": "namely",
+    "reading": "すなわち",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8056,13 +8056,13 @@
   },
   {
     "char": "測",
-    "meaning_en": "fathom",
+    "meaning_en": "measure",
     "reading": "はかる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "足",
-    "meaning_en": "leg",
+    "meaning_en": "foot",
     "meaning_es": "pie, pierna",
     "reading": "あし",
     "jlpt": "jlpt-n5"
@@ -8070,19 +8070,19 @@
   {
     "char": "速",
     "meaning_en": "quick",
-    "reading": "はやい",
+    "reading": "すみやか",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "俗",
-    "meaning_en": "vulgar",
+    "meaning_en": "manners",
     "reading": "ぞく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "属",
     "meaning_en": "belong",
-    "reading": "さかん",
+    "reading": "ぞく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8107,7 +8107,7 @@
   {
     "char": "卒",
     "meaning_en": "graduate",
-    "reading": "そっする",
+    "reading": "そつ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -8120,7 +8120,7 @@
   {
     "char": "存",
     "meaning_en": "exist",
-    "reading": "ながらえる",
+    "reading": "ぞん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -8132,15 +8132,15 @@
   },
   {
     "char": "尊",
-    "meaning_en": "revered",
-    "reading": "たっとい",
+    "meaning_en": "precious",
+    "reading": "とうとい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "損",
-    "meaning_en": "damage",
+    "meaning_en": "loss",
     "meaning_es": "pérdida",
-    "reading": "そこなう",
+    "reading": "そん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -8153,12 +8153,12 @@
   {
     "char": "遜",
     "meaning_en": "humble",
-    "reading": "したがう",
+    "reading": "そん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "他",
-    "meaning_en": "other",
+    "meaning_en": "another",
     "meaning_es": "otro",
     "reading": "ほか",
     "jlpt": "jlpt-n2"
@@ -8172,7 +8172,7 @@
   },
   {
     "char": "太",
-    "meaning_en": "plump",
+    "meaning_en": "thick",
     "meaning_es": "grueso, gordo",
     "reading": "ふとい",
     "jlpt": "jlpt-n4"
@@ -8180,7 +8180,7 @@
   {
     "char": "汰",
     "meaning_en": "washing",
-    "reading": "おごる",
+    "reading": "た",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8193,7 +8193,7 @@
   {
     "char": "堕",
     "meaning_en": "degenerate",
-    "reading": "おちる",
+    "reading": "だ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8211,7 +8211,7 @@
   },
   {
     "char": "打",
-    "meaning_en": "strike",
+    "meaning_en": "hit",
     "meaning_es": "golpear",
     "reading": "うつ",
     "jlpt": "jlpt-n3"
@@ -8232,14 +8232,14 @@
   {
     "char": "堆",
     "meaning_en": "piled high",
-    "reading": "うずたかい",
+    "reading": "たい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "対",
-    "meaning_en": "vis-a-vis",
+    "meaning_en": "versus",
     "meaning_es": "opuesto, par",
-    "reading": "あいて",
+    "reading": "たい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -8250,9 +8250,9 @@
   },
   {
     "char": "帯",
-    "meaning_en": "sash",
+    "meaning_en": "obi",
     "meaning_es": "cinturón, zona",
-    "reading": "おびる",
+    "reading": "おび",
     "jlpt": "jlpt-n3"
   },
   {
@@ -8265,7 +8265,7 @@
   {
     "char": "怠",
     "meaning_en": "neglect",
-    "reading": "おこたる",
+    "reading": "なまける",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8289,14 +8289,14 @@
   },
   {
     "char": "泰",
-    "meaning_en": "peaceful",
+    "meaning_en": "Thailand",
     "reading": "たい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "滞",
     "meaning_en": "stagnate",
-    "reading": "とどこおる",
+    "reading": "たい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8307,7 +8307,7 @@
   },
   {
     "char": "袋",
-    "meaning_en": "sack",
+    "meaning_en": "bag",
     "meaning_es": "bolsa",
     "reading": "ふくろ",
     "jlpt": "jlpt-n3"
@@ -8333,7 +8333,7 @@
   },
   {
     "char": "隊",
-    "meaning_en": "regiment",
+    "meaning_en": "party",
     "reading": "たい",
     "jlpt": "jlpt-n1"
   },
@@ -8341,33 +8341,33 @@
     "char": "代",
     "meaning_en": "substitute",
     "meaning_es": "sustituir, era",
-    "reading": "かわる",
+    "reading": "かわり",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "台",
     "meaning_en": "pedestal",
     "meaning_es": "pedestal, soporte",
-    "reading": "うてな",
+    "reading": "だい",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "大",
-    "meaning_en": "large",
+    "meaning_en": "big",
     "meaning_es": "grande",
     "reading": "おおきい",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "第",
-    "meaning_en": "No.",
+    "meaning_en": "residence",
     "meaning_es": "orden, número",
     "reading": "だい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "題",
-    "meaning_en": "topic",
+    "meaning_en": "subject",
     "meaning_es": "tema, título",
     "reading": "だい",
     "jlpt": "jlpt-n4"
@@ -8381,13 +8381,13 @@
   },
   {
     "char": "卓",
-    "meaning_en": "eminent",
+    "meaning_en": "table",
     "reading": "たく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "宅",
-    "meaning_en": "home",
+    "meaning_en": "house",
     "meaning_es": "casa",
     "reading": "たく",
     "jlpt": "jlpt-n3"
@@ -8395,13 +8395,13 @@
   {
     "char": "択",
     "meaning_en": "choose",
-    "reading": "えらぶ",
+    "reading": "たく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "拓",
     "meaning_en": "clear (the land)",
-    "reading": "ひらく",
+    "reading": "たく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8414,13 +8414,13 @@
     "char": "濯",
     "meaning_en": "laundry",
     "meaning_es": "lavar",
-    "reading": "すすぐ",
+    "reading": "たく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "託",
     "meaning_en": "consign",
-    "reading": "かこつける",
+    "reading": "たく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8437,7 +8437,7 @@
   },
   {
     "char": "但",
-    "meaning_en": "however",
+    "meaning_en": "but",
     "meaning_es": "sin embargo",
     "reading": "ただし",
     "jlpt": "jlpt-n1"
@@ -8445,7 +8445,7 @@
   {
     "char": "達",
     "meaning_en": "accomplished",
-    "reading": "たち",
+    "reading": "たつ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -8484,19 +8484,19 @@
   {
     "char": "丹",
     "meaning_en": "rust-colored",
-    "reading": "に",
+    "reading": "たん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "単",
-    "meaning_en": "simple",
+    "meaning_en": "single",
     "meaning_es": "simple, único",
-    "reading": "ひとえ",
+    "reading": "たん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "嘆",
-    "meaning_en": "sigh",
+    "meaning_en": "lament",
     "meaning_es": "lamentar",
     "reading": "なげく",
     "jlpt": "jlpt-n1"
@@ -8509,20 +8509,20 @@
   },
   {
     "char": "探",
-    "meaning_en": "grope",
-    "reading": "さぐる",
+    "meaning_en": "look for",
+    "reading": "さがす",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "旦",
     "meaning_en": "daybreak",
     "meaning_es": "amanecer",
-    "reading": "あきらか",
+    "reading": "たん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "淡",
-    "meaning_en": "thin",
+    "meaning_en": "faint",
     "reading": "あわい",
     "jlpt": "jlpt-n1"
   },
@@ -8541,14 +8541,14 @@
   },
   {
     "char": "端",
-    "meaning_en": "edge",
+    "meaning_en": "end",
     "meaning_es": "extremo",
     "reading": "はし",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "綻",
-    "meaning_en": "be rent",
+    "meaning_en": "begin to open",
     "meaning_es": "descoserse",
     "reading": "ほころびる",
     "jlpt": "jlpt-n1"
@@ -8556,7 +8556,7 @@
   {
     "char": "胆",
     "meaning_en": "gall bladder",
-    "reading": "きも",
+    "reading": "たん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8576,7 +8576,7 @@
   {
     "char": "団",
     "meaning_en": "group",
-    "reading": "かたまり",
+    "reading": "だん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -8595,19 +8595,19 @@
   },
   {
     "char": "断",
-    "meaning_en": "severance",
-    "reading": "たつ",
+    "meaning_en": "refuse",
+    "reading": "ことわる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "暖",
     "meaning_en": "warmth",
-    "reading": "あたたか",
+    "reading": "あたたかい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "段",
-    "meaning_en": "grade",
+    "meaning_en": "steps",
     "meaning_es": "escalón, etapa",
     "reading": "だん",
     "jlpt": "jlpt-n3"
@@ -8629,7 +8629,7 @@
     "char": "値",
     "meaning_en": "price",
     "meaning_es": "valor",
-    "reading": "ね",
+    "reading": "あたい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -8641,7 +8641,7 @@
   },
   {
     "char": "地",
-    "meaning_en": "ground",
+    "meaning_en": "earth",
     "meaning_es": "tierra, suelo",
     "reading": "ち",
     "jlpt": "jlpt-n4"
@@ -8650,7 +8650,7 @@
     "char": "恥",
     "meaning_en": "shame",
     "meaning_es": "vergüenza",
-    "reading": "はじる",
+    "reading": "はずかしい",
     "jlpt": "jlpt-n2"
   },
   {
@@ -8663,25 +8663,25 @@
   {
     "char": "痴",
     "meaning_en": "stupid",
-    "reading": "しれる",
+    "reading": "ち",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "稚",
     "meaning_en": "immature",
-    "reading": "いとけない",
+    "reading": "ち",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "置",
-    "meaning_en": "placement",
+    "meaning_en": "put",
     "meaning_es": "colocar",
     "reading": "おく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "致",
-    "meaning_en": "doth",
+    "meaning_en": "do",
     "reading": "いたす",
     "jlpt": "jlpt-n1"
   },
@@ -8689,12 +8689,12 @@
     "char": "遅",
     "meaning_en": "slow",
     "meaning_es": "tarde, lento",
-    "reading": "おくれる",
+    "reading": "おそい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "築",
-    "meaning_en": "fabricate",
+    "meaning_en": "build",
     "reading": "きずく",
     "jlpt": "jlpt-n2"
   },
@@ -8714,7 +8714,7 @@
   },
   {
     "char": "蓄",
-    "meaning_en": "amass",
+    "meaning_en": "store",
     "reading": "たくわえる",
     "jlpt": "jlpt-n1"
   },
@@ -8753,28 +8753,28 @@
   },
   {
     "char": "着",
-    "meaning_en": "don",
+    "meaning_en": "wear",
     "meaning_es": "vestir, llegar",
     "reading": "きる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "中",
-    "meaning_en": "in",
+    "meaning_en": "inside",
     "meaning_es": "centro, dentro",
     "reading": "なか",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "仲",
-    "meaning_en": "go-between",
+    "meaning_en": "relationship",
     "meaning_es": "relación",
     "reading": "なか",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "宙",
-    "meaning_en": "mid-air",
+    "meaning_en": "space",
     "reading": "ちゅう",
     "jlpt": "jlpt-n2"
   },
@@ -8787,12 +8787,12 @@
   {
     "char": "抽",
     "meaning_en": "pluck",
-    "reading": "ひき",
+    "reading": "ちゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "昼",
-    "meaning_en": "daytime",
+    "meaning_en": "noon",
     "meaning_es": "mediodía, día",
     "reading": "ひる",
     "jlpt": "jlpt-n4"
@@ -8806,9 +8806,9 @@
   },
   {
     "char": "注",
-    "meaning_en": "pour",
+    "meaning_en": "comment",
     "meaning_es": "verter, atención",
-    "reading": "そそぐ",
+    "reading": "ちゅう",
     "jlpt": "jlpt-n4"
   },
   {
@@ -8827,7 +8827,7 @@
   {
     "char": "酎",
     "meaning_en": "sake",
-    "reading": "かもす",
+    "reading": "ちゅう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8844,45 +8844,45 @@
   },
   {
     "char": "著",
-    "meaning_en": "renowned",
+    "meaning_en": "write",
     "reading": "あらわす",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "貯",
     "meaning_en": "savings",
-    "reading": "ためる",
+    "reading": "ちょ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "丁",
     "meaning_en": "street",
-    "reading": "ひのと",
+    "reading": "ちょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "兆",
-    "meaning_en": "portent",
-    "reading": "きざす",
+    "meaning_en": "10**12",
+    "reading": "ちょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "帳",
     "meaning_en": "notebook",
     "meaning_es": "cuaderno",
-    "reading": "とばり",
+    "reading": "ちょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "庁",
     "meaning_en": "government office",
     "meaning_es": "oficina pública",
-    "reading": "やくしょ",
+    "reading": "ちょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "弔",
-    "meaning_en": "condolences",
+    "meaning_en": "mourning",
     "reading": "とむらう",
     "jlpt": "jlpt-n1"
   },
@@ -8901,7 +8901,7 @@
   {
     "char": "徴",
     "meaning_en": "indications",
-    "reading": "しるし",
+    "reading": "ちょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -8913,7 +8913,7 @@
   },
   {
     "char": "挑",
-    "meaning_en": "challenge",
+    "meaning_en": "contend for",
     "meaning_es": "desafiar",
     "reading": "いどむ",
     "jlpt": "jlpt-n1"
@@ -8941,7 +8941,7 @@
   },
   {
     "char": "眺",
-    "meaning_en": "stare",
+    "meaning_en": "look at",
     "reading": "ながめる",
     "jlpt": "jlpt-n1"
   },
@@ -8949,19 +8949,19 @@
     "char": "聴",
     "meaning_en": "listen",
     "meaning_es": "escuchar",
-    "reading": "きく",
+    "reading": "ちょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "腸",
     "meaning_en": "intestines",
     "meaning_es": "intestino",
-    "reading": "はらわた",
+    "reading": "ちょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "調",
-    "meaning_en": "tune",
+    "meaning_en": "investigate",
     "reading": "しらべる",
     "jlpt": "jlpt-n3"
   },
@@ -8974,7 +8974,7 @@
   },
   {
     "char": "跳",
-    "meaning_en": "hop",
+    "meaning_en": "prance",
     "reading": "はねる",
     "jlpt": "jlpt-n1"
   },
@@ -8987,7 +8987,7 @@
   },
   {
     "char": "頂",
-    "meaning_en": "place on the head",
+    "meaning_en": "receive",
     "meaning_es": "cima",
     "reading": "いただく",
     "jlpt": "jlpt-n3"
@@ -9013,8 +9013,8 @@
   },
   {
     "char": "直",
-    "meaning_en": "straightaway",
-    "reading": "ただちに",
+    "meaning_en": "repair",
+    "reading": "なおす",
     "jlpt": "jlpt-n3"
   },
   {
@@ -9044,13 +9044,13 @@
   {
     "char": "鎮",
     "meaning_en": "tranquilize",
-    "reading": "しずめる",
+    "reading": "ちん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "陳",
     "meaning_en": "exhibit",
-    "reading": "ひねる",
+    "reading": "ちん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9062,7 +9062,7 @@
   {
     "char": "墜",
     "meaning_en": "crash",
-    "reading": "おちる",
+    "reading": "つい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9085,26 +9085,26 @@
   },
   {
     "char": "通",
-    "meaning_en": "traffic",
+    "meaning_en": "pass through",
     "meaning_es": "pasar, tráfico",
     "reading": "とおる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "塚",
-    "meaning_en": "hillock",
+    "meaning_en": "mound",
     "reading": "つか",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "漬",
-    "meaning_en": "pickling",
+    "meaning_en": "soak",
     "reading": "つける",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "潰",
-    "meaning_en": "crush",
+    "meaning_en": "smash",
     "reading": "つぶす",
     "jlpt": "jlpt-n1"
   },
@@ -9116,14 +9116,14 @@
   },
   {
     "char": "爪",
-    "meaning_en": "claw",
+    "meaning_en": "nail",
     "meaning_es": "uña, garra",
     "reading": "つめ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "釣",
-    "meaning_en": "angling",
+    "meaning_en": "fish",
     "meaning_es": "pescar",
     "reading": "つる",
     "jlpt": "jlpt-n1"
@@ -9142,7 +9142,7 @@
   },
   {
     "char": "低",
-    "meaning_en": "lower",
+    "meaning_en": "short",
     "meaning_es": "bajo",
     "reading": "ひくい",
     "jlpt": "jlpt-n4"
@@ -9150,7 +9150,7 @@
   {
     "char": "停",
     "meaning_en": "halt",
-    "reading": "とめる",
+    "reading": "てい",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9173,7 +9173,7 @@
   },
   {
     "char": "堤",
-    "meaning_en": "dike",
+    "meaning_en": "bank",
     "reading": "つつみ",
     "jlpt": "jlpt-n1"
   },
@@ -9185,7 +9185,7 @@
   },
   {
     "char": "帝",
-    "meaning_en": "sovereign",
+    "meaning_en": "the emperor",
     "reading": "みかど",
     "jlpt": "jlpt-n1"
   },
@@ -9198,7 +9198,7 @@
   },
   {
     "char": "庭",
-    "meaning_en": "courtyard",
+    "meaning_en": "garden",
     "meaning_es": "jardín",
     "reading": "にわ",
     "jlpt": "jlpt-n3"
@@ -9224,7 +9224,7 @@
   },
   {
     "char": "提",
-    "meaning_en": "propose",
+    "meaning_en": "take along",
     "reading": "さげる",
     "jlpt": "jlpt-n1"
   },
@@ -9237,9 +9237,9 @@
   },
   {
     "char": "締",
-    "meaning_en": "tighten",
+    "meaning_en": "tie",
     "meaning_es": "apretar",
-    "reading": "しまる",
+    "reading": "しめる",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9252,12 +9252,12 @@
     "char": "訂",
     "meaning_en": "revise",
     "meaning_es": "corregir",
-    "reading": "ただす",
+    "reading": "てい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "諦",
-    "meaning_en": "truth",
+    "meaning_en": "give up",
     "reading": "あきらめる",
     "jlpt": "jlpt-n1"
   },
@@ -9271,7 +9271,7 @@
     "char": "邸",
     "meaning_en": "residence",
     "meaning_es": "residencia",
-    "reading": "やしき",
+    "reading": "てい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9283,21 +9283,21 @@
   },
   {
     "char": "摘",
-    "meaning_en": "pinch",
+    "meaning_en": "pick",
     "meaning_es": "recoger, arrancar",
     "reading": "つむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "敵",
-    "meaning_en": "enemy",
+    "meaning_en": "opponent",
     "meaning_es": "enemigo",
-    "reading": "かたき",
+    "reading": "てき",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "滴",
-    "meaning_en": "drip",
+    "meaning_en": "drop",
     "reading": "しずく",
     "jlpt": "jlpt-n2"
   },
@@ -9305,7 +9305,7 @@
     "char": "的",
     "meaning_en": "bull's eye",
     "meaning_es": "blanco, objetivo",
-    "reading": "まと",
+    "reading": "てき",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9319,19 +9319,19 @@
     "char": "適",
     "meaning_en": "suitable",
     "meaning_es": "adecuado",
-    "reading": "かなう",
+    "reading": "てき",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "溺",
     "meaning_en": "drown",
-    "reading": "いばり",
+    "reading": "おぼれる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "哲",
     "meaning_en": "philosophy",
-    "reading": "さとい",
+    "reading": "てつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9356,20 +9356,20 @@
     "char": "鉄",
     "meaning_en": "iron",
     "meaning_es": "hierro",
-    "reading": "くろがね",
+    "reading": "てつ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "典",
     "meaning_en": "code",
-    "reading": "ふみ",
+    "reading": "てん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "天",
-    "meaning_en": "heavens",
+    "meaning_en": "sky",
     "meaning_es": "cielo",
-    "reading": "あまつ",
+    "reading": "てん",
     "jlpt": "jlpt-n5"
   },
   {
@@ -9387,42 +9387,42 @@
   },
   {
     "char": "添",
-    "meaning_en": "annexed",
+    "meaning_en": "meet",
     "meaning_es": "añadir",
-    "reading": "そえる",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "貼",
-    "meaning_en": "stick",
+    "meaning_en": "paste",
     "reading": "はる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "転",
-    "meaning_en": "revolve",
+    "meaning_en": "turn around",
     "meaning_es": "girar, cambiar",
-    "reading": "ころがる",
+    "reading": "ころぶ",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "点",
     "meaning_en": "spot",
     "meaning_es": "punto",
-    "reading": "つける",
+    "reading": "てん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "伝",
     "meaning_en": "transmit",
-    "reading": "つたわる",
+    "reading": "つたえる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "殿",
-    "meaning_en": "Mr.",
+    "meaning_en": "hall",
     "meaning_es": "palacio, señor",
-    "reading": "との",
+    "reading": "でん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9441,7 +9441,7 @@
   },
   {
     "char": "吐",
-    "meaning_en": "spit",
+    "meaning_en": "vomit",
     "reading": "はく",
     "jlpt": "jlpt-n1"
   },
@@ -9453,7 +9453,7 @@
   },
   {
     "char": "妬",
-    "meaning_en": "jealous",
+    "meaning_en": "envy",
     "reading": "ねたむ",
     "jlpt": "jlpt-n1"
   },
@@ -9461,7 +9461,7 @@
     "char": "徒",
     "meaning_en": "on foot",
     "meaning_es": "discípulo, a pie",
-    "reading": "いたずら",
+    "reading": "と",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9472,7 +9472,7 @@
   },
   {
     "char": "渡",
-    "meaning_en": "transit",
+    "meaning_en": "cross",
     "meaning_es": "cruzar",
     "reading": "わたる",
     "jlpt": "jlpt-n3"
@@ -9480,26 +9480,26 @@
   {
     "char": "登",
     "meaning_en": "ascend",
-    "reading": "のぼる",
+    "reading": "と",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "賭",
-    "meaning_en": "gamble",
+    "meaning_en": "wager",
     "meaning_es": "apostar",
     "reading": "かける",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "途",
-    "meaning_en": "route",
+    "meaning_en": "way",
     "meaning_es": "camino",
-    "reading": "みち",
+    "reading": "と",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "都",
-    "meaning_en": "metropolis",
+    "meaning_en": "capital",
     "meaning_es": "capital, metrópoli",
     "reading": "みやこ",
     "jlpt": "jlpt-n4"
@@ -9512,14 +9512,14 @@
   },
   {
     "char": "度",
-    "meaning_en": "degrees",
+    "meaning_en": "time",
     "meaning_es": "grado, vez",
     "reading": "たび",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "土",
-    "meaning_en": "soil",
+    "meaning_en": "earth",
     "meaning_es": "tierra, suelo",
     "reading": "つち",
     "jlpt": "jlpt-n5"
@@ -9533,12 +9533,12 @@
   {
     "char": "怒",
     "meaning_en": "angry",
-    "reading": "いかる",
+    "reading": "おこる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "倒",
-    "meaning_en": "overthrow",
+    "meaning_en": "fall",
     "meaning_es": "caer",
     "reading": "たおれる",
     "jlpt": "jlpt-n3"
@@ -9547,7 +9547,7 @@
     "char": "党",
     "meaning_en": "party",
     "meaning_es": "partido político",
-    "reading": "なかま",
+    "reading": "とう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9572,13 +9572,13 @@
   },
   {
     "char": "唐",
-    "meaning_en": "T'ang",
-    "reading": "から",
+    "meaning_en": "China",
+    "reading": "とう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "塔",
-    "meaning_en": "pagoda",
+    "meaning_en": "tower",
     "meaning_es": "torre",
     "reading": "とう",
     "jlpt": "jlpt-n2"
@@ -9592,7 +9592,7 @@
   },
   {
     "char": "悼",
-    "meaning_en": "lament",
+    "meaning_en": "grieve over",
     "reading": "いたむ",
     "jlpt": "jlpt-n1"
   },
@@ -9623,7 +9623,7 @@
   },
   {
     "char": "棟",
-    "meaning_en": "ridgepole",
+    "meaning_en": "ridge",
     "reading": "むね",
     "jlpt": "jlpt-n1"
   },
@@ -9642,7 +9642,7 @@
   },
   {
     "char": "灯",
-    "meaning_en": "lamp",
+    "meaning_en": "light",
     "meaning_es": "luz, lámpara",
     "reading": "ひ",
     "jlpt": "jlpt-n2"
@@ -9661,21 +9661,21 @@
   },
   {
     "char": "等",
-    "meaning_en": "etc.",
+    "meaning_en": "equal",
     "meaning_es": "igual, clase",
     "reading": "ひとしい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "答",
-    "meaning_en": "solution",
+    "meaning_en": "answer",
     "meaning_es": "respuesta",
     "reading": "こたえる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "筒",
-    "meaning_en": "cylinder",
+    "meaning_en": "pipe",
     "meaning_es": "tubo",
     "reading": "つつ",
     "jlpt": "jlpt-n2"
@@ -9689,13 +9689,13 @@
   {
     "char": "統",
     "meaning_en": "overall",
-    "reading": "すべる",
+    "reading": "とう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "到",
     "meaning_en": "arrival",
-    "reading": "いたる",
+    "reading": "とう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9706,7 +9706,7 @@
   },
   {
     "char": "討",
-    "meaning_en": "chastise",
+    "meaning_en": "attack",
     "meaning_es": "debatir, atacar",
     "reading": "うつ",
     "jlpt": "jlpt-n1"
@@ -9732,20 +9732,20 @@
   },
   {
     "char": "逃",
-    "meaning_en": "escape",
+    "meaning_en": "flee",
     "reading": "にげる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "透",
     "meaning_en": "transparent",
-    "reading": "すく",
+    "reading": "とう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "陶",
     "meaning_en": "pottery",
-    "reading": "すえ",
+    "reading": "とう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9758,13 +9758,13 @@
   {
     "char": "騰",
     "meaning_en": "leaping up",
-    "reading": "あがる",
+    "reading": "とう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "闘",
     "meaning_en": "fight",
-    "reading": "たたかう",
+    "reading": "とう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9790,26 +9790,26 @@
   },
   {
     "char": "堂",
-    "meaning_en": "public chamber",
+    "meaning_en": "hall",
     "meaning_es": "salón, templo",
     "reading": "どう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "導",
-    "meaning_en": "guidance",
+    "meaning_en": "leading",
     "reading": "みちびく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "憧",
-    "meaning_en": "yearn after",
+    "meaning_en": "long for",
     "reading": "あこがれる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "洞",
-    "meaning_en": "den",
+    "meaning_en": "cave",
     "reading": "ほら",
     "jlpt": "jlpt-n1"
   },
@@ -9823,7 +9823,7 @@
   {
     "char": "童",
     "meaning_en": "juvenile",
-    "reading": "わらべ",
+    "reading": "どう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -9835,7 +9835,7 @@
   },
   {
     "char": "道",
-    "meaning_en": "road-way",
+    "meaning_en": "street",
     "meaning_es": "camino",
     "reading": "みち",
     "jlpt": "jlpt-n5"
@@ -9844,12 +9844,12 @@
     "char": "銅",
     "meaning_en": "copper",
     "meaning_es": "cobre",
-    "reading": "あかがね",
+    "reading": "どう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "峠",
-    "meaning_en": "mountain peak",
+    "meaning_en": "mountain pass",
     "meaning_es": "paso de montaña",
     "reading": "とうげ",
     "jlpt": "jlpt-n1"
@@ -9857,13 +9857,13 @@
   {
     "char": "匿",
     "meaning_en": "hide",
-    "reading": "かくまう",
+    "reading": "とく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "得",
-    "meaning_en": "gain",
-    "reading": "える",
+    "meaning_en": "get",
+    "reading": "うる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -9889,7 +9889,7 @@
     "char": "篤",
     "meaning_en": "fervent",
     "meaning_es": "ferviente, grave",
-    "reading": "あつい",
+    "reading": "とく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9901,8 +9901,8 @@
   },
   {
     "char": "独",
-    "meaning_en": "single",
-    "reading": "ひとり",
+    "meaning_en": "Germany",
+    "reading": "どく",
     "jlpt": "jlpt-n3"
   },
   {
@@ -9939,14 +9939,14 @@
   },
   {
     "char": "屯",
-    "meaning_en": "barracks",
+    "meaning_en": "ton",
     "meaning_es": "acampar",
-    "reading": "たむろ",
+    "reading": "とん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "豚",
-    "meaning_en": "pork",
+    "meaning_en": "pig",
     "reading": "ぶた",
     "jlpt": "jlpt-n1"
   },
@@ -9954,12 +9954,12 @@
     "char": "頓",
     "meaning_en": "suddenly",
     "meaning_es": "repentino",
-    "reading": "にわかに",
+    "reading": "とん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "曇",
-    "meaning_en": "cloudy weather",
+    "meaning_en": "cloud up",
     "meaning_es": "nublado",
     "reading": "くもる",
     "jlpt": "jlpt-n3"
@@ -9973,13 +9973,13 @@
   {
     "char": "奈",
     "meaning_en": "Nara",
-    "reading": "いかん",
+    "reading": "な",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "那",
     "meaning_en": "what?",
-    "reading": "なに",
+    "reading": "な",
     "jlpt": "jlpt-n1"
   },
   {
@@ -9998,14 +9998,14 @@
   },
   {
     "char": "鍋",
-    "meaning_en": "pot",
+    "meaning_en": "pan",
     "meaning_es": "olla",
     "reading": "なべ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "縄",
-    "meaning_en": "straw rope",
+    "meaning_en": "cord",
     "meaning_es": "cuerda",
     "reading": "なわ",
     "jlpt": "jlpt-n1"
@@ -10020,21 +10020,21 @@
   {
     "char": "軟",
     "meaning_en": "soft",
-    "reading": "やわらか",
+    "reading": "なん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "難",
     "meaning_en": "difficult",
     "meaning_es": "difícil",
-    "reading": "かたい",
+    "reading": "むずかしい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "二",
     "meaning_en": "two",
     "meaning_es": "dos",
-    "reading": "ふた",
+    "reading": "に",
     "jlpt": "jlpt-n5"
   },
   {
@@ -10053,14 +10053,14 @@
     "char": "匂",
     "meaning_en": "fragrant",
     "meaning_es": "olor",
-    "reading": "におう",
+    "reading": "におい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "肉",
     "meaning_en": "meat",
     "meaning_es": "carne",
-    "reading": "しし",
+    "reading": "にく",
     "jlpt": "jlpt-n4"
   },
   {
@@ -10088,12 +10088,12 @@
     "char": "入",
     "meaning_en": "enter",
     "meaning_es": "entrar",
-    "reading": "いる",
+    "reading": "はいる",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "如",
-    "meaning_en": "likeness",
+    "meaning_en": "like",
     "reading": "ごとし",
     "jlpt": "jlpt-n1"
   },
@@ -10101,12 +10101,12 @@
     "char": "尿",
     "meaning_en": "urine",
     "meaning_es": "orina",
-    "reading": "ゆばり",
+    "reading": "にょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "任",
-    "meaning_en": "responsibility",
+    "meaning_en": "entrust to",
     "reading": "まかせる",
     "jlpt": "jlpt-n2"
   },
@@ -10114,7 +10114,7 @@
     "char": "妊",
     "meaning_en": "pregnancy",
     "meaning_es": "embarazo",
-    "reading": "はらむ",
+    "reading": "にん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10125,7 +10125,7 @@
   },
   {
     "char": "認",
-    "meaning_en": "acknowledge",
+    "meaning_en": "recognize",
     "meaning_es": "reconocer",
     "reading": "みとめる",
     "jlpt": "jlpt-n3"
@@ -10160,15 +10160,15 @@
   },
   {
     "char": "念",
-    "meaning_en": "wish",
+    "meaning_en": "sense",
     "meaning_es": "pensamiento",
     "reading": "ねん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "捻",
-    "meaning_en": "twirl",
-    "reading": "ねじる",
+    "meaning_en": "twist",
+    "reading": "ひねる",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10180,7 +10180,7 @@
   },
   {
     "char": "粘",
-    "meaning_en": "sticky",
+    "meaning_en": "persevere",
     "reading": "ねばる",
     "jlpt": "jlpt-n1"
   },
@@ -10192,28 +10192,28 @@
   },
   {
     "char": "濃",
-    "meaning_en": "concentrated",
+    "meaning_en": "dark",
     "reading": "こい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "納",
-    "meaning_en": "settlement",
+    "meaning_en": "supply",
     "reading": "おさめる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "能",
-    "meaning_en": "ability",
+    "meaning_en": "talent",
     "meaning_es": "capacidad",
-    "reading": "よく",
+    "reading": "のう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "脳",
     "meaning_en": "brain",
     "meaning_es": "cerebro",
-    "reading": "のうずる",
+    "reading": "のう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -10226,13 +10226,13 @@
     "char": "把",
     "meaning_en": "grasp",
     "meaning_es": "agarrar",
-    "reading": "は",
+    "reading": "わ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "覇",
     "meaning_en": "hegemony",
-    "reading": "はたがしら",
+    "reading": "は",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10244,21 +10244,21 @@
   },
   {
     "char": "派",
-    "meaning_en": "faction",
+    "meaning_en": "group",
     "meaning_es": "facción, escuela",
     "reading": "は",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "破",
-    "meaning_en": "rend",
+    "meaning_en": "tear",
     "reading": "やぶる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "婆",
     "meaning_en": "old woman",
-    "reading": "ばば",
+    "reading": "ば",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10285,12 +10285,12 @@
     "char": "廃",
     "meaning_en": "abolish",
     "meaning_es": "abolir",
-    "reading": "すたれる",
+    "reading": "はい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "拝",
-    "meaning_en": "worship",
+    "meaning_en": "pray to",
     "reading": "おがむ",
     "jlpt": "jlpt-n2"
   },
@@ -10314,9 +10314,9 @@
   },
   {
     "char": "背",
-    "meaning_en": "stature",
+    "meaning_en": "height",
     "meaning_es": "espalda",
-    "reading": "せ",
+    "reading": "せい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -10329,7 +10329,7 @@
   {
     "char": "輩",
     "meaning_en": "comrade",
-    "reading": "やから",
+    "reading": "はい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10355,7 +10355,7 @@
     "char": "媒",
     "meaning_en": "mediator",
     "meaning_es": "intermediario",
-    "reading": "なこうど",
+    "reading": "ばい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10394,13 +10394,13 @@
   },
   {
     "char": "伯",
-    "meaning_en": "chief",
+    "meaning_en": "count",
     "reading": "はく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "博",
-    "meaning_en": "Dr.",
+    "meaning_en": "exposition",
     "reading": "はく",
     "jlpt": "jlpt-n1"
   },
@@ -10432,7 +10432,7 @@
   },
   {
     "char": "薄",
-    "meaning_en": "dilute",
+    "meaning_en": "thin",
     "reading": "うすい",
     "jlpt": "jlpt-n2"
   },
@@ -10451,18 +10451,18 @@
   {
     "char": "爆",
     "meaning_en": "bomb",
-    "reading": "はぜる",
+    "reading": "ばく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "縛",
-    "meaning_en": "truss",
+    "meaning_en": "tie",
     "reading": "しばる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "麦",
-    "meaning_en": "barley",
+    "meaning_en": "wheat",
     "reading": "むぎ",
     "jlpt": "jlpt-n3"
   },
@@ -10482,23 +10482,23 @@
   },
   {
     "char": "肌",
-    "meaning_en": "texture",
+    "meaning_en": "skin",
     "meaning_es": "piel",
     "reading": "はだ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "畑",
-    "meaning_en": "farm",
+    "meaning_en": "field",
     "meaning_es": "campo de cultivo",
-    "reading": "はた",
+    "reading": "はたけ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "八",
     "meaning_en": "eight",
     "meaning_es": "ocho",
-    "reading": "や",
+    "reading": "はち",
     "jlpt": "jlpt-n5"
   },
   {
@@ -10512,7 +10512,7 @@
     "char": "発",
     "meaning_en": "departure",
     "meaning_es": "salir, emitir",
-    "reading": "たつ",
+    "reading": "はつ",
     "jlpt": "jlpt-n4"
   },
   {
@@ -10525,7 +10525,7 @@
   {
     "char": "伐",
     "meaning_en": "fell",
-    "reading": "きる",
+    "reading": "ばつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10536,7 +10536,7 @@
   },
   {
     "char": "抜",
-    "meaning_en": "slip out",
+    "meaning_en": "pull out",
     "reading": "ぬく",
     "jlpt": "jlpt-n2"
   },
@@ -10548,22 +10548,22 @@
   },
   {
     "char": "伴",
-    "meaning_en": "consort",
+    "meaning_en": "accompany",
     "reading": "ともなう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "判",
-    "meaning_en": "judgement",
+    "meaning_en": "seal",
     "meaning_es": "juicio, sello",
-    "reading": "わかる",
+    "reading": "はん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "半",
     "meaning_en": "half",
     "meaning_es": "mitad",
-    "reading": "なかば",
+    "reading": "はん",
     "jlpt": "jlpt-n5"
   },
   {
@@ -10592,7 +10592,7 @@
   },
   {
     "char": "板",
-    "meaning_en": "plank",
+    "meaning_en": "board",
     "meaning_es": "tabla",
     "reading": "いた",
     "jlpt": "jlpt-n2"
@@ -10601,18 +10601,18 @@
     "char": "氾",
     "meaning_en": "spread out",
     "meaning_es": "desbordarse",
-    "reading": "ひろがる",
+    "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "汎",
     "meaning_en": "pan-",
-    "reading": "ただよう",
+    "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "版",
-    "meaning_en": "printing block",
+    "meaning_en": "edition",
     "meaning_es": "edición",
     "reading": "はん",
     "jlpt": "jlpt-n2"
@@ -10625,7 +10625,7 @@
   },
   {
     "char": "班",
-    "meaning_en": "squad",
+    "meaning_en": "group",
     "meaning_es": "grupo, equipo",
     "reading": "はん",
     "jlpt": "jlpt-n1"
@@ -10633,13 +10633,13 @@
   {
     "char": "畔",
     "meaning_en": "paddy ridge",
-    "reading": "あぜ",
+    "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "繁",
     "meaning_en": "luxuriant",
-    "reading": "しげる",
+    "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10662,20 +10662,20 @@
   },
   {
     "char": "範",
-    "meaning_en": "pattern",
+    "meaning_en": "example",
     "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "煩",
-    "meaning_en": "anxiety",
-    "reading": "わずらう",
+    "meaning_en": "annoy",
+    "reading": "うるさい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "頒",
     "meaning_en": "distribute",
-    "reading": "わかつ",
+    "reading": "はん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10687,7 +10687,7 @@
   },
   {
     "char": "晩",
-    "meaning_en": "nightfall",
+    "meaning_en": "night",
     "meaning_es": "anochecer",
     "reading": "ばん",
     "jlpt": "jlpt-n3"
@@ -10696,12 +10696,12 @@
     "char": "番",
     "meaning_en": "turn",
     "meaning_es": "turno, número",
-    "reading": "つがい",
+    "reading": "ばん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "盤",
-    "meaning_en": "tray",
+    "meaning_en": "board",
     "meaning_es": "tablero, disco",
     "reading": "ばん",
     "jlpt": "jlpt-n1"
@@ -10709,7 +10709,7 @@
   {
     "char": "蛮",
     "meaning_en": "barbarian",
-    "reading": "えびす",
+    "reading": "ばん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10720,14 +10720,14 @@
   },
   {
     "char": "否",
-    "meaning_en": "negate",
-    "reading": "いな",
+    "meaning_en": "no",
+    "reading": "ひ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "妃",
-    "meaning_en": "queen",
-    "reading": "きさき",
+    "meaning_en": "princess",
+    "reading": "ひ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -10739,13 +10739,13 @@
   },
   {
     "char": "悲",
-    "meaning_en": "grieve",
+    "meaning_en": "sad",
     "reading": "かなしい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "扉",
-    "meaning_en": "front door",
+    "meaning_en": "title page",
     "meaning_es": "puerta",
     "reading": "とびら",
     "jlpt": "jlpt-n1"
@@ -10771,26 +10771,26 @@
   {
     "char": "泌",
     "meaning_en": "ooze",
-    "reading": "ひつ",
+    "reading": "ひ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "疲",
-    "meaning_en": "exhausted",
+    "meaning_en": "tire",
     "meaning_es": "cansarse",
     "reading": "つかれる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "皮",
-    "meaning_en": "pelt",
+    "meaning_en": "skin",
     "meaning_es": "piel, corteza",
     "reading": "かわ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "碑",
-    "meaning_en": "tombstone",
+    "meaning_en": "monument",
     "meaning_es": "monumento",
     "reading": "いしぶみ",
     "jlpt": "jlpt-n1"
@@ -10804,31 +10804,31 @@
   {
     "char": "罷",
     "meaning_en": "quit",
-    "reading": "やめる",
+    "reading": "ひ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "肥",
-    "meaning_en": "fertilizer",
-    "reading": "こえる",
+    "meaning_en": "manure",
+    "reading": "こえ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "被",
-    "meaning_en": "incur",
-    "reading": "こうむる",
+    "meaning_en": "put on",
+    "reading": "かぶる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "費",
-    "meaning_en": "expense",
+    "meaning_en": "spend",
     "meaning_es": "gasto",
     "reading": "ついやす",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "避",
-    "meaning_en": "evade",
+    "meaning_en": "avoid",
     "reading": "さける",
     "jlpt": "jlpt-n1"
   },
@@ -10836,7 +10836,7 @@
     "char": "非",
     "meaning_en": "mistake",
     "meaning_es": "negación, error",
-    "reading": "あらず",
+    "reading": "ひ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -10873,7 +10873,7 @@
   },
   {
     "char": "美",
-    "meaning_en": "beauty",
+    "meaning_en": "beautiful",
     "meaning_es": "belleza",
     "reading": "うつくしい",
     "jlpt": "jlpt-n3"
@@ -10887,7 +10887,7 @@
   },
   {
     "char": "匹",
-    "meaning_en": "equal",
+    "meaning_en": "roll of cloth",
     "meaning_es": "contador de animales pequeños",
     "reading": "ひき",
     "jlpt": "jlpt-n2"
@@ -10935,12 +10935,12 @@
     "char": "百",
     "meaning_en": "hundred",
     "meaning_es": "cien",
-    "reading": "もも",
+    "reading": "ひゃく",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "俵",
-    "meaning_en": "bag",
+    "meaning_en": "sack",
     "reading": "たわら",
     "jlpt": "jlpt-n1"
   },
@@ -10948,12 +10948,12 @@
     "char": "標",
     "meaning_en": "signpost",
     "meaning_es": "señal, marca",
-    "reading": "しるべ",
+    "reading": "ひょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "氷",
-    "meaning_en": "icicle",
+    "meaning_en": "ice",
     "meaning_es": "hielo",
     "reading": "こおり",
     "jlpt": "jlpt-n2"
@@ -10981,13 +10981,13 @@
   },
   {
     "char": "評",
-    "meaning_en": "evaluate",
+    "meaning_en": "criticism",
     "reading": "ひょう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "描",
-    "meaning_en": "sketch",
+    "meaning_en": "draw",
     "reading": "えがく",
     "jlpt": "jlpt-n1"
   },
@@ -11014,28 +11014,28 @@
   },
   {
     "char": "品",
-    "meaning_en": "goods",
+    "meaning_en": "article",
     "meaning_es": "artículo, producto",
     "reading": "しな",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "浜",
-    "meaning_en": "seacoast",
+    "meaning_en": "beach",
     "meaning_es": "playa",
     "reading": "はま",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "貧",
-    "meaning_en": "poverty",
+    "meaning_en": "poor",
     "reading": "まずしい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "賓",
-    "meaning_en": "V.I.P.",
-    "reading": "まろうど",
+    "meaning_en": "guest",
+    "reading": "ひん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11047,14 +11047,14 @@
   {
     "char": "敏",
     "meaning_en": "cleverness",
-    "reading": "さとい",
+    "reading": "びん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "瓶",
     "meaning_en": "bottle",
     "meaning_es": "botella",
-    "reading": "かめ",
+    "reading": "びん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11066,7 +11066,7 @@
   },
   {
     "char": "付",
-    "meaning_en": "adhere",
+    "meaning_en": "attach",
     "meaning_es": "adjuntar",
     "reading": "つける",
     "jlpt": "jlpt-n3"
@@ -11082,19 +11082,19 @@
     "char": "婦",
     "meaning_en": "lady",
     "meaning_es": "mujer, esposa",
-    "reading": "よめ",
+    "reading": "ふ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "富",
     "meaning_en": "wealth",
     "meaning_es": "riqueza",
-    "reading": "とむ",
+    "reading": "とみ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "布",
-    "meaning_en": "linen",
+    "meaning_en": "cloth",
     "meaning_es": "tela",
     "reading": "ぬの",
     "jlpt": "jlpt-n3"
@@ -11114,19 +11114,19 @@
   {
     "char": "扶",
     "meaning_en": "aid",
-    "reading": "たすける",
+    "reading": "ふ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "敷",
-    "meaning_en": "spread",
+    "meaning_en": "promulgate",
     "reading": "しく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "普",
     "meaning_en": "universal",
-    "reading": "あまねく",
+    "reading": "ふ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -11160,7 +11160,7 @@
     "char": "膚",
     "meaning_en": "skin",
     "meaning_es": "piel",
-    "reading": "はだ",
+    "reading": "ふ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -11183,7 +11183,7 @@
   },
   {
     "char": "赴",
-    "meaning_en": "proceed",
+    "meaning_en": "become",
     "meaning_es": "dirigirse a",
     "reading": "おもむく",
     "jlpt": "jlpt-n1"
@@ -11202,27 +11202,27 @@
   },
   {
     "char": "侮",
-    "meaning_en": "scorn",
+    "meaning_en": "make light of",
     "reading": "あなどる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "武",
     "meaning_en": "warrior",
-    "reading": "たけ",
+    "reading": "ぶ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "舞",
     "meaning_en": "dance",
-    "reading": "まう",
+    "reading": "まい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "部",
-    "meaning_en": "section",
+    "meaning_en": "bureau",
     "meaning_es": "parte, sección",
-    "reading": "べ",
+    "reading": "ぶ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11241,7 +11241,7 @@
   },
   {
     "char": "伏",
-    "meaning_en": "prostrated",
+    "meaning_en": "lay (pipes)",
     "reading": "ふせる",
     "jlpt": "jlpt-n1"
   },
@@ -11255,12 +11255,12 @@
     "char": "復",
     "meaning_en": "restore",
     "meaning_es": "volver, recuperar",
-    "reading": "また",
+    "reading": "ふく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "幅",
-    "meaning_en": "hanging scroll",
+    "meaning_en": "width",
     "meaning_es": "ancho",
     "reading": "はば",
     "jlpt": "jlpt-n2"
@@ -11294,7 +11294,7 @@
   },
   {
     "char": "覆",
-    "meaning_en": "capsize",
+    "meaning_en": "cover",
     "reading": "おおう",
     "jlpt": "jlpt-n1"
   },
@@ -11306,15 +11306,15 @@
   },
   {
     "char": "沸",
-    "meaning_en": "seethe",
+    "meaning_en": "boil",
     "reading": "わく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "仏",
-    "meaning_en": "Buddha",
+    "meaning_en": "France",
     "meaning_es": "Buda",
-    "reading": "ほとけ",
+    "reading": "ふつ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -11326,15 +11326,15 @@
   },
   {
     "char": "分",
-    "meaning_en": "part",
-    "meaning_es": "minuto, parte",
-    "reading": "わける",
+    "meaning_en": "minute",
+    "meaning_es": "minuto",
+    "reading": "ふん",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "噴",
     "meaning_en": "erupt",
-    "reading": "ふく",
+    "reading": "ふん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11347,12 +11347,12 @@
     "char": "憤",
     "meaning_en": "aroused",
     "meaning_es": "indignación",
-    "reading": "いきどおる",
+    "reading": "ふん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "奮",
-    "meaning_en": "stirred up",
+    "meaning_en": "be invigorated",
     "meaning_es": "animarse, esforzarse",
     "reading": "ふるう",
     "jlpt": "jlpt-n1"
@@ -11361,14 +11361,14 @@
     "char": "粉",
     "meaning_en": "flour",
     "meaning_es": "polvo, harina",
-    "reading": "でしめえとる",
+    "reading": "こな",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "紛",
     "meaning_en": "distract",
     "meaning_es": "confusión",
-    "reading": "まぎれる",
+    "reading": "まぎらす",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11379,7 +11379,7 @@
   },
   {
     "char": "文",
-    "meaning_en": "sentence",
+    "meaning_en": "art",
     "meaning_es": "oración, literatura",
     "reading": "ふみ",
     "jlpt": "jlpt-n4"
@@ -11394,25 +11394,25 @@
   {
     "char": "丙",
     "meaning_en": "third class",
-    "reading": "ひのえ",
+    "reading": "へい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "併",
     "meaning_en": "join",
     "meaning_es": "unir",
-    "reading": "あわせる",
+    "reading": "へい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "兵",
     "meaning_en": "soldier",
-    "reading": "つわもの",
+    "reading": "へい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "塀",
-    "meaning_en": "fence",
+    "meaning_en": "wall",
     "meaning_es": "muro, cerca",
     "reading": "へい",
     "jlpt": "jlpt-n1"
@@ -11420,12 +11420,12 @@
   {
     "char": "幣",
     "meaning_en": "cash",
-    "reading": "ぬさ",
+    "reading": "へい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "平",
-    "meaning_en": "even",
+    "meaning_en": "flat",
     "reading": "たいら",
     "jlpt": "jlpt-n3"
   },
@@ -11437,16 +11437,16 @@
   },
   {
     "char": "柄",
-    "meaning_en": "design",
+    "meaning_en": "handle",
     "meaning_es": "mango, diseño",
-    "reading": "がら",
+    "reading": "え",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "並",
-    "meaning_en": "row",
+    "meaning_en": "line up",
     "meaning_es": "alinear, común",
-    "reading": "なみ",
+    "reading": "ならべる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11457,9 +11457,9 @@
   },
   {
     "char": "閉",
-    "meaning_en": "closed",
+    "meaning_en": "shut",
     "meaning_es": "cerrar",
-    "reading": "とじる",
+    "reading": "しめる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11470,9 +11470,9 @@
   },
   {
     "char": "米",
-    "meaning_en": "rice",
+    "meaning_en": "metre",
     "meaning_es": "arroz",
-    "reading": "こめ",
+    "reading": "めえとる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11484,7 +11484,7 @@
   },
   {
     "char": "癖",
-    "meaning_en": "mannerism",
+    "meaning_en": "habit",
     "meaning_es": "hábito",
     "reading": "くせ",
     "jlpt": "jlpt-n1"
@@ -11493,13 +11493,13 @@
     "char": "別",
     "meaning_en": "separate",
     "meaning_es": "separar, diferente",
-    "reading": "わかれる",
+    "reading": "べつ",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "蔑",
-    "meaning_en": "ignore",
-    "reading": "ないがしろ",
+    "meaning_en": "despise",
+    "reading": "さげすむ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11511,9 +11511,9 @@
   },
   {
     "char": "変",
-    "meaning_en": "unusual",
+    "meaning_en": "strange",
     "meaning_es": "cambio, extraño",
-    "reading": "かわる",
+    "reading": "へん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11524,16 +11524,16 @@
   },
   {
     "char": "編",
-    "meaning_en": "compilation",
+    "meaning_en": "knit",
     "meaning_es": "editar, tejer",
     "reading": "あむ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "辺",
-    "meaning_en": "environs",
+    "meaning_en": "vicinity",
     "meaning_es": "alrededores, borde",
-    "reading": "あたり",
+    "reading": "へん",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11545,12 +11545,12 @@
   {
     "char": "遍",
     "meaning_en": "everywhere",
-    "reading": "あまねく",
+    "reading": "へん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "便",
-    "meaning_en": "convenience",
+    "meaning_en": "letter",
     "meaning_es": "conveniencia, correo",
     "reading": "たより",
     "jlpt": "jlpt-n4"
@@ -11559,18 +11559,18 @@
     "char": "勉",
     "meaning_en": "exertion",
     "meaning_es": "esfuerzo, estudiar",
-    "reading": "つとめる",
+    "reading": "べん",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "弁",
-    "meaning_en": "valve",
-    "reading": "かんむり",
+    "meaning_en": "speech",
+    "reading": "べん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "保",
-    "meaning_en": "protect",
+    "meaning_en": "keep",
     "reading": "たもつ",
     "jlpt": "jlpt-n3"
   },
@@ -11584,7 +11584,7 @@
     "char": "捕",
     "meaning_en": "catch",
     "meaning_es": "capturar",
-    "reading": "とらえる",
+    "reading": "つかまえる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11609,7 +11609,7 @@
   },
   {
     "char": "募",
-    "meaning_en": "recruit",
+    "meaning_en": "grow violent",
     "reading": "つのる",
     "jlpt": "jlpt-n2"
   },
@@ -11622,14 +11622,14 @@
   },
   {
     "char": "慕",
-    "meaning_en": "pining",
+    "meaning_en": "yearn for",
     "meaning_es": "añorar",
     "reading": "したう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "暮",
-    "meaning_en": "evening",
+    "meaning_en": "season's end",
     "meaning_es": "anochecer, vivir",
     "reading": "くれる",
     "jlpt": "jlpt-n3"
@@ -11649,7 +11649,7 @@
   },
   {
     "char": "倣",
-    "meaning_en": "emulate",
+    "meaning_en": "imitate",
     "reading": "ならう",
     "jlpt": "jlpt-n1"
   },
@@ -11661,21 +11661,21 @@
   },
   {
     "char": "包",
-    "meaning_en": "wrap",
+    "meaning_en": "cover",
     "reading": "つつむ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "報",
-    "meaning_en": "report",
-    "reading": "むくいる",
+    "meaning_en": "news",
+    "reading": "ほう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "奉",
     "meaning_en": "observance",
     "meaning_es": "servir, ofrecer",
-    "reading": "たてまつる",
+    "reading": "ほう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11687,7 +11687,7 @@
   },
   {
     "char": "峰",
-    "meaning_en": "summit",
+    "meaning_en": "peak",
     "meaning_es": "cima",
     "reading": "みね",
     "jlpt": "jlpt-n1"
@@ -11701,12 +11701,12 @@
   {
     "char": "抱",
     "meaning_en": "embrace",
-    "reading": "だく",
+    "reading": "いだく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "放",
-    "meaning_en": "set free",
+    "meaning_en": "release",
     "reading": "はなす",
     "jlpt": "jlpt-n3"
   },
@@ -11719,9 +11719,9 @@
   },
   {
     "char": "法",
-    "meaning_en": "method",
+    "meaning_en": "law",
     "meaning_es": "ley, método",
-    "reading": "のり",
+    "reading": "ほう",
     "jlpt": "jlpt-n3"
   },
   {
@@ -11733,7 +11733,7 @@
   },
   {
     "char": "砲",
-    "meaning_en": "cannon",
+    "meaning_en": "gun",
     "reading": "ほう",
     "jlpt": "jlpt-n1"
   },
@@ -11751,7 +11751,7 @@
   },
   {
     "char": "芳",
-    "meaning_en": "perfume",
+    "meaning_en": "fragrant",
     "reading": "かんばしい",
     "jlpt": "jlpt-n1"
   },
@@ -11769,13 +11769,13 @@
   },
   {
     "char": "訪",
-    "meaning_en": "call on",
-    "reading": "おとずれる",
+    "meaning_en": "visit",
+    "reading": "たずねる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "豊",
-    "meaning_en": "bountiful",
+    "meaning_en": "rich",
     "meaning_es": "abundante",
     "reading": "ゆたか",
     "jlpt": "jlpt-n2"
@@ -11784,18 +11784,18 @@
     "char": "邦",
     "meaning_en": "home country",
     "meaning_es": "país",
-    "reading": "くに",
+    "reading": "ほう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "飽",
-    "meaning_en": "sated",
+    "meaning_en": "tired of",
     "reading": "あきる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "乏",
-    "meaning_en": "destitution",
+    "meaning_en": "scarce",
     "meaning_es": "escaso",
     "reading": "とぼしい",
     "jlpt": "jlpt-n1"
@@ -11803,12 +11803,12 @@
   {
     "char": "亡",
     "meaning_en": "deceased",
-    "reading": "ない",
+    "reading": "ぼう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "傍",
-    "meaning_en": "bystander",
+    "meaning_en": "side",
     "meaning_es": "al lado",
     "reading": "かたわら",
     "jlpt": "jlpt-n1"
@@ -11834,7 +11834,7 @@
   {
     "char": "帽",
     "meaning_en": "cap",
-    "reading": "ずきん",
+    "reading": "ぼう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -11852,26 +11852,26 @@
   },
   {
     "char": "房",
-    "meaning_en": "tassel",
+    "meaning_en": "tuft",
     "reading": "ふさ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "暴",
     "meaning_en": "outburst",
-    "reading": "あばく",
+    "reading": "あばれる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "望",
-    "meaning_en": "ambition",
+    "meaning_en": "desire",
     "reading": "のぞむ",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "某",
-    "meaning_en": "so-and-so",
-    "reading": "それがし",
+    "meaning_en": "one",
+    "reading": "ぼう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11909,14 +11909,14 @@
   {
     "char": "謀",
     "meaning_en": "conspire",
-    "reading": "はかる",
+    "reading": "ぼう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "貌",
     "meaning_en": "form",
     "meaning_es": "aspecto",
-    "reading": "かたち",
+    "reading": "ぼう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11927,7 +11927,7 @@
   },
   {
     "char": "防",
-    "meaning_en": "ward off",
+    "meaning_en": "defend",
     "reading": "ふせぐ",
     "jlpt": "jlpt-n3"
   },
@@ -11940,14 +11940,14 @@
   },
   {
     "char": "僕",
-    "meaning_en": "me",
+    "meaning_en": "I (male)",
     "meaning_es": "yo (masculino)",
-    "reading": "しもべ",
+    "reading": "ぼく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "墨",
-    "meaning_en": "black ink",
+    "meaning_en": "India ink",
     "meaning_es": "tinta china",
     "reading": "すみ",
     "jlpt": "jlpt-n1"
@@ -11961,19 +11961,19 @@
   {
     "char": "朴",
     "meaning_en": "crude",
-    "reading": "ほう",
+    "reading": "ぼく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "牧",
     "meaning_en": "breed",
-    "reading": "まき",
+    "reading": "ぼく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "睦",
     "meaning_en": "intimate",
-    "reading": "むつまじい",
+    "reading": "ぼく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -11985,12 +11985,12 @@
   {
     "char": "没",
     "meaning_en": "drown",
-    "reading": "おぼれる",
+    "reading": "ぼつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "堀",
-    "meaning_en": "ditch",
+    "meaning_en": "moat",
     "meaning_es": "foso",
     "reading": "ほり",
     "jlpt": "jlpt-n1"
@@ -11999,19 +11999,19 @@
     "char": "奔",
     "meaning_en": "run",
     "meaning_es": "correr",
-    "reading": "はしる",
+    "reading": "ほん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "本",
     "meaning_en": "book",
-    "meaning_es": "libro, origen",
-    "reading": "もと",
+    "meaning_es": "libro",
+    "reading": "ほん",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "翻",
-    "meaning_en": "flip",
+    "meaning_en": "flutter",
     "reading": "ひるがえる",
     "jlpt": "jlpt-n1"
   },
@@ -12024,27 +12024,27 @@
   },
   {
     "char": "盆",
-    "meaning_en": "basin",
+    "meaning_en": "tray",
     "meaning_es": "bandeja",
     "reading": "ぼん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "摩",
-    "meaning_en": "chafe",
-    "reading": "まする",
+    "meaning_en": "rub",
+    "reading": "さする",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "磨",
-    "meaning_en": "grind",
+    "meaning_en": "polish",
     "meaning_es": "pulir",
     "reading": "みがく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "魔",
-    "meaning_en": "witch",
+    "meaning_en": "demon",
     "reading": "ま",
     "jlpt": "jlpt-n1"
   },
@@ -12057,8 +12057,8 @@
   },
   {
     "char": "埋",
-    "meaning_en": "bury",
-    "reading": "うめる",
+    "meaning_en": "be filled up",
+    "reading": "うまる",
     "jlpt": "jlpt-n2"
   },
   {
@@ -12071,12 +12071,12 @@
   {
     "char": "昧",
     "meaning_en": "dark",
-    "reading": "くらい",
+    "reading": "まい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "枚",
-    "meaning_en": "sheet of...",
+    "meaning_en": "counter for flat thin objects or sheets",
     "meaning_es": "contador de objetos planos",
     "reading": "まい",
     "jlpt": "jlpt-n2"
@@ -12085,14 +12085,14 @@
     "char": "毎",
     "meaning_en": "every",
     "meaning_es": "cada",
-    "reading": "ごと",
+    "reading": "まい",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "幕",
     "meaning_en": "curtain",
     "meaning_es": "telón",
-    "reading": "とばり",
+    "reading": "まく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12139,7 +12139,7 @@
     "char": "万",
     "meaning_en": "ten thousand",
     "meaning_es": "diez mil",
-    "reading": "よろず",
+    "reading": "まん",
     "jlpt": "jlpt-n5"
   },
   {
@@ -12157,7 +12157,7 @@
   {
     "char": "漫",
     "meaning_en": "cartoon",
-    "reading": "みだりに",
+    "reading": "まん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12169,8 +12169,8 @@
   },
   {
     "char": "未",
-    "meaning_en": "not yet",
-    "reading": "いまだ",
+    "meaning_en": "still",
+    "reading": "まだ",
     "jlpt": "jlpt-n3"
   },
   {
@@ -12181,7 +12181,7 @@
   },
   {
     "char": "岬",
-    "meaning_en": "headland",
+    "meaning_en": "cape",
     "meaning_es": "cabo, promontorio",
     "reading": "みさき",
     "jlpt": "jlpt-n1"
@@ -12194,23 +12194,23 @@
   },
   {
     "char": "蜜",
-    "meaning_en": "honey",
+    "meaning_en": "nectar",
     "meaning_es": "miel, néctar",
     "reading": "みつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "脈",
-    "meaning_en": "vein",
+    "meaning_en": "pulse",
     "meaning_es": "pulso, vena",
-    "reading": "すじ",
+    "reading": "みゃく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "妙",
-    "meaning_en": "exquisite",
+    "meaning_en": "strange",
     "meaning_es": "extraño, maravilloso",
-    "reading": "たえ",
+    "reading": "みょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12241,14 +12241,14 @@
   },
   {
     "char": "無",
-    "meaning_en": "nothingness",
+    "meaning_en": "not",
     "meaning_es": "ausencia, nada",
     "reading": "ない",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "矛",
-    "meaning_en": "halberd",
+    "meaning_en": "arms",
     "reading": "ほこ",
     "jlpt": "jlpt-n1"
   },
@@ -12261,7 +12261,7 @@
   },
   {
     "char": "婿",
-    "meaning_en": "bridegroom",
+    "meaning_en": "son-in-law",
     "meaning_es": "yerno",
     "reading": "むこ",
     "jlpt": "jlpt-n1"
@@ -12277,7 +12277,7 @@
     "char": "冥",
     "meaning_en": "dark",
     "meaning_es": "oscuridad, más allá",
-    "reading": "くらい",
+    "reading": "めい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12289,16 +12289,16 @@
   },
   {
     "char": "命",
-    "meaning_en": "fate",
+    "meaning_en": "life",
     "meaning_es": "vida, orden",
     "reading": "いのち",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "明",
-    "meaning_en": "bright",
+    "meaning_en": "light",
     "meaning_es": "brillante, claro",
-    "reading": "あかり",
+    "reading": "あかるい",
     "jlpt": "jlpt-n4"
   },
   {
@@ -12321,41 +12321,41 @@
   },
   {
     "char": "鳴",
-    "meaning_en": "chirp",
+    "meaning_en": "cry",
     "meaning_es": "sonar",
     "reading": "なく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "滅",
-    "meaning_en": "destroy",
+    "meaning_en": "ruin",
     "reading": "ほろびる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "免",
     "meaning_en": "excuse",
-    "reading": "まぬかれる",
+    "reading": "まぬがれる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "綿",
     "meaning_en": "cotton",
     "meaning_es": "algodón",
-    "reading": "わた",
+    "reading": "めん",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "面",
-    "meaning_en": "mask",
+    "meaning_en": "face",
     "meaning_es": "cara, superficie",
-    "reading": "おも",
+    "reading": "おもて",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "麺",
     "meaning_en": "noodles",
-    "reading": "むぎこ",
+    "reading": "めん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12366,19 +12366,19 @@
   },
   {
     "char": "茂",
-    "meaning_en": "overgrown",
+    "meaning_en": "grow thick",
     "reading": "しげる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "妄",
     "meaning_en": "delusion",
-    "reading": "みだりに",
+    "reading": "もう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "毛",
-    "meaning_en": "fur",
+    "meaning_en": "hair",
     "meaning_es": "pelo",
     "reading": "け",
     "jlpt": "jlpt-n3"
@@ -12417,7 +12417,7 @@
   },
   {
     "char": "黙",
-    "meaning_en": "silence",
+    "meaning_en": "become silent",
     "reading": "だまる",
     "jlpt": "jlpt-n1"
   },
@@ -12438,19 +12438,19 @@
   {
     "char": "戻",
     "meaning_en": "return",
-    "reading": "もどす",
+    "reading": "もどる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "問",
-    "meaning_en": "question",
+    "meaning_en": "ask",
     "meaning_es": "pregunta, preguntar",
     "reading": "とう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "紋",
-    "meaning_en": "family crest",
+    "meaning_en": "figures",
     "reading": "もん",
     "jlpt": "jlpt-n1"
   },
@@ -12458,7 +12458,7 @@
     "char": "門",
     "meaning_en": "gate",
     "meaning_es": "puerta, portón",
-    "reading": "かど",
+    "reading": "もん",
     "jlpt": "jlpt-n4"
   },
   {
@@ -12471,12 +12471,12 @@
     "char": "夜",
     "meaning_en": "night",
     "meaning_es": "noche",
-    "reading": "よ",
+    "reading": "よる",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "野",
-    "meaning_en": "plains",
+    "meaning_en": "field",
     "meaning_es": "campo, llanura",
     "reading": "の",
     "jlpt": "jlpt-n4"
@@ -12489,29 +12489,29 @@
   },
   {
     "char": "矢",
-    "meaning_en": "dart",
+    "meaning_en": "arrow",
     "meaning_es": "flecha",
     "reading": "や",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "厄",
-    "meaning_en": "unlucky",
+    "meaning_en": "misfortune",
     "reading": "やく",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "役",
-    "meaning_en": "duty",
+    "meaning_en": "role",
     "meaning_es": "papel, función",
     "reading": "やく",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "約",
-    "meaning_en": "promise",
+    "meaning_en": "approximately",
     "meaning_es": "promesa, aproximadamente",
-    "reading": "つづまる",
+    "reading": "やく",
     "jlpt": "jlpt-n3"
   },
   {
@@ -12523,7 +12523,7 @@
   },
   {
     "char": "訳",
-    "meaning_en": "translate",
+    "meaning_en": "reason",
     "meaning_es": "traducción, razón",
     "reading": "わけ",
     "jlpt": "jlpt-n1"
@@ -12531,7 +12531,7 @@
   {
     "char": "躍",
     "meaning_en": "leap",
-    "reading": "おどる",
+    "reading": "やく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12543,7 +12543,7 @@
   {
     "char": "愉",
     "meaning_en": "pleasure",
-    "reading": "たのしい",
+    "reading": "ゆ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12556,12 +12556,12 @@
   {
     "char": "癒",
     "meaning_en": "healing",
-    "reading": "いえる",
+    "reading": "ゆ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "諭",
-    "meaning_en": "rebuke",
+    "meaning_en": "admonish",
     "reading": "さとす",
     "jlpt": "jlpt-n1"
   },
@@ -12575,7 +12575,7 @@
     "char": "唯",
     "meaning_en": "solely",
     "meaning_es": "solamente",
-    "reading": "ただ",
+    "reading": "ゆい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12586,7 +12586,7 @@
   },
   {
     "char": "勇",
-    "meaning_en": "courage",
+    "meaning_en": "be in high spirits",
     "reading": "いさむ",
     "jlpt": "jlpt-n2"
   },
@@ -12600,7 +12600,7 @@
   {
     "char": "幽",
     "meaning_en": "seclude",
-    "reading": "ふかい",
+    "reading": "ゆう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12611,14 +12611,14 @@
   },
   {
     "char": "憂",
-    "meaning_en": "melancholy",
+    "meaning_en": "lament",
     "meaning_es": "preocupación",
     "reading": "うれえる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "有",
-    "meaning_en": "possess",
+    "meaning_en": "have",
     "meaning_es": "tener, existir",
     "reading": "ある",
     "jlpt": "jlpt-n4"
@@ -12633,12 +12633,12 @@
     "char": "猶",
     "meaning_en": "furthermore",
     "meaning_es": "aún, todavía",
-    "reading": "なお",
+    "reading": "ゆ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "由",
-    "meaning_en": "wherefore",
+    "meaning_en": "a reason",
     "reading": "よし",
     "jlpt": "jlpt-n3"
   },
@@ -12650,7 +12650,7 @@
   },
   {
     "char": "誘",
-    "meaning_en": "entice",
+    "meaning_en": "invite",
     "reading": "さそう",
     "jlpt": "jlpt-n1"
   },
@@ -12669,7 +12669,7 @@
   },
   {
     "char": "雄",
-    "meaning_en": "masculine",
+    "meaning_en": "male",
     "meaning_es": "macho",
     "reading": "おす",
     "jlpt": "jlpt-n1"
@@ -12678,7 +12678,7 @@
     "char": "融",
     "meaning_en": "dissolve",
     "meaning_es": "fundir",
-    "reading": "とける",
+    "reading": "ゆう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12696,19 +12696,19 @@
   },
   {
     "char": "余",
-    "meaning_en": "too much",
-    "reading": "あまる",
+    "meaning_en": "remainder",
+    "reading": "あまり",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "与",
-    "meaning_en": "bestow",
+    "meaning_en": "give",
     "reading": "あたえる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "誉",
-    "meaning_en": "reputation",
+    "meaning_en": "honor",
     "reading": "ほまれ",
     "jlpt": "jlpt-n1"
   },
@@ -12728,14 +12728,14 @@
   {
     "char": "妖",
     "meaning_en": "attractive",
-    "reading": "あやしい",
+    "reading": "よう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "容",
     "meaning_en": "contain",
     "meaning_es": "contenido, aspecto",
-    "reading": "いれる",
+    "reading": "よう",
     "jlpt": "jlpt-n3"
   },
   {
@@ -12747,12 +12747,12 @@
   {
     "char": "揚",
     "meaning_en": "raise",
-    "reading": "あげる",
+    "reading": "よう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "揺",
-    "meaning_en": "swing",
+    "meaning_en": "shake",
     "reading": "ゆれる",
     "jlpt": "jlpt-n1"
   },
@@ -12771,9 +12771,9 @@
   },
   {
     "char": "様",
-    "meaning_en": "Esq.",
+    "meaning_en": "way",
     "meaning_es": "modo, apariencia",
-    "reading": "さま",
+    "reading": "よう",
     "jlpt": "jlpt-n3"
   },
   {
@@ -12791,14 +12791,14 @@
   },
   {
     "char": "用",
-    "meaning_en": "utilize",
+    "meaning_en": "business",
     "meaning_es": "usar, asunto",
-    "reading": "もちいる",
+    "reading": "よう",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "窯",
-    "meaning_en": "kiln",
+    "meaning_en": "furnace",
     "reading": "かま",
     "jlpt": "jlpt-n1"
   },
@@ -12824,24 +12824,24 @@
   {
     "char": "謡",
     "meaning_en": "song",
-    "reading": "うたい",
+    "reading": "よう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "踊",
-    "meaning_en": "jump",
+    "meaning_en": "dance",
     "reading": "おどる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "陽",
-    "meaning_en": "sunshine",
-    "reading": "ひ",
+    "meaning_en": "positive",
+    "reading": "よう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "養",
-    "meaning_en": "foster",
+    "meaning_en": "bring up",
     "meaning_es": "criar, nutrir",
     "reading": "やしなう",
     "jlpt": "jlpt-n1"
@@ -12855,7 +12855,7 @@
   {
     "char": "欲",
     "meaning_en": "longing",
-    "reading": "ほっする",
+    "reading": "ほしい",
     "jlpt": "jlpt-n3"
   },
   {
@@ -12866,7 +12866,7 @@
   },
   {
     "char": "浴",
-    "meaning_en": "bathe",
+    "meaning_en": "bask in",
     "reading": "あびる",
     "jlpt": "jlpt-n2"
   },
@@ -12886,12 +12886,12 @@
   {
     "char": "羅",
     "meaning_en": "gauze",
-    "reading": "うすもの",
+    "reading": "ら",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "裸",
-    "meaning_en": "naked",
+    "meaning_en": "uncovered",
     "meaning_es": "desnudo",
     "reading": "はだか",
     "jlpt": "jlpt-n1"
@@ -12905,7 +12905,7 @@
   },
   {
     "char": "頼",
-    "meaning_en": "trust",
+    "meaning_en": "request",
     "meaning_es": "confiar, pedir",
     "reading": "たのむ",
     "jlpt": "jlpt-n3"
@@ -12919,7 +12919,7 @@
   },
   {
     "char": "絡",
-    "meaning_en": "entwine",
+    "meaning_en": "get caught in",
     "meaning_es": "entrelazar, contactar",
     "reading": "からむ",
     "jlpt": "jlpt-n2"
@@ -12938,8 +12938,8 @@
   },
   {
     "char": "乱",
-    "meaning_en": "riot",
-    "reading": "みだれる",
+    "meaning_en": "disturb",
+    "reading": "みだす",
     "jlpt": "jlpt-n2"
   },
   {
@@ -12960,14 +12960,14 @@
     "char": "欄",
     "meaning_en": "column",
     "meaning_es": "columna, sección",
-    "reading": "てすり",
+    "reading": "らん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "濫",
     "meaning_en": "excessive",
     "meaning_es": "exceso, abuso",
-    "reading": "みだりに",
+    "reading": "らん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -12980,13 +12980,13 @@
     "char": "覧",
     "meaning_en": "perusal",
     "meaning_es": "mirar",
-    "reading": "みる",
+    "reading": "らん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "利",
-    "meaning_en": "profit",
-    "reading": "きく",
+    "meaning_en": "advantage",
+    "reading": "り",
     "jlpt": "jlpt-n3"
   },
   {
@@ -12997,7 +12997,7 @@
   },
   {
     "char": "履",
-    "meaning_en": "perform",
+    "meaning_en": "put on (the feet)",
     "meaning_es": "calzarse, cumplir",
     "reading": "はく",
     "jlpt": "jlpt-n1"
@@ -13010,9 +13010,9 @@
   },
   {
     "char": "理",
-    "meaning_en": "logic",
+    "meaning_en": "reason",
     "meaning_es": "razón, lógica",
-    "reading": "ことわり",
+    "reading": "り",
     "jlpt": "jlpt-n4"
   },
   {
@@ -13029,7 +13029,7 @@
   },
   {
     "char": "裏",
-    "meaning_en": "back",
+    "meaning_en": "reverse",
     "meaning_es": "reverso, interior",
     "reading": "うら",
     "jlpt": "jlpt-n2"
@@ -13037,7 +13037,7 @@
   {
     "char": "里",
     "meaning_en": "ri",
-    "reading": "さと",
+    "reading": "り",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13050,7 +13050,7 @@
     "char": "陸",
     "meaning_en": "land",
     "meaning_es": "tierra firme",
-    "reading": "おか",
+    "reading": "りく",
     "jlpt": "jlpt-n2"
   },
   {
@@ -13061,14 +13061,14 @@
   },
   {
     "char": "率",
-    "meaning_en": "ratio",
+    "meaning_en": "rate",
     "meaning_es": "proporción, dirigir",
-    "reading": "ひきいる",
+    "reading": "りつ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "立",
-    "meaning_en": "stand up",
+    "meaning_en": "rise",
     "meaning_es": "levantarse, estar de pie",
     "reading": "たつ",
     "jlpt": "jlpt-n5"
@@ -13082,15 +13082,15 @@
   },
   {
     "char": "流",
-    "meaning_en": "current",
+    "meaning_en": "flow",
     "meaning_es": "fluir",
     "reading": "ながれる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "留",
-    "meaning_en": "detain",
-    "reading": "とめる",
+    "meaning_en": "stop",
+    "reading": "とどめる",
     "jlpt": "jlpt-n3"
   },
   {
@@ -13115,24 +13115,24 @@
   {
     "char": "竜",
     "meaning_en": "dragon",
-    "reading": "たつ",
+    "reading": "りゅう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "侶",
     "meaning_en": "companion",
-    "reading": "とも",
+    "reading": "りょ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "慮",
     "meaning_en": "prudence",
-    "reading": "おもんぱくる",
+    "reading": "りょ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "旅",
-    "meaning_en": "trip",
+    "meaning_en": "travel",
     "meaning_es": "viaje",
     "reading": "たび",
     "jlpt": "jlpt-n4"
@@ -13140,12 +13140,12 @@
   {
     "char": "虜",
     "meaning_en": "captive",
-    "reading": "とりこ",
+    "reading": "りょ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "了",
-    "meaning_en": "complete",
+    "meaning_en": "finish",
     "meaning_es": "terminar",
     "reading": "りょう",
     "jlpt": "jlpt-n2"
@@ -13159,12 +13159,12 @@
   {
     "char": "両",
     "meaning_en": "both",
-    "reading": "てる",
+    "reading": "りょう",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "寮",
-    "meaning_en": "dormitory",
+    "meaning_en": "hostel",
     "meaning_es": "residencia estudiantil",
     "reading": "りょう",
     "jlpt": "jlpt-n1"
@@ -13184,8 +13184,8 @@
   },
   {
     "char": "猟",
-    "meaning_en": "game-hunting",
-    "reading": "かり",
+    "meaning_en": "shooting",
+    "reading": "りょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13197,13 +13197,13 @@
   {
     "char": "瞭",
     "meaning_en": "clear",
-    "reading": "あきらか",
+    "reading": "りょう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "糧",
     "meaning_en": "provisions",
-    "reading": "かて",
+    "reading": "りょう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13216,7 +13216,7 @@
     "char": "量",
     "meaning_en": "quantity",
     "meaning_es": "cantidad",
-    "reading": "はかる",
+    "reading": "りょう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -13229,12 +13229,12 @@
     "char": "領",
     "meaning_en": "jurisdiction",
     "meaning_es": "territorio",
-    "reading": "えり",
+    "reading": "りょう",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "力",
-    "meaning_en": "power",
+    "meaning_en": "strength",
     "meaning_es": "fuerza, poder",
     "reading": "ちから",
     "jlpt": "jlpt-n4"
@@ -13260,20 +13260,20 @@
   },
   {
     "char": "林",
-    "meaning_en": "grove",
+    "meaning_en": "forest",
     "meaning_es": "arboleda, bosque",
     "reading": "はやし",
     "jlpt": "jlpt-n4"
   },
   {
     "char": "臨",
-    "meaning_en": "look to",
+    "meaning_en": "face",
     "reading": "のぞむ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "輪",
-    "meaning_en": "wheel",
+    "meaning_en": "ring",
     "meaning_es": "aro, rueda",
     "reading": "わ",
     "jlpt": "jlpt-n2"
@@ -13282,7 +13282,7 @@
     "char": "隣",
     "meaning_en": "neighboring",
     "meaning_es": "vecino",
-    "reading": "となる",
+    "reading": "となり",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13293,8 +13293,8 @@
   },
   {
     "char": "塁",
-    "meaning_en": "bases",
-    "reading": "とりで",
+    "meaning_en": "base(ball)",
+    "reading": "るい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13312,13 +13312,13 @@
   },
   {
     "char": "類",
-    "meaning_en": "sort",
-    "reading": "たぐい",
+    "meaning_en": "kind",
+    "reading": "るい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "令",
-    "meaning_en": "orders",
+    "meaning_en": "command",
     "reading": "れい",
     "jlpt": "jlpt-n2"
   },
@@ -13326,12 +13326,12 @@
     "char": "例",
     "meaning_en": "example",
     "meaning_es": "ejemplo",
-    "reading": "たとえる",
+    "reading": "れい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "冷",
-    "meaning_en": "cool",
+    "meaning_en": "cold (beer, person)",
     "reading": "つめたい",
     "jlpt": "jlpt-n3"
   },
@@ -13339,12 +13339,12 @@
     "char": "励",
     "meaning_en": "encourage",
     "meaning_es": "animar",
-    "reading": "はげむ",
+    "reading": "はげます",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "礼",
-    "meaning_en": "salute",
+    "meaning_en": "thanks",
     "meaning_es": "cortesía, agradecimiento",
     "reading": "れい",
     "jlpt": "jlpt-n3"
@@ -13359,26 +13359,26 @@
   {
     "char": "隷",
     "meaning_en": "slave",
-    "reading": "したがう",
+    "reading": "れい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "零",
     "meaning_en": "zero",
     "meaning_es": "cero",
-    "reading": "ぜろ",
+    "reading": "れい",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "霊",
-    "meaning_en": "spirits",
-    "reading": "たま",
+    "meaning_en": "soul",
+    "reading": "れい",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "麗",
     "meaning_en": "lovely",
-    "reading": "うるわしい",
+    "reading": "れい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13402,26 +13402,26 @@
   },
   {
     "char": "列",
-    "meaning_en": "file",
+    "meaning_en": "row",
     "meaning_es": "fila",
     "reading": "れつ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "劣",
-    "meaning_en": "inferiority",
+    "meaning_en": "be inferior to",
     "reading": "おとる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "烈",
     "meaning_en": "ardent",
-    "reading": "はげしい",
+    "reading": "れつ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "裂",
-    "meaning_en": "split",
+    "meaning_en": "tear",
     "reading": "さく",
     "jlpt": "jlpt-n1"
   },
@@ -13433,53 +13433,53 @@
   },
   {
     "char": "恋",
-    "meaning_en": "romance",
+    "meaning_en": "in love",
     "meaning_es": "amor romántico",
-    "reading": "こう",
+    "reading": "こい",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "練",
-    "meaning_en": "practice",
+    "meaning_en": "polish",
     "reading": "ねる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "連",
     "meaning_en": "take along",
-    "reading": "つらなる",
+    "reading": "つれる",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "錬",
     "meaning_en": "tempering",
     "meaning_es": "refinar",
-    "reading": "ねる",
+    "reading": "れん",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "呂",
     "meaning_en": "spine",
-    "reading": "せぼね",
+    "reading": "ろ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "炉",
     "meaning_en": "hearth",
-    "reading": "いろり",
+    "reading": "ろ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "賂",
     "meaning_en": "bribe",
-    "reading": "まいない",
+    "reading": "ろ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "路",
     "meaning_en": "path",
     "meaning_es": "camino",
-    "reading": "みち",
+    "reading": "ろ",
     "jlpt": "jlpt-n2"
   },
   {
@@ -13492,7 +13492,7 @@
   {
     "char": "労",
     "meaning_en": "labor",
-    "reading": "ろうする",
+    "reading": "ろう",
     "jlpt": "jlpt-n2"
   },
   {
@@ -13505,19 +13505,19 @@
     "char": "弄",
     "meaning_en": "play with",
     "meaning_es": "jugar, manipular",
-    "reading": "いじくる",
+    "reading": "いじる",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "朗",
-    "meaning_en": "melodious",
+    "meaning_en": "cheerful",
     "reading": "ほがらか",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "楼",
     "meaning_en": "watchtower",
-    "reading": "たかどの",
+    "reading": "ろう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13536,21 +13536,21 @@
   },
   {
     "char": "老",
-    "meaning_en": "old man",
+    "meaning_en": "grow old",
     "reading": "おいる",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "郎",
     "meaning_en": "son",
-    "reading": "おとこ",
+    "reading": "ろう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "六",
     "meaning_en": "six",
     "meaning_es": "seis",
-    "reading": "む",
+    "reading": "ろく",
     "jlpt": "jlpt-n5"
   },
   {
@@ -13563,32 +13563,32 @@
   {
     "char": "録",
     "meaning_en": "record",
-    "reading": "しるす",
+    "reading": "ろく",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "論",
     "meaning_en": "argument",
-    "reading": "あげつらう",
+    "reading": "ろん",
     "jlpt": "jlpt-n3"
   },
   {
     "char": "和",
     "meaning_en": "harmony",
     "meaning_es": "armonía",
-    "reading": "やわらぐ",
+    "reading": "わ",
     "jlpt": "jlpt-n2"
   },
   {
     "char": "話",
-    "meaning_en": "tale",
+    "meaning_en": "talk",
     "meaning_es": "hablar, historia",
-    "reading": "はなす",
+    "reading": "はなし",
     "jlpt": "jlpt-n5"
   },
   {
     "char": "賄",
-    "meaning_en": "bribe",
+    "meaning_en": "supply",
     "reading": "まかなう",
     "jlpt": "jlpt-n1"
   },
@@ -13602,7 +13602,7 @@
   {
     "char": "惑",
     "meaning_en": "beguile",
-    "reading": "まどう",
+    "reading": "わく",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13614,9 +13614,9 @@
   },
   {
     "char": "湾",
-    "meaning_en": "gulf",
+    "meaning_en": "bay",
     "meaning_es": "bahía",
-    "reading": "いりえ",
+    "reading": "わん",
     "jlpt": "jlpt-n2"
   },
   {
@@ -13637,13 +13637,13 @@
     "char": "傲",
     "meaning_en": "be proud",
     "meaning_es": "arrogancia",
-    "reading": "おごる",
+    "reading": "ごう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "刹",
     "meaning_en": "temple",
-    "reading": "せち",
+    "reading": "せつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13655,12 +13655,12 @@
   {
     "char": "喩",
     "meaning_en": "metaphor",
-    "reading": "たとえる",
+    "reading": "ゆ",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "嗅",
-    "meaning_en": "smell",
+    "meaning_en": "sniff",
     "reading": "かぐ",
     "jlpt": "jlpt-n1"
   },
@@ -13673,13 +13673,13 @@
   {
     "char": "毀",
     "meaning_en": "break",
-    "reading": "こぼつ",
+    "reading": "き",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "彙",
     "meaning_en": "same kind",
-    "reading": "はりねずみ",
+    "reading": "い",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13691,7 +13691,7 @@
   {
     "char": "惧",
     "meaning_en": "fear",
-    "reading": "おそれる",
+    "reading": "ぐ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13709,19 +13709,19 @@
   {
     "char": "拉",
     "meaning_en": "Latin",
-    "reading": "らっする",
+    "reading": "ら",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "摯",
     "meaning_en": "gift",
-    "reading": "いたる",
+    "reading": "し",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "曖",
     "meaning_en": "dark",
-    "reading": "くらい",
+    "reading": "あい",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13732,8 +13732,8 @@
   },
   {
     "char": "鬱",
-    "meaning_en": "gloom",
-    "reading": "うっする",
+    "meaning_en": "depression",
+    "reading": "うつ",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13745,13 +13745,13 @@
   {
     "char": "瘍",
     "meaning_en": "swelling",
-    "reading": "かさ",
+    "reading": "よう",
     "jlpt": "jlpt-n1"
   },
   {
     "char": "箋",
     "meaning_en": "paper",
-    "reading": "ふだ",
+    "reading": "せん",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13764,7 +13764,7 @@
   {
     "char": "緻",
     "meaning_en": "fine (i.e. not coarse)",
-    "reading": "こまかい",
+    "reading": "ち",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13795,7 +13795,7 @@
   {
     "char": "踪",
     "meaning_en": "remains",
-    "reading": "あと",
+    "reading": "そう",
     "jlpt": "jlpt-n1"
   },
   {
@@ -13807,7 +13807,7 @@
   {
     "char": "錮",
     "meaning_en": "confinement",
-    "reading": "ふさぐ",
+    "reading": "こ",
     "jlpt": "jlpt-n1"
   },
   {

@@ -13,9 +13,13 @@ import { validateManifest } from "../manifest"
 import {
   encodeCompactWordset,
   decodeCompactWordset,
+  decodeCompactWordsetForTransfer,
+  encodeBinaryWordset,
+  decodeBinaryWordset,
   deriveWordGroups,
   COMPACT_WORDSET_V1_FORMAT,
   COMPACT_WORDSET_V2_FORMAT,
+  COMPACT_WORDSET_BINARY_FORMAT,
 } from "../compact"
 import { buildMobileWordset, MOBILE_WORDSET_CAP } from "../tier"
 import { validateWordset } from "../validation"
@@ -34,9 +38,25 @@ describe("static wordset contract", () => {
       { language: "ja" }, { version: 0 }, { version: 1.5 }, { bytes: -1 }, { bytes: "12" },
       { checksum: "bad" }, { url: "https://evil.example/asset.json" },
       { url: "/wordsets/../asset.json" }, { url: `/wordsets/es-${valid.datasets.en.checksum}.json` },
+      { format: "unknown" },
+      { format: COMPACT_WORDSET_BINARY_FORMAT, url: `/wordsets/en-${valid.datasets.en.checksum}.json` },
+      { format: COMPACT_WORDSET_V2_FORMAT, url: `/wordsets/en-${valid.datasets.en.checksum}.bin` },
+      { url: `/wordsets/en-${valid.datasets.en.checksum}.bin` },
     ]) {
       expect(() => validateManifest({ ...valid, datasets: { ...valid.datasets, en: { ...valid.datasets.en, ...patch } } })).toThrow()
     }
+    const validBinaryManifest = {
+      ...valid,
+      datasets: {
+        ...valid.datasets,
+        en: {
+          ...valid.datasets.en,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+          url: `/wordsets/en-${valid.datasets.en.checksum}.bin`,
+        },
+      },
+    }
+    expect(validateManifest(validBinaryManifest)).toBe(validBinaryManifest)
     const validWithMobile = fixtureManifest(data, { version: 1 })
     expect(validateManifest(validWithMobile)).toBe(validWithMobile)
     for (const patch of [
@@ -176,6 +196,58 @@ describe("static wordset contract", () => {
     }, "en", { tier: "full" })
     expect(desktopRequests).toEqual(["/wordsets/manifest.json", manifest.datasets.en.url])
     expect(desktopResult).toEqual({ ...fullData, assetChecksum: manifest.datasets.en.checksum })
+  })
+
+  test("downloads compact-bin-v1 assets directly after SHA-256 verification without calling JSON.parse on the payload", async () => {
+    const sample = {
+      version: 2,
+      hiraganaWords: [{ kana: "みず", romaji: "mizu", type: "hiragana" as const, groups: ["h7", "h3"], meaning: "water", kanji: "水" }],
+      katakanaWords: [{ kana: "ミズ", romaji: "mizu", type: "katakana" as const, groups: ["k7", "k3"], meaning: "water" }],
+    }
+    const binaryBytes = encodeBinaryWordset(decodeCompactWordsetForTransfer(encodeCompactWordset(sample)))
+    const checksum = createHash("sha256").update(binaryBytes).digest("hex")
+    const manifest = {
+      schemaVersion: 1 as const,
+      datasets: {
+        en: {
+          language: "en" as const,
+          version: sample.version,
+          bytes: binaryBytes.byteLength,
+          checksum,
+          url: `/wordsets/en-${checksum}.bin`,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+        },
+        es: {
+          language: "es" as const,
+          version: sample.version,
+          bytes: binaryBytes.byteLength,
+          checksum,
+          url: `/wordsets/es-${checksum}.bin`,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+        },
+      },
+    }
+    const jsonParseSpy = spyOn(JSON, "parse")
+    try {
+      const result = await downloadWordset(async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return json(manifest)
+        if (url === manifest.datasets.en.url) return new Response(Buffer.from(binaryBytes))
+        throw new Error(`Unexpected URL: ${url}`)
+      }, "en")
+      // JSON.parse is called once for manifest.json and zero times for the binary wordset asset.
+      expect(jsonParseSpy).toHaveBeenCalledTimes(1)
+      expect(typeof result).toBe("object")
+      if (typeof result === "object") {
+        for (const word of [...result.hiraganaWords, ...result.katakanaWords]) {
+          void word.romaji
+          void word.groups
+        }
+        expect(result).toEqual({ ...sample, assetChecksum: checksum })
+      }
+    } finally {
+      jsonParseSpy.mockRestore()
+    }
   })
 })
 
@@ -449,22 +521,26 @@ describe("compact wordset codec", () => {
 })
 
 describe("static artifact generation", () => {
-  test("publishes deterministic compact bytes, changes URLs with content and retains prior assets", async () => {
+  test("publishes deterministic compact-bin-v1 bytes, changes URLs with content and retains prior assets", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "wordset-publish-"))
     try {
       for (const language of ["en", "es"]) await writeFile(path.join(directory, `wordset-${language}.json`), JSON.stringify(data))
       const first = await publishWordsets(directory)
       expect(await publishWordsets(directory)).toEqual(first)
       for (const entry of Object.values(first.datasets)) {
+        expect(entry.format).toBe(COMPACT_WORDSET_BINARY_FORMAT)
+        expect(entry.url.endsWith(".bin")).toBe(true)
         const bytes = await readFile(path.join(directory, entry.url.replace(/^\//, "")))
         expect(bytes.length).toBe(entry.bytes)
         expect(createHash("sha256").update(bytes).digest("hex")).toBe(entry.checksum)
-        expect(validateWordset(JSON.parse(bytes.toString("utf8")))).toEqual(data)
+        expect(decodeBinaryWordset(new Uint8Array(bytes), { version: entry.version })).toEqual(data)
         expect(entry.mobile).toBeDefined()
+        expect(entry.mobile!.format).toBe(COMPACT_WORDSET_BINARY_FORMAT)
+        expect(entry.mobile!.url.endsWith(".bin")).toBe(true)
         const mobileBytes = await readFile(path.join(directory, entry.mobile!.url.replace(/^\//, "")))
         expect(mobileBytes.length).toBe(entry.mobile!.bytes)
         expect(createHash("sha256").update(mobileBytes).digest("hex")).toBe(entry.mobile!.checksum)
-        expect(validateWordset(JSON.parse(mobileBytes.toString("utf8")))).toEqual(data)
+        expect(decodeBinaryWordset(new Uint8Array(mobileBytes), { version: entry.mobile!.version })).toEqual(data)
       }
       const updated = {
         ...data,
@@ -475,9 +551,8 @@ describe("static artifact generation", () => {
       expect(next.datasets.en.url).not.toBe(first.datasets.en.url)
       expect(next.datasets.es).toEqual(first.datasets.es)
       expect(next.datasets.en.version).toBe(first.datasets.en.version)
-      const retained = JSON.parse(await readFile(path.join(directory, first.datasets.en.url.slice(1)), "utf8"))
-      expect(retained.format).toBe(COMPACT_WORDSET_V2_FORMAT)
-      expect(validateWordset(retained)).toEqual(data)
+      const retainedBytes = await readFile(path.join(directory, first.datasets.en.url.slice(1)))
+      expect(decodeBinaryWordset(new Uint8Array(retainedBytes), { version: first.datasets.en.version })).toEqual(data)
       const saved = await readFile(path.join(directory, "wordsets/manifest.json"), "utf8")
       await writeFile(path.join(directory, "wordset-es.json"), "{}")
       await expect(publishWordsets(directory)).rejects.toThrow()
@@ -496,10 +571,11 @@ describe("static artifact generation", () => {
       const manifest = await publishWordsets(publicDir, dataDir)
       expect(manifest.datasets.en.version).toBe(1)
       expect(manifest.datasets.es.version).toBe(2)
+      expect(manifest.datasets.en.format).toBe(COMPACT_WORDSET_BINARY_FORMAT)
+      expect(manifest.datasets.es.format).toBe(COMPACT_WORDSET_BINARY_FORMAT)
       expect(await readdir(publicDir)).toEqual(["wordsets"])
-      const publishedEn = JSON.parse(await readFile(path.join(publicDir, manifest.datasets.en.url.slice(1)), "utf8"))
-      expect(publishedEn.format).toBe(COMPACT_WORDSET_V2_FORMAT)
-      expect(validateWordset(publishedEn)).toEqual(data)
+      const publishedEnBytes = await readFile(path.join(publicDir, manifest.datasets.en.url.slice(1)))
+      expect(decodeBinaryWordset(new Uint8Array(publishedEnBytes), { version: 1 })).toEqual(data)
     } finally {
       await rm(workspace, { recursive: true, force: true })
     }

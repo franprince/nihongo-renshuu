@@ -28,6 +28,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api(?:/|$)|_next/static/|_next/image(?:/|$)|favicon\\.ico$|wordsets/|fonts/|reader/|kanji-n[1-5]\\.json$).*)",
+    "/((?!api/(?:health|reader/(?:languages|locale|spotify|translate))$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|wordsets/(?:manifest|(?:en|es)(?:-mobile)?-[a-f0-9]{64})\\.json$|fonts/[^/]+/(?:notebook-cjk-(?:core|extended)\\.css|[^/]+/[^/]+\\.woff2)$|reader/(?:dict/.+\\.dat\\.gz|data/.+\\.json)$|kanji-n[1-5]\\.json$).*)",
   ],
 }

@@ -99,7 +99,7 @@ export async function downloadWordsetWithEnvelope(
   if (actual !== metadata.checksum) throw new WordsetError("validation")
   const decoded = await decoder.decodeDownloadedBytes(
     bytes,
-    { version: metadata.version, checksum: metadata.checksum },
+    { version: metadata.version, checksum: metadata.checksum, format: metadata.format },
     signal,
   )
   checkAbort(signal)

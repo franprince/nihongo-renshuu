@@ -3,6 +3,8 @@ export { validateWordset } from "./validation"
 export {
   encodeCompactWordset,
   decodeCompactWordset,
+  decodeCompactWordsetForTransfer,
+  encodeBinaryWordset,
   decodeBinaryWordset,
   COMPACT_WORDSET_V2_FORMAT,
   COMPACT_WORDSET_BINARY_FORMAT,
@@ -10,6 +12,7 @@ export {
 export { buildMobileWordset } from "./tier"
 export { validateManifest } from "./manifest"
 export type {
+  WordsetAssetFormat,
   WordsetAssetMetadata,
   WordsetMetadata,
   WordsetManifest,

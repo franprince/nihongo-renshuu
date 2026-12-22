@@ -131,3 +131,92 @@ describe("useSessionProgress pacing updates", () => {
         expect(result.current).toMatchObject({ sessionId, answeredCount: 3, score: 3 })
     })
 })
+
+describe("useSessionProgress syncDeckReview", () => {
+    it("restarts an active deck review with remaining items when a non-mastered item is removed", () => {
+        const { result } = renderHook(() => useSessionProgress<string>({ defaultTargetCount: 10, basePoints: 1, questionKey: q => q }))
+        act(() => result.current.startReviewWith(["a", "b", "c"], "deck", "saved"))
+        const initialSessionId = result.current.sessionId
+
+        let restarted = false
+        act(() => result.current.syncDeckReview(["a", "c"], { onRestart: () => { restarted = true } }))
+
+        expect(restarted).toBe(true)
+        expect(result.current.reviewing).toBe(true)
+        expect(result.current.reviewSource).toBe("deck")
+        expect(result.current.reviewItemSource).toBe("saved")
+        expect(result.current.reviewQuestions).toEqual(["a", "c"])
+        expect(result.current.targetCount).toBe(2)
+        expect(result.current.settingsTargetCount).toBe(10)
+        expect(result.current.sessionId).toBeGreaterThan(initialSessionId)
+    })
+
+    it("exits review when all active deck items are removed", () => {
+        const { result } = renderHook(() => useSessionProgress<string>({ defaultTargetCount: 10, basePoints: 1, questionKey: q => q }))
+        act(() => result.current.startReviewWith(["a", "b"], "deck"))
+
+        act(() => result.current.syncDeckReview([]))
+
+        expect(result.current.reviewing).toBe(false)
+        expect(result.current.reviewQuestions).toBeUndefined()
+        expect(result.current.targetCount).toBe(10)
+    })
+
+    it("invokes onEmpty when provided and all active deck items are removed", () => {
+        const { result } = renderHook(() => useSessionProgress<string>({ defaultTargetCount: 10, basePoints: 1, questionKey: q => q }))
+        act(() => result.current.startReviewWith(["a"], "deck"))
+
+        let emptied = false
+        act(() => result.current.syncDeckReview([], { onEmpty: () => { emptied = true; result.current.resetSession("infinite", 10) } }))
+
+        expect(emptied).toBe(true)
+        expect(result.current.reviewing).toBe(false)
+        expect(result.current.playMode).toBe("infinite")
+    })
+
+    it("ignores items mastered via onQuestionCorrect so mastering a missed item does not reset the review", () => {
+        const persistedMastered: string[] = []
+        const { result } = renderHook(() =>
+            useSessionProgress<string>({
+                defaultTargetCount: 5,
+                basePoints: 1,
+                questionKey: q => q,
+                onPersistMastered: q => persistedMastered.push(q),
+            }),
+        )
+        act(() => result.current.startReviewWith(["m1", "m2"], "deck", "missed"))
+        const reviewSessionId = result.current.sessionId
+
+        act(() => {
+            result.current.handleSessionEvent({ type: "answer-submitted", sessionId: reviewSessionId, questionId: 1, correct: true })
+            result.current.onQuestionCorrect?.("m1")
+        })
+        expect(persistedMastered).toEqual(["m1"])
+
+        // Deck no longer contains m1 because it was mastered; syncDeckReview must not reset the active review
+        act(() => result.current.syncDeckReview(["m2"]))
+        expect(result.current.sessionId).toBe(reviewSessionId)
+        expect(result.current.answeredCount).toBe(1)
+        expect(result.current.reviewQuestions).toEqual(["m1", "m2"])
+    })
+
+    it("is a no-op for mistake-only reviews and completed deck reviews", () => {
+        const { result } = renderSession(3)
+        finishWithMisses(result)
+        const mistakesSessionId = result.current.sessionId
+
+        act(() => result.current.syncDeckReview([]))
+        expect(result.current.reviewing).toBe(true)
+        expect(result.current.sessionId).toBe(mistakesSessionId)
+
+        // Completed deck review stays complete
+        act(() => result.current.startReviewWith(["only"], "deck"))
+        const deckSessionId = result.current.sessionId
+        act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId: deckSessionId, questionId: 1, correct: true }))
+        expect(result.current.sessionComplete).toBe(true)
+
+        act(() => result.current.syncDeckReview([]))
+        expect(result.current.sessionComplete).toBe(true)
+        expect(result.current.sessionId).toBe(deckSessionId)
+    })
+})
