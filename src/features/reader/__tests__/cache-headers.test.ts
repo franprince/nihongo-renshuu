@@ -24,6 +24,7 @@ const DATA_FILES = [
   'words-rest.json',
   'gloss-common.json',
   'gloss-rest.json',
+  'ime-common.json',
   'kanji.json',
   'strokes.json',
   'meta.json',

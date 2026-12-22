@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import kuromoji from 'kuromoji'
 import { convert, type Entry, type Lexicon } from '../lib/convert'
 import type { RawWord } from '../lib/dictionary'
-import { commonWords, commonWordsFromTuples, commonWordTuples, kuromojiLexicon, kuromojiLexiconAsync, type CommonWordTuple } from '../lib/lexicon'
+import { commonWords, commonWordsFromTuples, commonWordTuples, kuromojiLexicon, kuromojiLexiconAsync } from '../lib/lexicon'
 
 // A tiny hand-made lexicon: costs decide the path, connection ids model grammar.
 const NOUN = 1, PARTICLE = 2
@@ -296,51 +298,114 @@ describe.skipIf(!existsSync(`${DICT}base.dat.gz`) || !existsSync(COMMON))('conve
     expect(entries.map((e) => e.surface).sort()).toEqual(['やぼったい', '野暮ったい'].sort())
   })
 
-  it('allows tokenize requests to resolve before an in-progress worker lexicon build finishes and retries after failure', async () => {
-    const rawCommon = JSON.parse(readFileSync(COMMON, 'utf8')) as RawWord[]
+  it('fetches ime-common.json in the worker without blocking tokenize, retries on fetch failure, and falls back to words-common.json on 404', async () => {
+    const rawCommonText = readFileSync(COMMON, 'utf8')
+    const rawCommon = JSON.parse(rawCommonText) as RawWord[]
+    const imeCommonText = readFileSync('public/reader/data/ime-common.json', 'utf8')
     const tuples = commonWordTuples(rawCommon)
     expect(commonWordsFromTuples(tuples)).toEqual(commonWords(rawCommon))
 
-    const worker = new Worker(new URL('../lib/tokenizer.worker.ts', import.meta.url), { type: 'module' })
-    try {
-      type WorkerReply = { id: number; tokens?: unknown[]; phrases?: Array<{ candidates: string[] }>; error?: string }
+    let imeMode: 'ok' | '500' | '404' = '500'
+    let imeHits = 0
+    let fallbackHits = 0
+    const server: Server = createServer((req, res) => {
+      if (req.url === '/reader/data/ime-common.json') {
+        imeHits++
+        if (imeMode === '500') {
+          res.writeHead(500, { 'content-type': 'text/plain' })
+          res.end('server error')
+          return
+        }
+        if (imeMode === '404') {
+          res.writeHead(404, { 'content-type': 'text/plain' })
+          res.end('not found')
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(imeCommonText)
+        return
+      }
+      if (req.url === '/reader/data/words-common.json') {
+        fallbackHits++
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(rawCommonText)
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    const imeCommonUrl = `http://127.0.0.1:${port}/reader/data/ime-common.json`
+
+    type WorkerReply = { id: number; tokens?: unknown[]; phrases?: Array<{ candidates: string[] }>; error?: string }
+    const makeSender = (worker: Worker) => {
       const replies = new Map<number, (reply: WorkerReply) => void>()
       const completionOrder: number[] = []
       worker.onmessage = (e: MessageEvent<WorkerReply>) => {
         completionOrder.push(e.data.id)
         replies.get(e.data.id)?.(e.data)
       }
-      const send = (id: number, msg: { text?: string; convert?: string; lexicon?: boolean; commonWords?: CommonWordTuple[] }) =>
+      const send = (id: number, msg: { text?: string; convert?: string; lexicon?: boolean; imeCommonUrl?: string }) =>
         new Promise<WorkerReply>((resolve) => {
           replies.set(id, resolve)
           worker.postMessage({ id, dicPath: DICT, ...msg })
         })
+      return { send, completionOrder }
+    }
+
+    const worker = new Worker(new URL('../lib/tokenizer.worker.ts', import.meta.url), { type: 'module' })
+    const fallbackWorker = new Worker(new URL('../lib/tokenizer.worker.ts', import.meta.url), { type: 'module' })
+    try {
+      const { send, completionOrder } = makeSender(worker)
 
       // Warm up tokenizer so kuromoji.build is cached before testing buildLexicon interleaving.
       const warm = await send(1, {})
       expect(warm.error).toBeUndefined()
 
-      // A failed lexicon build (e.g. missing tuples on first init) resets the cached lexicon promise so later requests can retry.
-      const failed = await send(2, { lexicon: true })
-      expect(failed.error).toBeDefined()
+      // Missing imeCommonUrl fails and resets the cached lexicon promise.
+      const missingUrl = await send(2, { lexicon: true })
+      expect(missingUrl.error).toBeDefined()
 
-      // Start chunked buildLexicon with compact tuples and dispatch tokenize while indexing is in progress.
-      const lexPromise = send(3, { lexicon: true, convert: 'かんじ', commonWords: tuples })
-      const tokPromise = send(4, { text: '日本語を勉強しています' })
+      // HTTP 500 on ime-common.json fails and resets the cached lexicon promise so later requests retry cleanly.
+      const failedFetch = await send(3, { lexicon: true, imeCommonUrl })
+      expect(failedFetch.error).toContain('500')
+      expect(imeHits).toBe(1)
+      expect(fallbackHits).toBe(0)
+
+      // Now serve 200 ime-common.json; dispatch tokenize while lexicon indexing is in progress.
+      imeMode = 'ok'
+      const lexPromise = send(4, { lexicon: true, convert: 'かんじ', imeCommonUrl })
+      const tokPromise = send(5, { text: '日本語を勉強しています' })
 
       const [tokReply, lexReply] = await Promise.all([tokPromise, lexPromise])
       expect(tokReply.error).toBeUndefined()
       expect(tokReply.tokens?.length).toBeGreaterThan(0)
       expect(lexReply.error).toBeUndefined()
       expect(lexReply.phrases?.[0]?.candidates[0]).toBe('漢字')
-      expect(completionOrder.indexOf(4)).toBeLessThan(completionOrder.indexOf(3))
+      expect(completionOrder.indexOf(5)).toBeLessThan(completionOrder.indexOf(4))
+      expect(imeHits).toBe(2)
+      expect(fallbackHits).toBe(0)
 
-      // Subsequent conversion reuses the cached lexicon without resending tuples.
-      const secondLexReply = await send(5, { lexicon: true, convert: 'かんじ' })
+      // Subsequent conversion reuses the cached lexicon without refetching ime-common.json.
+      const secondLexReply = await send(6, { lexicon: true, convert: 'かんじ', imeCommonUrl })
       expect(secondLexReply.error).toBeUndefined()
       expect(secondLexReply.phrases?.[0]?.candidates[0]).toBe('漢字')
+      expect(imeHits).toBe(2)
+
+      // Fresh worker receiving HTTP 404 on ime-common.json falls back to words-common.json.
+      imeMode = '404'
+      const { send: sendFallback } = makeSender(fallbackWorker)
+      const fallbackReply = await sendFallback(1, { lexicon: true, convert: 'かんじ', imeCommonUrl })
+      expect(fallbackReply.error).toBeUndefined()
+      expect(fallbackReply.phrases?.[0]?.candidates[0]).toBe('漢字')
+      expect(imeHits).toBe(3)
+      expect(fallbackHits).toBe(1)
     } finally {
       worker.terminate()
+      fallbackWorker.terminate()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   }, 30_000)
 })
