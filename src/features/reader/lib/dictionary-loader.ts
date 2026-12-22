@@ -174,37 +174,15 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
     return opening
   }
 
-  const deleteKey = async (key: string): Promise<void> => {
-    const db = await openDb()
-    if (!db) return
-    await withTimeout<void>(
-      new Promise<void>((resolve) => {
-        try {
-          const tx = db.transaction(DICT_BUFFERS_STORE, 'readwrite')
-          tx.oncomplete = () => resolve()
-          tx.onerror = () => resolve()
-          tx.onabort = () => resolve()
-          tx.objectStore(DICT_BUFFERS_STORE).delete(key)
-        } catch {
-          resolve()
-        }
-      }),
-      undefined,
-    )
-  }
-
-  const getActiveHash = async (): Promise<string | undefined> => {
+  const readStoreValue = async (storeName: string, key: string): Promise<unknown> => {
     const db = await openDb()
     if (!db) return undefined
-    return withTimeout<string | undefined>(
-      new Promise<string | undefined>((resolve) => {
+    return withTimeout<unknown>(
+      new Promise<unknown>((resolve) => {
         try {
-          const tx = db.transaction(DICT_META_STORE, 'readonly')
-          const req = tx.objectStore(DICT_META_STORE).get(ACTIVE_HASH_META_KEY)
-          req.onsuccess = () => {
-            const value = req.result
-            resolve(typeof value === 'string' && HASH_VALUE_RE.test(value) ? value : undefined)
-          }
+          const tx = db.transaction(storeName, 'readonly')
+          const req = tx.objectStore(storeName).get(key)
+          req.onsuccess = () => resolve(req.result)
           req.onerror = () => resolve(undefined)
           tx.onabort = () => resolve(undefined)
         } catch {
@@ -215,25 +193,63 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
     )
   }
 
+  const runWriteTx = async (
+    storeNames: string | string[],
+    run: (tx: IDBTransaction, settle: () => void) => void,
+  ): Promise<void> => {
+    const db = await openDb()
+    if (!db) return
+    await withTimeout<void>(
+      new Promise<void>((resolve) => {
+        const settle = () => resolve()
+        try {
+          const tx = db.transaction(storeNames, 'readwrite')
+          tx.oncomplete = settle
+          tx.onerror = settle
+          tx.onabort = settle
+          run(tx, settle)
+        } catch {
+          settle()
+        }
+      }),
+      undefined,
+    )
+  }
+
+  const pruneBuffersAndUpdateMeta = (
+    shouldDeleteKey: (key: IDBValidKey) => boolean,
+    updateMeta: (metaStore: IDBObjectStore) => void,
+  ): Promise<void> =>
+    runWriteTx([DICT_BUFFERS_STORE, DICT_META_STORE], (tx, settle) => {
+      const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
+      const metaStore = tx.objectStore(DICT_META_STORE)
+      const keysReq = buffersStore.getAllKeys()
+      keysReq.onsuccess = () => {
+        const keys = Array.isArray(keysReq.result) ? keysReq.result : []
+        for (const key of keys) {
+          if (shouldDeleteKey(key)) {
+            buffersStore.delete(key)
+          }
+        }
+        updateMeta(metaStore)
+      }
+      keysReq.onerror = settle
+    })
+
+  const deleteKey = (key: string): Promise<void> =>
+    runWriteTx(DICT_BUFFERS_STORE, (tx) => {
+      tx.objectStore(DICT_BUFFERS_STORE).delete(key)
+    })
+
+  const getActiveHash = async (): Promise<string | undefined> => {
+    const value = await readStoreValue(DICT_META_STORE, ACTIVE_HASH_META_KEY)
+    return typeof value === 'string' && HASH_VALUE_RE.test(value) ? value : undefined
+  }
+
   return {
     async get(hash: string, filename: string): Promise<ArrayBuffer | undefined> {
-      const db = await openDb()
-      if (!db) return undefined
       const key = `${hash}/${filename}`
-      const raw = await withTimeout<unknown>(
-        new Promise<unknown>((resolve) => {
-          try {
-            const tx = db.transaction(DICT_BUFFERS_STORE, 'readonly')
-            const req = tx.objectStore(DICT_BUFFERS_STORE).get(key)
-            req.onsuccess = () => resolve(req.result)
-            req.onerror = () => resolve(undefined)
-            tx.onabort = () => resolve(undefined)
-          } catch {
-            resolve(undefined)
-          }
-        }),
-        undefined,
-      )
+      const raw = await readStoreValue(DICT_BUFFERS_STORE, key)
       if (raw === undefined) return undefined
       if (!isValidDictionaryBuffer(filename, raw)) {
         trackCacheOp(deleteKey(key))
@@ -242,25 +258,12 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
       return raw
     },
 
-    async set(hash: string, filename: string, buffer: ArrayBuffer): Promise<void> {
-      const db = await openDb()
-      if (!db) return
+    set(hash: string, filename: string, buffer: ArrayBuffer): Promise<void> {
       const key = `${hash}/${filename}`
-      await withTimeout<void>(
-        new Promise<void>((resolve) => {
-          try {
-            const tx = db.transaction(DICT_BUFFERS_STORE, 'readwrite')
-            tx.oncomplete = () => resolve()
-            tx.onerror = () => resolve()
-            tx.onabort = () => resolve()
-            const req = tx.objectStore(DICT_BUFFERS_STORE).put(buffer, key)
-            req.onerror = () => resolve()
-          } catch {
-            resolve()
-          }
-        }),
-        undefined,
-      )
+      return runWriteTx(DICT_BUFFERS_STORE, (tx, settle) => {
+        const req = tx.objectStore(DICT_BUFFERS_STORE).put(buffer, key)
+        req.onerror = settle
+      })
     },
 
     getActiveHash,
@@ -268,66 +271,22 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
     async syncActiveHashAndPrune(activeHash: string): Promise<void> {
       const current = await getActiveHash()
       if (current === activeHash) return
-      const db = await openDb()
-      if (!db) return
-      await withTimeout<void>(
-        new Promise<void>((resolve) => {
-          try {
-            const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readwrite')
-            tx.oncomplete = () => resolve()
-            tx.onerror = () => resolve()
-            tx.onabort = () => resolve()
-            const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
-            const metaStore = tx.objectStore(DICT_META_STORE)
-            const keysReq = buffersStore.getAllKeys()
-            keysReq.onsuccess = () => {
-              const prefix = `${activeHash}/`
-              const keys = Array.isArray(keysReq.result) ? keysReq.result : []
-              for (const key of keys) {
-                if (typeof key !== 'string' || !key.startsWith(prefix)) {
-                  buffersStore.delete(key)
-                }
-              }
-              metaStore.put(activeHash, ACTIVE_HASH_META_KEY)
-            }
-            keysReq.onerror = () => resolve()
-          } catch {
-            resolve()
-          }
-        }),
-        undefined,
+      const prefix = `${activeHash}/`
+      await pruneBuffersAndUpdateMeta(
+        (key) => typeof key !== 'string' || !key.startsWith(prefix),
+        (metaStore) => {
+          metaStore.put(activeHash, ACTIVE_HASH_META_KEY)
+        },
       )
     },
 
-    async clearHash(hash: string): Promise<void> {
-      const db = await openDb()
-      if (!db) return
-      await withTimeout<void>(
-        new Promise<void>((resolve) => {
-          try {
-            const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readwrite')
-            tx.oncomplete = () => resolve()
-            tx.onerror = () => resolve()
-            tx.onabort = () => resolve()
-            const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
-            const metaStore = tx.objectStore(DICT_META_STORE)
-            const keysReq = buffersStore.getAllKeys()
-            keysReq.onsuccess = () => {
-              const prefix = `${hash}/`
-              const keys = Array.isArray(keysReq.result) ? keysReq.result : []
-              for (const key of keys) {
-                if (typeof key === 'string' && key.startsWith(prefix)) {
-                  buffersStore.delete(key)
-                }
-              }
-              metaStore.delete(ACTIVE_HASH_META_KEY)
-            }
-            keysReq.onerror = () => resolve()
-          } catch {
-            resolve()
-          }
-        }),
-        undefined,
+    clearHash(hash: string): Promise<void> {
+      const prefix = `${hash}/`
+      return pruneBuffersAndUpdateMeta(
+        (key) => typeof key === 'string' && key.startsWith(prefix),
+        (metaStore) => {
+          metaStore.delete(ACTIVE_HASH_META_KEY)
+        },
       )
     },
   }
