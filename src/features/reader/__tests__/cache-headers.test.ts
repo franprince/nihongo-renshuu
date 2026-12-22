@@ -63,6 +63,10 @@ describe('next.config.mjs Cache-Control header rules', () => {
       headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
     })
     expect(rules).toContainEqual({
+      source: '/wordsets/:asset((?:en|es)(?:-mobile)?-[a-f0-9]{64}\\.bin)',
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+    })
+    expect(rules).toContainEqual({
       source: '/wordsets/manifest.json',
       headers: [{ key: 'Cache-Control', value: 'no-cache' }],
     })
