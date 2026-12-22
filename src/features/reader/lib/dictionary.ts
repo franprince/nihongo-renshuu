@@ -4,7 +4,6 @@ import {
   type DictionaryWorkerDecoderOptions,
   type RawWord,
 } from './dictionary-worker-client'
-import { commonWordTuplesFromWords, type CommonWordTuple } from './lexicon'
 
 type Sense = { pos: string[]; glosses: string[]; notes: string[] }
 export type Word = {
@@ -65,8 +64,6 @@ const preNormalizedGlosses: (PreNormalizedWordGlosses | undefined)[] = []
 const byForm = new Map<string, Word[]>()
 const kanjiByChar = new Map<string, Kanji>()
 let glossIndex: Record<string, GlossPosting[] | undefined> = Object.create(null)
-let coreWordCount = 0
-let imeCommonTuples: CommonWordTuple[] | undefined
 let coreGlossBatch: GlossBatch | undefined
 let restGlossBatch: GlossBatch | undefined
 let expectedRestGlossDigest: string | undefined
@@ -252,7 +249,6 @@ async function loadCoreOnce(): Promise<Meta> {
     kanjiPromise,
   ])
   if (loaded.cancelled || gen !== dictionaryGeneration) return meta
-  coreWordCount = words.length
   const commonDigest = nonEmptyString(meta.glossDigests?.common)
   const restDigest = nonEmptyString(meta.glossDigests?.rest)
   expectedRestGlossDigest = restDigest
@@ -303,15 +299,6 @@ export const lookup = (form: string): Word[] => byForm.get(form) ?? []
 export const getKanji = (char: string): Kanji | undefined => kanjiByChar.get(char)
 export const wordCount = () => words.length
 
-/** Compact common-word tuples for the input method, derived from the core words slice on first use. */
-export async function getImeCommonWords(): Promise<CommonWordTuple[]> {
-  await loadCore()
-  if (!imeCommonTuples) {
-    imeCommonTuples = commonWordTuplesFromWords(words.slice(0, coreWordCount))
-  }
-  return imeCommonTuples
-}
-
 /** Maps a character to its deterministic stroke bucket (0..63). Exported for tests. */
 export function strokeBucketFor(char: string): number | undefined {
   const codePoint = char.codePointAt(0)
@@ -333,8 +320,6 @@ export function resetDictionary(): void {
   byForm.clear()
   kanjiByChar.clear()
   glossIndex = Object.create(null)
-  coreWordCount = 0
-  imeCommonTuples = undefined
   coreGlossBatch = undefined
   restGlossBatch = undefined
   expectedRestGlossDigest = undefined

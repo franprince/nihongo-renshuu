@@ -2,7 +2,7 @@
 // (every word with its reading and costs) and JMdict's common words (to favour learner vocabulary).
 import type { IpadicFeatures, Tokenizer } from 'kuromoji'
 import type { Entry, Lexicon } from './convert'
-import type { RawWord, Word } from './dictionary'
+import type { RawWord } from './dictionary'
 import { baseReading, kataToHira } from './japanese'
 
 // kuromoji's dictionary internals, which its types do not describe.
@@ -61,17 +61,6 @@ export function commonWordTuples(raw: RawWord[]): CommonWordTuple[] {
     const bonus = JLPT_BONUS[jlpt] ?? ((flags & 1) === 1 ? COMMON_BONUS : 0)
     if (!bonus || !kanji.length) continue
     const noun = senses.some(([pos]) => pos.includes('noun'))
-    addCommonWordTuples(deduped, kanji, kana, bonus, noun)
-  }
-  return [...deduped.values()]
-}
-
-export function commonWordTuplesFromWords(words: readonly Word[]): CommonWordTuple[] {
-  const deduped = new Map<string, CommonWordTuple>()
-  for (const { kanji, kana, senses, common, jlpt } of words) {
-    const bonus = JLPT_BONUS[jlpt] ?? (common ? COMMON_BONUS : 0)
-    if (!bonus || !kanji.length) continue
-    const noun = senses.some((s) => s.pos.includes('noun'))
     addCommonWordTuples(deduped, kanji, kana, bonus, noun)
   }
   return [...deduped.values()]
