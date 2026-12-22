@@ -50,7 +50,6 @@
   "reader.translation.openIn": "{provider}で開く",
   "reader.translation.translatedBy": "{provider}による翻訳",
   "reader.translation.translating": "翻訳中",
-  "reader.translation.error": "翻訳できませんでした: {message}",
   "reader.translation.copy": "翻訳をコピー",
   "reader.transcription.copyHiragana": "ひらがなをコピー",
   "reader.transcription.copyKatakana": "カタカナをコピー",
