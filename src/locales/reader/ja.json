@@ -19,6 +19,8 @@
   "reader.ime.previous": "前へ",
   "reader.ime.next": "次へ",
   "reader.words": "単語",
+  "reader.words.showMore": "もっと見る（残り{remaining}語）",
+  "reader.words.showingCount": "{total}語中{shown}語を表示中",
   "reader.kanji": "漢字",
   "reader.hideKanjiPanel": "漢字パネルを隠す",
   "reader.showKanjiPanel": "漢字パネルを表示",
