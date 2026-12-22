@@ -214,4 +214,50 @@ test.describe('Text Analyzer', () => {
         await expect(page.getByRole('heading', { name: 'Kanji' })).toHaveCount(1)
         await expect(page.getByRole('dialog')).toHaveCount(0)
     })
+
+    test('clears stale kanji on new text, kanji-free romaji, and Clear while preserving ?q=&kanji= deep links', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}`)
+
+        const sidebar = page.locator('aside[aria-label="Kanji"]')
+        const standaloneCard = page.locator('section.ink-card').filter({ has: page.getByRole('heading', { name: 'Kanji' }) })
+        const textarea = page.getByRole('textbox', { name: 'Text to read' })
+
+        await expect(sidebar).toBeVisible({ timeout: 30_000 })
+
+        // Click 図 in the word cards to pin it in the sidebar and sync ?kanji=.
+        await page.locator('section[aria-labelledby="reader-words"]').getByRole('button', { name: /^図/ }).first().click()
+        await expect(sidebar.getByRole('img', { name: /図/ })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]kanji=%E5%9B%B3/)
+
+        // Replacing input with a new sentence clears stale 図 and shows 猫.
+        await textarea.fill('猫が好きです。')
+        await expect(sidebar.getByRole('img', { name: /猫/ })).toBeVisible({ timeout: 30_000 })
+        await expect(sidebar.getByRole('img', { name: /図/ })).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Pin 猫, then replace with kanji-free romaji: sidebar hides and ?kanji= is removed.
+        await page.locator('section[aria-labelledby="reader-words"]').getByRole('button', { name: /^猫/ }).first().click()
+        await expect(page).toHaveURL(/[?&]kanji=%E7%8C%AB/)
+        await textarea.fill('watashi wa sushi ga tabetai desu')
+        await expect(sidebar).toHaveCount(0, { timeout: 30_000 })
+        await expect(standaloneCard).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Analyze 猫が好きです。 again, pin 猫, then click Clear: no standalone kanji card appears and ?kanji= is stripped.
+        await textarea.fill('猫が好きです。')
+        await expect(sidebar.getByRole('img', { name: /猫/ })).toBeVisible({ timeout: 30_000 })
+        await page.locator('section[aria-labelledby="reader-words"]').getByRole('button', { name: /^猫/ }).first().click()
+        await expect(page).toHaveURL(/[?&]kanji=%E7%8C%AB/)
+        await page.getByRole('button', { name: 'Clear', exact: true }).click()
+        await expect(sidebar).toHaveCount(0)
+        await expect(standaloneCard).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Deep link with both ?q= and ?kanji= keeps the requested kanji pinned after analysis completes.
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}&kanji=${encodeURIComponent('図')}`)
+        await expect(sidebar).toBeVisible({ timeout: 30_000 })
+        await expect(sidebar.getByRole('img', { name: /図/ })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]kanji=%E5%9B%B3/)
+    })
 })
