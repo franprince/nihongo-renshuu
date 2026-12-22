@@ -1,3 +1,10 @@
+# [3.31.0](https://github.com/franprince/nihongo-renshuu/compare/v3.30.0...v3.31.0) (2026-12-22)
+
+
+### Features
+
+* **reader:** add bottom fade and scroll cue to Kanji panel and sheet ([#357](https://github.com/franprince/nihongo-renshuu/issues/357)) ([8f7f96e](https://github.com/franprince/nihongo-renshuu/commit/8f7f96e8df86f08b1b38021229c204b60de85285))
+
 # [3.30.0](https://github.com/franprince/nihongo-renshuu/compare/v3.29.0...v3.30.0) (2026-12-21)
 
 
