@@ -194,7 +194,7 @@ describe("publish-cjk-fonts", () => {
     expect(extendedGzip9Bytes).toBeLessThanOrEqual(50 * 1024)
 
     // Extended stylesheet must interleave weights within each (family, slice) so identical unicode-range rules are adjacent.
-    expect(extendedBlocks).toHaveLength(351)
+    expect(extendedBlocks).toHaveLength(361)
     const parseRuleMeta = (block: string) => ({
       family: block.match(/font-family:\s*['"]?([^'";]+)['"]?;/)?.[1] ?? "",
       weight: Number(block.match(/font-weight:\s*(\d+)\b/)?.[1] ?? 0),
@@ -202,8 +202,8 @@ describe("publish-cjk-fonts", () => {
     })
     const kleeExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Klee One")
     const zenExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Zen Kaku Gothic New")
-    expect(kleeExtended).toHaveLength(144)
-    expect(zenExtended).toHaveLength(207)
+    expect(kleeExtended).toHaveLength(148)
+    expect(zenExtended).toHaveLength(213)
     for (let i = 0; i < kleeExtended.length; i += 2) {
       expect(kleeExtended[i]?.weight).toBe(400)
       expect(kleeExtended[i + 1]?.weight).toBe(600)

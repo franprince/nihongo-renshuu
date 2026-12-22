@@ -1,11 +1,7 @@
-import { ArrowRight, Bookmark, ChevronDown } from 'lucide-react'
+import { ArrowRight, ChevronDown } from 'lucide-react'
 import { memo, useContext, useMemo, useState, type ReactNode } from 'react'
+import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
-import { useAnnounce } from '@/components/ui/live-region'
-import { useI18n as useCoreI18n } from '@/lib/i18n'
-import { toggleDeckItem, useIsReviewItemSaved } from '@/hooks/use-review-deck'
-import { getReviewDeckStorageErrorAnnouncement } from '@/components/game/review-deck-error-notice'
-import { wordReviewKey } from '@/lib/review-deck'
 import { createWordReviewQuestion } from '@/lib/review-deck-analyzer'
 import type { WordQuestion } from '@/lib/japanese/words'
 import { useReaderI18n as useI18n } from '../i18n'
@@ -139,38 +135,6 @@ export function KanjiChips({ text, extra = '', onKanji }: { text: string; extra?
   )
 }
 
-function SaveWordButton({ question }: { question: WordQuestion | null }) {
-  const { t } = useCoreI18n()
-  const announce = useAnnounce()
-  const key = question ? wordReviewKey(question) : null
-  const saved = useIsReviewItemSaved('words', key)
-  if (!question) return null
-  const label = t(saved ? 'reviewDeck.removeFromReview' : 'reviewDeck.saveToReview')
-  return (
-    <button
-      type="button"
-      aria-pressed={saved}
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        const result = toggleDeckItem('words', question, 'saved')
-        if (result.persisted) {
-          announce(t(result.saved ? 'reviewDeck.savedToReview' : 'reviewDeck.removedFromReview'))
-        } else if (result.error) {
-          announce(getReviewDeckStorageErrorAnnouncement(result.error, t), 'assertive')
-        }
-      }}
-      className={
-        saved
-          ? 'inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-soft-foreground transition hover:bg-primary-soft'
-          : 'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-primary-soft hover:text-primary-soft-foreground'
-      }
-    >
-      <Bookmark aria-hidden="true" className={saved ? 'size-4 fill-current' : 'size-4'} />
-    </button>
-  )
-}
-
 /** Head of a card: the word with furigana, then its romaji, other spellings and JLPT level on one line. */
 function Head({
   parts,
@@ -207,7 +171,7 @@ function Head({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <SaveWordButton question={reviewQuestion} />
+        {reviewQuestion && <ReviewDeckSaveButton kind="words" question={reviewQuestion} variant="icon" />}
         <SpeakButton text={speakText} />
       </div>
     </div>
