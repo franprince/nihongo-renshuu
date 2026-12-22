@@ -271,6 +271,7 @@ describe('ReaderApp progressive chunked word-card rendering', () => {
 
   afterEach(() => {
     cleanup()
+    resetTokenizerForTests()
     ;(window as unknown as { happyDOM?: { setURL: (url: string) => void } }).happyDOM?.setURL('http://localhost:3000/analyzer')
     localStorage.clear()
     sessionStorage.clear()

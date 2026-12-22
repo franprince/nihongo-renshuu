@@ -20,6 +20,7 @@ import * as analyzeLib from '../lib/analyze'
 import * as dictionary from '../lib/dictionary'
 import * as japaneseLib from '../lib/japanese'
 import * as languages from '../lib/languages'
+import { resetTokenizerForTests } from '../lib/tokenizer'
 import * as translate from '../lib/translate'
 import ReaderApp from '../reader-app'
 import { vi } from './vi'
@@ -216,11 +217,13 @@ describe('Reader memoization and prop stability', () => {
     localStorage.clear()
     sessionStorage.clear()
     stubWideScreen()
+    resetTokenizerForTests()
     vi.stubGlobal('Worker', MockWorker)
   })
 
   afterEach(() => {
     cleanup()
+    resetTokenizerForTests()
     ;(window as unknown as { happyDOM?: { setURL: (url: string) => void } }).happyDOM?.setURL('http://localhost:3000/')
     localStorage.clear()
     sessionStorage.clear()
