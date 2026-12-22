@@ -20,16 +20,16 @@ export function SessionProgress({ answeredCount, targetCount, playMode, sessionC
   const label = playMode === "infinite" || sessionComplete
     ? t("practice.completedProgress").replace("{count}", String(answeredCount))
     : t("practice.questionProgress").replace("{current}", String(answeredCount)).replace("{total}", String(targetCount))
-  return <div data-testid="session-progress" className="session-progress flex items-center gap-3">
+  return <div data-testid="session-progress" className="session-progress flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
     <span className="whitespace-nowrap text-xs font-bold text-foreground">{label}</span>
     {reviewing && (
-      <span className="whitespace-nowrap text-xs font-medium text-primary">
+      <span className="min-w-0 break-words text-xs font-medium text-primary">
         {t(reviewSource === "deck" ? getReviewingDeckBadgeKey(reviewItemSource) : "practice.reviewing")}
       </span>
     )}
     {playMode === "session" ? (
       <progress
-        className="session-progress-bar block h-1.5 min-w-12 flex-1 overflow-hidden rounded-full"
+        className="session-progress-bar block h-1.5 w-full basis-full overflow-hidden rounded-full sm:w-auto sm:min-w-12 sm:basis-auto sm:flex-1"
         max={targetCount}
         value={Math.min(answeredCount, targetCount)}
         aria-label={t("practice.progressSummary", {
@@ -40,7 +40,7 @@ export function SessionProgress({ answeredCount, targetCount, playMode, sessionC
         })}
       />
     ) : !reviewing && (
-      <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground">{t("playModeInfinite")}</span>
+      <span className="ml-auto text-xs text-muted-foreground">{t("playModeInfinite")}</span>
     )}
   </div>
 }
