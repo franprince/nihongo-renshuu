@@ -774,4 +774,62 @@ describe("Words review deck source filtering", () => {
             localStorage.clear()
         }
     })
+    it("defers notebook-cjk-extended.css in default kana mode and loads it non-blocking in word mode", async () => {
+        localStorage.clear()
+        document.documentElement.setAttribute("data-theme", "notebook")
+        document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
+            expect(document.head.querySelector("#notebook-cjk-extended-fonts")).toBeNull()
+            unmount()
+
+            // With saved preference gameType: "words", extended CJK CSS is injected non-blocking.
+            localStorage.setItem(
+                "practice-settings-words-v1",
+                JSON.stringify({ version: 1, mode: "hiragana", gameType: "words", playMode: "session", targetCount: 10, filter: null }),
+            )
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            await waitFor(() => {
+                const extLink = document.head.querySelector("#notebook-cjk-extended-fonts") as HTMLLinkElement | null
+                expect(extLink).not.toBeNull()
+                expect(extLink?.media).toBe("print")
+            })
+        } finally {
+            unmount?.()
+            document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
 })

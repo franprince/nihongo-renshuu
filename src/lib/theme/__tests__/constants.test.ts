@@ -73,10 +73,10 @@ describe("theme constants and validation", () => {
   })
 
   it("gates extended CJK fonts strictly to kanji-capable routes", () => {
-    for (const route of ["/words", "/words/", "/words/session", "/kanji", "/kanji/", "/analyzer", "/analyzer/"]) {
+    for (const route of ["/kanji", "/kanji/", "/analyzer", "/analyzer/"]) {
       expect(needsExtendedCjkFonts(route)).toBe(true)
     }
-    for (const route of ["/", "/numbers", "/dates", "/_not-found", "/words-other", "", null, undefined]) {
+    for (const route of ["/", "/numbers", "/dates", "/words", "/words/", "/_not-found", "/kanji-other", "", null, undefined]) {
       expect(needsExtendedCjkFonts(route)).toBe(false)
     }
   })
@@ -95,7 +95,7 @@ describe("THEME_BOOTSTRAP_SCRIPT", () => {
   })
 
   it("injects only the core CJK stylesheet on non-kanji routes for notebook themes", () => {
-    for (const route of ["/", "/numbers", "/dates", "/_not-found"]) {
+    for (const route of ["/", "/numbers", "/dates", "/words", "/_not-found"]) {
       for (const link of [...Array.from(coreLinks()), ...Array.from(extendedLinks())]) link.remove()
       setTestPath(route)
       document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
@@ -112,7 +112,7 @@ describe("THEME_BOOTSTRAP_SCRIPT", () => {
   })
 
   it("injects both core and extended CJK stylesheets on kanji-capable routes for notebook themes", () => {
-    for (const route of ["/words", "/kanji", "/analyzer"]) {
+    for (const route of ["/kanji", "/analyzer"]) {
       for (const link of [...Array.from(coreLinks()), ...Array.from(extendedLinks())]) link.remove()
       setTestPath(route)
       document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
