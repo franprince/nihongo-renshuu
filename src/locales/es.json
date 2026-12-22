@@ -50,6 +50,7 @@
   "best": "Mejor",
   "accuracy": "Precisión",
   "hiraganaLabel": "Hiragana",
+  "basicHiraganaLabel": "Hiragana básico",
   "katakanaLabel": "Katakana",
   "bothLabel": "Ambos",
   "selectGroupsHint": "Selecciona al menos un grupo de caracteres para comenzar.",

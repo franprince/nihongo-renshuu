@@ -50,6 +50,7 @@
   "best": "最高",
   "accuracy": "正答率",
   "hiraganaLabel": "ひらがな",
+  "basicHiraganaLabel": "基本ひらがな",
   "katakanaLabel": "カタカナ",
   "bothLabel": "両方",
   "selectGroupsHint": "開始するには文字グループを選択してください。",

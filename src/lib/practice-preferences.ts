@@ -1,5 +1,5 @@
 import type { GameMode, WordsGameType } from "@/types/game"
-import type { WordFilter } from "@/lib/japanese/words"
+import { BASIC_HIRAGANA_GROUP_IDS, type WordFilter } from "@/lib/japanese/words"
 export type PracticeKind = "words" | "numbers" | "dates" | "kanji"
 export interface CommonPracticeSettings {
   version: 1
@@ -37,9 +37,13 @@ export const practiceDefaults: PracticeSettingsByKind = {
 export const beginnerSettings: WordsPracticeSettings = {
   ...common,
   targetCount: 5,
-  mode: "hiragana",
+  mode: "custom",
   gameType: "guess",
-  filter: null,
+  filter: {
+    selectedGroups: [...BASIC_HIRAGANA_GROUP_IDS],
+    minLength: 3,
+    maxLength: 6,
+  },
 }
 export const practiceKey = (kind: PracticeKind) => `practice-settings-${kind}-v1`
 const pacingSettingKeys = new Set(["version", "playMode", "targetCount"])

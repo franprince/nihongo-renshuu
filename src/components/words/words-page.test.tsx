@@ -394,6 +394,47 @@ describe("Words mode-aware subtitle", () => {
     })
 
     for (const [lang, locale] of [["en", en], ["es", es], ["ja", ja]] as const) {
+        it(`renders localized basic hiragana header label and h1-h10 settings selection for /words?preset=beginner (${lang})`, async () => {
+            localStorage.clear()
+            const allGroups = await shared.getCharacterGroups()
+            const getChar = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "あ", romaji: "a", type: "hiragana", groups: ["h1"] })
+            const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+            let unmount: (() => void) | undefined
+            try {
+                ;({ unmount } = render(
+                    <AppRouterContext.Provider value={router}>
+                        <SearchParamsContext.Provider value={new URLSearchParams("preset=beginner")}>
+                            <ThemeProvider>
+                                <I18nProvider initialLang={lang}>
+                                    <LiveAnnouncerProvider>
+                                        <WordsPracticeClient initialCharacterGroups={allGroups} />
+                                    </LiveAnnouncerProvider>
+                                </I18nProvider>
+                            </ThemeProvider>
+                        </SearchParamsContext.Provider>
+                    </AppRouterContext.Provider>,
+                ))
+
+                expect(await screen.findByText(`${locale.basicHiraganaLabel} · ${locale.modeGuess}`)).toBeTruthy()
+                expect(screen.queryByText(`${locale.custom} · ${locale.modeGuess}`)).toBeNull()
+                expect(localStorage.getItem(practiceKey("words"))).toBeNull()
+
+                fireEvent.click(screen.getByTestId("settings-trigger"))
+                const dialog = await screen.findByRole("dialog")
+                // h1 ("あ") through h10 ("わ") selected; h11_a ("が") and h26_a ("ぴゃ") unselected
+                expect(within(dialog).getByRole("button", { name: "あ" }).getAttribute("aria-pressed")).toBe("true")
+                expect(within(dialog).getByRole("button", { name: "わ" }).getAttribute("aria-pressed")).toBe("true")
+                expect(within(dialog).getByRole("button", { name: "が" }).getAttribute("aria-pressed")).toBe("false")
+                expect(within(dialog).getByRole("button", { name: "ぴゃ" }).getAttribute("aria-pressed")).toBe("false")
+            } finally {
+                unmount?.()
+                getChar.mockRestore(); fetcher.mockRestore()
+                localStorage.clear()
+            }
+        })
+    }
+
+    for (const [lang, locale] of [["en", en], ["es", es], ["ja", ja]] as const) {
         it(`updates the subtitle across hiragana, katakana, both, and custom modes in ${lang}`, async () => {
             localStorage.clear()
             const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)

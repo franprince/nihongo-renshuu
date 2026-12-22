@@ -13,7 +13,7 @@ import { GamePageLayout } from "@/components/layouts/game-page-layout"
 import { PracticeSettingsTrigger } from "@/components/game/practice-settings-trigger"
 import { SessionProgress } from "@/components/game/session-progress"
 import { useAnnounce } from "@/components/ui/live-region"
-import { resolvePracticeFilter, type WordQuestion, type WordFilter, type CharacterGroup } from "@/lib/japanese/words"
+import { isBasicHiraganaSelection, resolvePracticeFilter, type WordQuestion, type WordFilter, type CharacterGroup } from "@/lib/japanese/words"
 import { getCharacterGroups, preloadKanaDictionary } from "@/lib/japanese/shared"
 import { beginnerSettings } from "@/lib/practice-preferences"
 import {
@@ -205,7 +205,15 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     else updatePacing(playMode, targetCount)
   }
 
-  const modeLabel = t(settings.mode === "custom" ? "custom" : settings.mode === "hiragana" ? "hiraganaLabel" : settings.mode === "katakana" ? "katakanaLabel" : "bothLabel")
+  const modeLabel = t(
+    settings.mode === "custom"
+      ? (isBasicHiraganaSelection(filter.selectedGroups) ? "basicHiraganaLabel" : "custom")
+      : settings.mode === "hiragana"
+        ? "hiraganaLabel"
+        : settings.mode === "katakana"
+          ? "katakanaLabel"
+          : "bothLabel",
+  )
   const typeLabel = t(gameType === "words" ? "modeWords" : gameType === "characters" ? "modeCharacters" : "modeGuess")
   const configuration = session.reviewing
     ? `${t("reviewDeck.homeTitle")} · ${t(gameType === "guess" ? "modeGuess" : "modeWords")}`
