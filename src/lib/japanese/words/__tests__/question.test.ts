@@ -1,5 +1,9 @@
 import { describe, expect, mock, test } from "bun:test"
 import { buildReviewGuessOptions, loadWordQuestion, type WordQuestion, type WordQuestionRequest } from "../question"
+import { generateCharacters } from "../characters"
+import { BASIC_HIRAGANA_GROUP_IDS, resolvePracticeFilter } from "../filtering"
+import { getCharacterGroups, getKanaRomajiMap } from "../../shared/kana-dictionary-loader"
+import { beginnerSettings } from "@/lib/practice-preferences"
 import { createSeededRandom } from "@/lib/core/random"
 import { ConsentRequired } from "../../wordsets"
 import type { CharacterGroup, JapaneseWord } from "@/types/japanese"
@@ -48,6 +52,54 @@ describe("question selection", () => {
         const selections = { ...deps(), character: mock(async () => null) }
         expect(await loadWordQuestion({ ...request, gameType: "guess" }, selections)).toEqual({ word: null, options: null })
         expect(selections.character).toHaveBeenCalledTimes(1)
+    })
+    test("500-question beginner preset sample produces 0 dakuten or yōon prompts and distractors", async () => {
+        const allGroups = await getCharacterGroups()
+        const kanaRomajiMap = await getKanaRomajiMap()
+        const basicGroupSet = new Set<string>(BASIC_HIRAGANA_GROUP_IDS)
+        const basicKana = new Set<string>()
+        const basicRomaji = new Set<string>()
+        for (const group of allGroups) {
+            if (!basicGroupSet.has(group.id)) continue
+            for (const char of group.characters) {
+                basicKana.add(char)
+                const romaji = kanaRomajiMap[char]
+                if (romaji) basicRomaji.add(romaji)
+            }
+        }
+        expect(basicKana.size).toBe(46)
+
+        const filter = resolvePracticeFilter(beginnerSettings.mode, beginnerSettings.filter!, allGroups)
+        const rng = createSeededRandom(2026)
+        const sampledDeps = {
+            word: mock(async () => null),
+            character: async (mode: WordQuestionRequest["mode"], charFilter?: WordQuestionRequest["filter"]) =>
+                generateCharacters(mode, charFilter, allGroups, kanaRomajiMap, rng),
+            random: rng,
+        }
+
+        let nonBasicPrompts = 0
+        let nonBasicDistractors = 0
+        for (let i = 0; i < 500; i += 1) {
+            const question = await loadWordQuestion(
+                { mode: beginnerSettings.mode, gameType: beginnerSettings.gameType!, filter, lang: "en" },
+                sampledDeps,
+            )
+            expect(question.word).not.toBeNull()
+            expect(question.options).toHaveLength(3)
+            const prompt = question.word!
+            if (!basicKana.has(prompt.kana) || !prompt.groups.every((id) => basicGroupSet.has(id))) {
+                nonBasicPrompts += 1
+            }
+            for (const option of question.options!) {
+                if (!basicRomaji.has(option)) {
+                    nonBasicDistractors += 1
+                }
+            }
+        }
+
+        expect(nonBasicPrompts).toBe(0)
+        expect(nonBasicDistractors).toBe(0)
     })
     test("preserves typed primary failure and the existing partial distractor failure", async () => {
         const error = new ConsentRequired("consent required")
