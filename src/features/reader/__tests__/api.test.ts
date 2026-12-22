@@ -279,13 +279,15 @@ describe('api/translate', () => {
     vi.stubGlobal('fetch', fetch)
 
     for (let i = 0; i < 15; i += 1) {
-      const res = await translate(new Request(`https://site.example/api/translate?text=猫&to=EN-US&v=2`, {
+      const text = encodeURIComponent(`猫${'あ'.repeat(i + 1)}`)
+      const res = await translate(new Request(`https://site.example/api/translate?text=${text}&to=EN-US&v=2`, {
         headers: { 'x-forwarded-for': `203.0.113.${i + 1}` },
       }))
       expect(res.status).toBe(200)
     }
 
-    const blocked = await translate(new Request('https://site.example/api/translate?text=猫&to=EN-US&v=2', {
+    const blockedText = encodeURIComponent(`猫${'あ'.repeat(16)}`)
+    const blocked = await translate(new Request(`https://site.example/api/translate?text=${blockedText}&to=EN-US&v=2`, {
       headers: { 'x-forwarded-for': '198.51.100.99' },
     }))
     expect(blocked.status).toBe(429)
@@ -295,11 +297,12 @@ describe('api/translate', () => {
       error: 'Too many requests, please try again later',
       code: 'rate_limited',
     })
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(15)
 
     // A distinct client identified by Vercel's trusted IP header is not blocked by another client's bucket.
     vi.stubEnv('VERCEL', '1')
-    const otherClient = await translate(new Request('https://site.example/api/translate?text=猫&to=EN-US&v=2', {
+    const otherText = encodeURIComponent(`猫${'あ'.repeat(17)}`)
+    const otherClient = await translate(new Request(`https://site.example/api/translate?text=${otherText}&to=EN-US&v=2`, {
       headers: { 'x-vercel-forwarded-for': '198.51.100.42' },
     }))
     expect(otherClient.status).toBe(200)
@@ -309,21 +312,23 @@ describe('api/translate', () => {
     vi.stubEnv('DEEPL_API_KEY', 'key:fx')
     const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ translations: [{ text: 'ok' }] })))
     vi.stubGlobal('fetch', fetch)
-    const chunk = 'あ'.repeat(1000)
+    const suffixes = 'あいうえおかきくけこ'
 
     for (let i = 0; i < 8; i += 1) {
+      const chunk = 'あ'.repeat(999) + suffixes[i]!
       const res = await translate(new Request(`https://site.example/api/translate?text=${encodeURIComponent(chunk)}&to=EN-US&v=2`, {
         headers: { 'x-vercel-forwarded-for': '203.0.113.10' },
       }))
       expect(res.status).toBe(200)
     }
 
-    const overBudget = await translate(new Request(`https://site.example/api/translate?text=${encodeURIComponent(chunk)}&to=EN-US&v=2`, {
+    const overChunk = 'あ'.repeat(999) + suffixes[8]!
+    const overBudget = await translate(new Request(`https://site.example/api/translate?text=${encodeURIComponent(overChunk)}&to=EN-US&v=2`, {
       headers: { 'x-vercel-forwarded-for': '203.0.113.10' },
     }))
     expect(overBudget.status).toBe(429)
     expect(Number(overBudget.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(8)
   })
 
   it('does not turn an unexpected translate failure into an empty success', async () => {
@@ -1812,17 +1817,19 @@ describe('api/languages', () => {
     )
     vi.stubGlobal('fetch', fetch)
     for (let i = 0; i < 10; i += 1) {
+      resetOriginCaches()
       const res = await languages(new Request('https://site.example/api/reader/languages', {
         headers: { 'x-vercel-forwarded-for': '203.0.113.77' },
       }))
       expect(res.status).toBe(200)
     }
+    resetOriginCaches()
     const blocked = await languages(new Request('https://site.example/api/reader/languages', {
       headers: { 'x-vercel-forwarded-for': '203.0.113.77' },
     }))
     expect(blocked.status).toBe(429)
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(10)
   })
 
   it('exits early with no-store for pre-aborted /api/reader/languages requests without rate-limit charges or DeepL calls', async () => {
@@ -2173,6 +2180,235 @@ describe('layered browser and origin LRU caching', () => {
     release()
     await pending
     expect(cache.get('k')).toBeUndefined()
+  })
+
+  it('serves warm OriginCache hits with zero Redis calls and sub-RTT latency across languages, translate, and spotify', async () => {
+    vi.stubEnv('DEEPL_API_KEY', 'key:fx')
+    vi.stubEnv('UPSTASH_REDIS_REST_URL', 'https://redis.example.test')
+    vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'test-token')
+    vi.stubEnv('VERCEL', '1')
+
+    const REDIS_RTT_MS = 40
+    let redisCalls = 0
+    let upstreamCalls = 0
+    const fetch = vi.fn().mockImplementation(async (input: string) => {
+      if (input.startsWith('https://redis.example.test')) {
+        redisCalls += 1
+        await new Promise((resolve) => setTimeout(resolve, REDIS_RTT_MS))
+        return Response.json({ result: 0 })
+      }
+      upstreamCalls += 1
+      if (input.includes('/v2/languages')) {
+        return Response.json([{ language: 'ES', name: 'Spanish' }])
+      }
+      if (input.includes('/v2/translate')) {
+        return Response.json({ translations: [{ text: 'Cat' }] })
+      }
+      if (input.startsWith('https://open.spotify.com/oembed')) {
+        return Response.json({ title: 'THE BOOK', thumbnail_url: 'https://i.scdn.co/a' })
+      }
+      if (input.startsWith('https://open.spotify.com/embed/track/')) {
+        return new Response(
+          `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+            props: { pageProps: { state: { data: { entity: { title: '夜に駆ける', artists: [{ name: 'YOASOBI' }], duration: 261000 } } } } },
+          })}</script>`,
+        )
+      }
+      if (input.startsWith('https://lrclib.net/api/get') && input.includes(encodeURIComponent('夜に駆ける'))) {
+        return Response.json({ plainLyrics: '沈むように溶けてゆくように' })
+      }
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    const ipHeaders = { 'x-vercel-forwarded-for': '203.0.113.200' }
+
+    // 1. /api/reader/languages
+    const langCold = await languages(new Request('https://site.example/api/reader/languages', { headers: ipHeaders }))
+    expect(langCold.status).toBe(200)
+    const langColdBody = await langCold.json()
+    expect(redisCalls).toBe(1)
+
+    const upstreamAfterLangCold = upstreamCalls
+    const langWarmStart = performance.now()
+    const langWarm = await languages(new Request('https://site.example/api/reader/languages', { headers: ipHeaders }))
+    const langWarmMs = performance.now() - langWarmStart
+    expect(langWarm.status).toBe(200)
+    expect(await langWarm.json()).toEqual(langColdBody)
+    expect(langWarm.headers.get('cache-control')).toBe(langCold.headers.get('cache-control'))
+    expect(redisCalls).toBe(1)
+    expect(upstreamCalls).toBe(upstreamAfterLangCold)
+    expect(langWarmMs).toBeLessThan(REDIS_RTT_MS / 2)
+
+    // 2. /api/reader/translate
+    const transCold = await translate(new Request('https://site.example/api/reader/translate?text=猫&to=EN-US&v=2', { headers: ipHeaders }))
+    expect(transCold.status).toBe(200)
+    const transColdBody = await transCold.json()
+    expect(redisCalls).toBe(2)
+
+    const upstreamAfterTransCold = upstreamCalls
+    const transWarmStart = performance.now()
+    const transWarm = await translate(new Request('https://site.example/api/reader/translate?text=猫&to=EN-US&v=2', { headers: ipHeaders }))
+    const transWarmMs = performance.now() - transWarmStart
+    expect(transWarm.status).toBe(200)
+    expect(await transWarm.json()).toEqual(transColdBody)
+    expect(transWarm.headers.get('cache-control')).toBe(transCold.headers.get('cache-control'))
+    expect(redisCalls).toBe(2)
+    expect(upstreamCalls).toBe(upstreamAfterTransCold)
+    expect(transWarmMs).toBeLessThan(REDIS_RTT_MS / 2)
+
+    // 3. /api/reader/spotify (metadata)
+    const albumUrl = encodeURIComponent('https://open.spotify.com/album/2hoKhipu6bG2FpYDXLUk7v')
+    const metaCold = await spotify(new Request(`https://site.example/api/reader/spotify?url=${albumUrl}`, { headers: ipHeaders }))
+    expect(metaCold.status).toBe(200)
+    const metaColdBody = await metaCold.json()
+    expect(redisCalls).toBe(3)
+
+    const upstreamAfterMetaCold = upstreamCalls
+    const metaWarmStart = performance.now()
+    const metaWarm = await spotify(new Request(`https://site.example/api/reader/spotify?url=${albumUrl}`, { headers: ipHeaders }))
+    const metaWarmMs = performance.now() - metaWarmStart
+    expect(metaWarm.status).toBe(200)
+    expect(await metaWarm.json()).toEqual(metaColdBody)
+    expect(metaWarm.headers.get('cache-control')).toBe(metaCold.headers.get('cache-control'))
+    expect(redisCalls).toBe(3)
+    expect(upstreamCalls).toBe(upstreamAfterMetaCold)
+    expect(metaWarmMs).toBeLessThan(REDIS_RTT_MS / 2)
+
+    // 4. /api/reader/spotify (lyrics hit)
+    const trackUrl = encodeURIComponent('https://open.spotify.com/track/3dPtXHP0oXQ4HCWHsOA9js')
+    const lyricsCold = await spotify(new Request(`https://site.example/api/reader/spotify?url=${trackUrl}&lyrics=1`, { headers: ipHeaders }))
+    expect(lyricsCold.status).toBe(200)
+    const lyricsColdBody = await lyricsCold.json()
+    expect(lyricsColdBody).toEqual({ lyrics: '沈むように溶けてゆくように' })
+    expect(redisCalls).toBe(4)
+
+    const upstreamAfterLyricsCold = upstreamCalls
+    const lyricsWarmStart = performance.now()
+    const lyricsWarm = await spotify(new Request(`https://site.example/api/reader/spotify?url=${trackUrl}&lyrics=1`, { headers: ipHeaders }))
+    const lyricsWarmMs = performance.now() - lyricsWarmStart
+    expect(lyricsWarm.status).toBe(200)
+    expect(await lyricsWarm.json()).toEqual(lyricsColdBody)
+    expect(lyricsWarm.headers.get('cache-control')).toBe(lyricsCold.headers.get('cache-control'))
+    expect(redisCalls).toBe(4)
+    expect(upstreamCalls).toBe(upstreamAfterLyricsCold)
+    expect(lyricsWarmMs).toBeLessThan(REDIS_RTT_MS / 2)
+
+    // 5. /api/reader/spotify (cached lyrics miss preserves short miss Cache-Control and skips Redis)
+    const missTrackUrl = encodeURIComponent('https://open.spotify.com/track/2hoKhipu6bG2FpYDXLUk7v')
+    fetch.mockImplementation(async (input: string) => {
+      if (input.startsWith('https://redis.example.test')) {
+        redisCalls += 1
+        await new Promise((resolve) => setTimeout(resolve, REDIS_RTT_MS))
+        return Response.json({ result: 0 })
+      }
+      upstreamCalls += 1
+      if (input.startsWith('https://open.spotify.com/embed/track/')) {
+        return new Response(
+          `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+            props: { pageProps: { state: { data: { entity: { title: 'Unknown Song', artists: [{ name: 'Unknown' }] } } } } },
+          })}</script>`,
+        )
+      }
+      return new Response('', { status: 404 })
+    })
+    const missCold = await spotify(new Request(`https://site.example/api/reader/spotify?url=${missTrackUrl}&lyrics=1`, { headers: ipHeaders }))
+    expect(missCold.status).toBe(200)
+    expect(await missCold.json()).toEqual({})
+    expect(missCold.headers.get('cache-control')).toBe('public, max-age=600, s-maxage=600')
+    expect(redisCalls).toBe(5)
+
+    const upstreamAfterMissCold = upstreamCalls
+    const missWarmStart = performance.now()
+    const missWarm = await spotify(new Request(`https://site.example/api/reader/spotify?url=${missTrackUrl}&lyrics=1`, { headers: ipHeaders }))
+    const missWarmMs = performance.now() - missWarmStart
+    expect(missWarm.status).toBe(200)
+    expect(await missWarm.json()).toEqual({})
+    expect(missWarm.headers.get('cache-control')).toBe('public, max-age=600, s-maxage=600')
+    expect(redisCalls).toBe(5)
+    expect(upstreamCalls).toBe(upstreamAfterMissCold)
+    expect(missWarmMs).toBeLessThan(REDIS_RTT_MS / 2)
+
+    // 6. Invalid lyrics kind and pre-aborted Spotify requests also bypass Redis
+    const invalidLyricsRes = await spotify(new Request(`https://site.example/api/reader/spotify?url=${albumUrl}&lyrics=1`, { headers: ipHeaders }))
+    expect(invalidLyricsRes.status).toBe(400)
+    const abortController = new AbortController()
+    abortController.abort()
+    const abortedSpotifyRes = await spotify(new Request(`https://site.example/api/reader/spotify?url=${albumUrl}`, {
+      headers: ipHeaders,
+      signal: abortController.signal,
+    }))
+    expect(abortedSpotifyRes.headers.get('cache-control')).toBe('no-store')
+    expect(redisCalls).toBe(5)
+  })
+
+  it('does not deduct request or character rate-limit budgets on warm OriginCache hits', async () => {
+    vi.stubEnv('DEEPL_API_KEY', 'key:fx')
+    vi.stubEnv('VERCEL', '1')
+    const fetch = vi.fn().mockImplementation((input: string) => {
+      if (input.includes('/v2/languages')) {
+        return Promise.resolve(Response.json([{ language: 'ES', name: 'Spanish' }]))
+      }
+      if (input.includes('/v2/translate')) {
+        return Promise.resolve(Response.json({ translations: [{ text: 'ok' }] }))
+      }
+      if (input.startsWith('https://open.spotify.com/oembed')) {
+        return Promise.resolve(Response.json({ title: 'THE BOOK', thumbnail_url: 'https://i.scdn.co/a' }))
+      }
+      return Promise.resolve(new Response('', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    const ipHeaders = { 'x-vercel-forwarded-for': '203.0.113.201' }
+
+    // Translate: 1 cold 1,000-char miss + 20 warm hits should only charge 1 request / 1,000 chars.
+    const suffixes = 'あいうえおかきくけこ'
+    const firstChunk = 'あ'.repeat(999) + suffixes[0]!
+    expect((await translate(new Request(`https://site.example/api/reader/translate?text=${encodeURIComponent(firstChunk)}&to=EN-US&v=2`, { headers: ipHeaders }))).status).toBe(200)
+    for (let i = 0; i < 20; i += 1) {
+      const warm = await translate(new Request(`https://site.example/api/reader/translate?text=${encodeURIComponent(firstChunk)}&to=EN-US&v=2`, { headers: ipHeaders }))
+      expect(warm.status).toBe(200)
+    }
+    // The remaining 7,000 chars (7 distinct 1,000-char misses) still succeed; the 8th distinct miss (9,000 total) is throttled.
+    for (let i = 1; i < 8; i += 1) {
+      const nextChunk = 'あ'.repeat(999) + suffixes[i]!
+      const res = await translate(new Request(`https://site.example/api/reader/translate?text=${encodeURIComponent(nextChunk)}&to=EN-US&v=2`, { headers: ipHeaders }))
+      expect(res.status).toBe(200)
+    }
+    const ninthChunk = 'あ'.repeat(999) + suffixes[8]!
+    const throttledTranslate = await translate(new Request(`https://site.example/api/reader/translate?text=${encodeURIComponent(ninthChunk)}&to=EN-US&v=2`, { headers: ipHeaders }))
+    expect(throttledTranslate.status).toBe(429)
+
+    // Languages: 1 cold miss + 20 warm hits should still leave 9 miss requests in the 10 req/min budget.
+    expect((await languages(new Request('https://site.example/api/reader/languages', { headers: ipHeaders }))).status).toBe(200)
+    for (let i = 0; i < 20; i += 1) {
+      const warm = await languages(new Request('https://site.example/api/reader/languages', { headers: ipHeaders }))
+      expect(warm.status).toBe(200)
+    }
+    for (let i = 0; i < 9; i += 1) {
+      resetOriginCaches()
+      const miss = await languages(new Request('https://site.example/api/reader/languages', { headers: ipHeaders }))
+      expect(miss.status).toBe(200)
+    }
+    resetOriginCaches()
+    expect((await languages(new Request('https://site.example/api/reader/languages', { headers: ipHeaders }))).status).toBe(429)
+
+    // Spotify: 1 cold album miss + 20 warm hits should not exhaust the 15 req/min budget.
+    const cachedAlbumUrl = encodeURIComponent('https://open.spotify.com/album/2hoKhipu6bG2FpYDXLUk7v')
+    expect((await spotify(new Request(`https://site.example/api/reader/spotify?url=${cachedAlbumUrl}`, { headers: ipHeaders }))).status).toBe(200)
+    for (let i = 0; i < 20; i += 1) {
+      const warm = await spotify(new Request(`https://site.example/api/reader/spotify?url=${cachedAlbumUrl}`, { headers: ipHeaders }))
+      expect(warm.status).toBe(200)
+    }
+    for (let i = 0; i < 14; i += 1) {
+      const id = `2hoKhipu6bG2FpYDXLUk${String(i).padStart(2, '0')}`
+      const url = encodeURIComponent(`https://open.spotify.com/album/${id}`)
+      expect((await spotify(new Request(`https://site.example/api/reader/spotify?url=${url}`, { headers: ipHeaders }))).status).toBe(200)
+    }
+    const sixteenthUrl = encodeURIComponent('https://open.spotify.com/album/2hoKhipu6bG2FpYDXLUk99')
+    expect((await spotify(new Request(`https://site.example/api/reader/spotify?url=${sixteenthUrl}`, { headers: ipHeaders }))).status).toBe(429)
+    // Even after the client's miss budget is exhausted, warm cache hits still succeed.
+    expect((await spotify(new Request(`https://site.example/api/reader/spotify?url=${cachedAlbumUrl}`, { headers: ipHeaders }))).status).toBe(200)
   })
 })
 
