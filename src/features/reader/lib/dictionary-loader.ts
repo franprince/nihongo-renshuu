@@ -65,6 +65,22 @@ interface DictionaryManifest {
   basePath?: unknown
 }
 
+interface ResolvedDictionaryTarget {
+  assetDicPath: string
+  hash: string | undefined
+  manifestRootPath?: string
+}
+
+class DictionaryFetchError extends Error {
+  readonly status: number
+
+  constructor(filename: string, status: number, statusText: string) {
+    super(`Failed to fetch dictionary ${filename}: HTTP ${status} ${statusText}`.trim())
+    this.name = 'DictionaryFetchError'
+    this.status = status
+  }
+}
+
 interface PreloadedDictionaryCache {
   activeHash: string | undefined
   buffers: Map<string, ArrayBuffer>
@@ -274,64 +290,87 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
       })
       const db = await openDb()
       if (!db) return empty()
-      return withTimeout<PreloadedDictionaryCache>(
-        new Promise<PreloadedDictionaryCache>((resolve) => {
-          let settled = false
-          const finish = (result: PreloadedDictionaryCache) => {
-            if (settled) return
-            settled = true
-            resolve(result)
+      return new Promise<PreloadedDictionaryCache>((resolve) => {
+        const buffers = new Map<string, ArrayBuffer>()
+        const invalidKeys: string[] = []
+        let activeHash: string | undefined
+        let settled = false
+        let timer: ReturnType<typeof setTimeout> | undefined
+
+        const snapshot = (): PreloadedDictionaryCache => ({
+          activeHash,
+          buffers: new Map(buffers),
+          invalidKeys: [...invalidKeys],
+        })
+
+        const finish = (result: PreloadedDictionaryCache) => {
+          if (settled) return
+          settled = true
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
           }
-          try {
-            const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readonly')
-            const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
-            const metaStore = tx.objectStore(DICT_META_STORE)
-            const buffers = new Map<string, ArrayBuffer>()
-            const invalidKeys: string[] = []
-            let activeHash: string | undefined
-            let remaining = filenames.length + 1
-            const onRequestDone = () => {
-              remaining--
-              if (remaining === 0) {
-                finish({ activeHash, buffers, invalidKeys })
-              }
+          resolve(result)
+        }
+
+        const resetTimer = () => {
+          if (settled) return
+          if (timer !== undefined) clearTimeout(timer)
+          timer = setTimeout(() => finish(snapshot()), IDB_OP_TIMEOUT_MS)
+        }
+
+        try {
+          const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readonly')
+          const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
+          const metaStore = tx.objectStore(DICT_META_STORE)
+          let remaining = filenames.length + 1
+          const onRequestDone = () => {
+            if (settled) return
+            remaining--
+            if (remaining === 0) {
+              finish(snapshot())
+              return
             }
+            resetTimer()
+          }
 
-            tx.onabort = () => finish(empty())
-            tx.onerror = () => finish(empty())
+          tx.onabort = () => finish(snapshot())
+          tx.onerror = () => finish(snapshot())
 
-            const metaReq = metaStore.get(ACTIVE_HASH_META_KEY)
-            metaReq.onsuccess = () => {
-              const value = metaReq.result
-              if (typeof value === 'string' && HASH_VALUE_RE.test(value)) {
-                activeHash = value
+          resetTimer()
+
+          const metaReq = metaStore.get(ACTIVE_HASH_META_KEY)
+          metaReq.onsuccess = () => {
+            if (settled) return
+            const value = metaReq.result
+            if (typeof value === 'string' && HASH_VALUE_RE.test(value)) {
+              activeHash = value
+            }
+            onRequestDone()
+          }
+          metaReq.onerror = onRequestDone
+
+          for (const filename of filenames) {
+            const key = `${hash}/${filename}`
+            const req = buffersStore.get(key)
+            req.onsuccess = () => {
+              if (settled) return
+              const raw = req.result
+              if (raw !== undefined) {
+                if (isValidDictionaryBuffer(filename, raw)) {
+                  buffers.set(filename, raw)
+                } else {
+                  invalidKeys.push(key)
+                }
               }
               onRequestDone()
             }
-            metaReq.onerror = onRequestDone
-
-            for (const filename of filenames) {
-              const key = `${hash}/${filename}`
-              const req = buffersStore.get(key)
-              req.onsuccess = () => {
-                const raw = req.result
-                if (raw !== undefined) {
-                  if (isValidDictionaryBuffer(filename, raw)) {
-                    buffers.set(filename, raw)
-                  } else {
-                    invalidKeys.push(key)
-                  }
-                }
-                onRequestDone()
-              }
-              req.onerror = onRequestDone
-            }
-          } catch {
-            finish(empty())
+            req.onerror = onRequestDone
           }
-        }),
-        empty(),
-      )
+        } catch {
+          finish(snapshot())
+        }
+      })
     },
 
     commitHashBuffers(
@@ -400,35 +439,62 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
   }
 }
 
+function getManifestRootPath(normalizedDicPath: string, hash: string): string {
+  const hashSuffix = `/${hash}/`
+  if (normalizedDicPath.toLowerCase().endsWith(hashSuffix.toLowerCase())) {
+    return normalizedDicPath.slice(0, normalizedDicPath.length - hash.length - 1)
+  }
+  return normalizedDicPath
+}
+
+async function fetchManifestTarget(
+  rootDicPath: string,
+  fetchImpl: typeof fetch,
+): Promise<{ assetDicPath: string; hash: string } | undefined> {
+  const normalizedRoot = ensureTrailingSlash(normalizeUrl(rootDicPath))
+  const manifestUrl = `${normalizedRoot}manifest.json`
+  const response = await fetchImpl(manifestUrl)
+  if (!response.ok) return undefined
+  const manifest = (await response.json()) as DictionaryManifest
+  if (typeof manifest?.hash === 'string' && HASH_VALUE_RE.test(manifest.hash)) {
+    const assetDicPath =
+      typeof manifest.basePath === 'string' && manifest.basePath.length > 0
+        ? ensureTrailingSlash(new URL(manifest.basePath, normalizedRoot).href)
+        : `${normalizedRoot}${manifest.hash}/`
+    return { assetDicPath, hash: manifest.hash }
+  }
+  return undefined
+}
+
 async function resolveDictionaryTarget(
   dicPath: string,
   fetchImpl: typeof fetch,
   cache: DictionaryBufferCache | undefined,
   explicitHash?: string,
-): Promise<{ assetDicPath: string; hash: string | undefined }> {
+): Promise<ResolvedDictionaryTarget> {
   const normalizedDicPath = ensureTrailingSlash(normalizeUrl(dicPath))
 
   if (explicitHash && HASH_VALUE_RE.test(explicitHash)) {
-    return { assetDicPath: normalizedDicPath, hash: explicitHash }
+    return {
+      assetDicPath: normalizedDicPath,
+      hash: explicitHash,
+      manifestRootPath: getManifestRootPath(normalizedDicPath, explicitHash),
+    }
   }
 
   const hashMatch = HASH_SEGMENT_RE.exec(normalizedDicPath)
   if (hashMatch?.[1]) {
-    return { assetDicPath: normalizedDicPath, hash: hashMatch[1] }
+    return {
+      assetDicPath: normalizedDicPath,
+      hash: hashMatch[1],
+      manifestRootPath: getManifestRootPath(normalizedDicPath, hashMatch[1]),
+    }
   }
 
-  const manifestUrl = `${normalizedDicPath}manifest.json`
   try {
-    const response = await fetchImpl(manifestUrl)
-    if (response.ok) {
-      const manifest = (await response.json()) as DictionaryManifest
-      if (typeof manifest?.hash === 'string' && HASH_VALUE_RE.test(manifest.hash)) {
-        const assetDicPath =
-          typeof manifest.basePath === 'string' && manifest.basePath.length > 0
-            ? ensureTrailingSlash(new URL(manifest.basePath, normalizedDicPath).href)
-            : `${normalizedDicPath}${manifest.hash}/`
-        return { assetDicPath, hash: manifest.hash }
-      }
+    const manifestTarget = await fetchManifestTarget(normalizedDicPath, fetchImpl)
+    if (manifestTarget) {
+      return manifestTarget
     }
   } catch {
     // Offline or network failure while fetching manifest: reuse the last cached hash if available.
@@ -583,7 +649,7 @@ async function fetchDictionaryFile(
 
   const response = await fetchImpl(url)
   if (!response.ok) {
-    throw new Error(`Failed to fetch dictionary ${filename}: HTTP ${response.status} ${response.statusText}`.trim())
+    throw new DictionaryFetchError(filename, response.status, response.statusText)
   }
   const buffer = await decompressResponse(response, decompressionStreamCtor, gunzipFallback)
 
@@ -662,51 +728,79 @@ export async function buildBrowserTokenizer(
         : undefined
   const cache = idbFactory ? createIndexedDbCache(idbFactory) : undefined
 
-  const { assetDicPath, hash } = await resolveDictionaryTarget(dicPath, fetchImpl, cache, options.dictHash)
+  const initialTarget = await resolveDictionaryTarget(dicPath, fetchImpl, cache, options.dictHash)
 
-  const preloaded = cache && hash ? await cache.getMany(hash, KUROMOJI_DICT_FILES) : undefined
-  const fetchedBuffers = cache && hash ? new Map<string, ArrayBuffer>() : undefined
+  const loadTarget = async (
+    target: ResolvedDictionaryTarget,
+    allowManifestFallback: boolean,
+  ): Promise<KuromojiTokenizer<IpadicFeatures>> => {
+    const preloaded = cache && target.hash ? await cache.getMany(target.hash, KUROMOJI_DICT_FILES) : undefined
+    const fetchedBuffers = cache && target.hash ? new Map<string, ArrayBuffer>() : undefined
 
-  try {
-    const { tokenizer } = await loadTokenizerFromPath(
-      assetDicPath,
-      fetchImpl,
-      decompressionStreamCtor,
-      gunzipFallback,
-      preloaded?.buffers,
-      fetchedBuffers,
-    )
-    if (cache && hash && preloaded && fetchedBuffers) {
-      const pruneAndSetActiveHash = preloaded.activeHash !== hash
-      if (pruneAndSetActiveHash || fetchedBuffers.size > 0 || preloaded.invalidKeys.length > 0) {
-        trackCacheOp(
-          cache.commitHashBuffers(hash, fetchedBuffers, {
-            pruneAndSetActiveHash,
-            deleteKeys: preloaded.invalidKeys,
-          }),
-        )
+    try {
+      const { tokenizer } = await loadTokenizerFromPath(
+        target.assetDicPath,
+        fetchImpl,
+        decompressionStreamCtor,
+        gunzipFallback,
+        preloaded?.buffers,
+        fetchedBuffers,
+      )
+      if (cache && target.hash && preloaded && fetchedBuffers) {
+        const pruneAndSetActiveHash = preloaded.activeHash !== target.hash
+        if (pruneAndSetActiveHash || fetchedBuffers.size > 0 || preloaded.invalidKeys.length > 0) {
+          trackCacheOp(
+            cache.commitHashBuffers(target.hash, fetchedBuffers, {
+              pruneAndSetActiveHash,
+              deleteKeys: preloaded.invalidKeys,
+            }),
+          )
+        }
       }
-    }
-    return tokenizer
-  } catch (failure) {
-    const { err, usedCache } = failure as { err: unknown; usedCache: boolean }
-    if (usedCache && cache && hash) {
-      // Cached payload failed to parse inside kuromoji; evict corrupt entries and retry from network once.
-      trackCacheOp(cache.clearHash(hash))
-      try {
-        const { tokenizer } = await loadTokenizerFromPath(
-          assetDicPath,
-          fetchImpl,
-          decompressionStreamCtor,
-          gunzipFallback,
-          undefined,
-          undefined,
-        )
-        return tokenizer
-      } catch (retryFailure) {
-        throw (retryFailure as { err: unknown }).err
+      return tokenizer
+    } catch (failure) {
+      const { err, usedCache } = failure as { err: unknown; usedCache: boolean }
+
+      if (
+        allowManifestFallback &&
+        target.manifestRootPath &&
+        err instanceof DictionaryFetchError &&
+        err.status === 404
+      ) {
+        let manifestTarget: { assetDicPath: string; hash: string } | undefined
+        try {
+          manifestTarget = await fetchManifestTarget(target.manifestRootPath, fetchImpl)
+        } catch {
+          manifestTarget = undefined
+        }
+        if (
+          manifestTarget &&
+          (manifestTarget.hash !== target.hash || manifestTarget.assetDicPath !== target.assetDicPath)
+        ) {
+          return loadTarget(manifestTarget, false)
+        }
       }
+
+      if (usedCache && cache && target.hash) {
+        // Cached payload failed to parse inside kuromoji; evict corrupt entries and retry from network once.
+        trackCacheOp(cache.clearHash(target.hash))
+        try {
+          const { tokenizer } = await loadTokenizerFromPath(
+            target.assetDicPath,
+            fetchImpl,
+            decompressionStreamCtor,
+            gunzipFallback,
+            undefined,
+            undefined,
+          )
+          return tokenizer
+        } catch (retryFailure) {
+          throw (retryFailure as { err: unknown }).err
+        }
+      }
+      throw err
     }
-    throw err
   }
+
+  return loadTarget(initialTarget, true)
 }

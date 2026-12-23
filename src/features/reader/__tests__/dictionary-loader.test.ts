@@ -14,6 +14,8 @@ interface FakeIdbOptions {
   failPutWith?: Error
   failGetAllKeysWith?: Error
   abortTransactions?: boolean
+  abortOnGetKey?: unknown
+  hangGetKeys?: ReadonlySet<unknown>
   throwOnTransaction?: Error
   blockOpen?: boolean
   throwOnOpen?: Error
@@ -22,6 +24,7 @@ interface FakeIdbOptions {
 function createFakeIndexedDB(options: FakeIdbOptions = {}) {
   const stores = new Map<string, Map<unknown, unknown>>()
   const transactions: Array<{ storeNames: string[]; mode: IDBTransactionMode }> = []
+  const putKeys: unknown[] = []
 
   const makeFactory = (override: FakeIdbOptions = {}): IDBFactory => {
     const cfg = { ...options, ...override }
@@ -79,8 +82,15 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
                 get: (key: unknown) => {
                   const r: Record<string, unknown> = {}
                   pendingOps++
+                  if (cfg.hangGetKeys?.has(key)) {
+                    return r
+                  }
                   queueMicrotask(() => {
-                    if (cfg.abortTransactions) {
+                    if (completed) {
+                      pendingOps--
+                      return
+                    }
+                    if (cfg.abortTransactions || (cfg.abortOnGetKey !== undefined && key === cfg.abortOnGetKey)) {
                       pendingOps--
                       if (!completed) {
                         completed = true
@@ -107,6 +117,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
                       return
                     }
                     map.set(key, value)
+                    putKeys.push(key)
                     r.result = key
                     ;(r.onsuccess as (() => void) | undefined)?.()
                     pendingOps--
@@ -167,6 +178,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
   return {
     stores,
     transactions,
+    putKeys,
     getTransactionCounts: () => ({
       total: transactions.length,
       readonly: transactions.filter((t) => t.mode === 'readonly').length,
@@ -174,6 +186,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
     }),
     resetTransactions: () => {
       transactions.length = 0
+      putKeys.length = 0
     },
     factory: makeFactory(),
     makeFactory,
@@ -699,6 +712,159 @@ describe('dictionary-loader', () => {
       expect(outcome).not.toBe('stalled')
       expect(tracked.getCalls()).toBe(12)
       await expectSameTokens(outcome as Tokenizer<IpadicFeatures>)
+    }, 30_000)
+
+    it('preserves partial reads and activeHash when a single IndexedDB read hangs, downloading only the hung file', async () => {
+      const idb = createFakeIndexedDB()
+      await buildBrowserTokenizer(DICT_URL, {
+        fetchImpl: serveFile() as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      // Simulate a single hung read for cc.dat.gz; the other 11 files and activeHash still complete.
+      idb.resetTransactions()
+      const tracked = createTrackedDecompressionStream()
+      const requestedFiles: string[] = []
+      const partialFetch = vi.fn(async (input: string | URL | Request) => {
+        const file = fileOf(input)
+        requestedFiles.push(file)
+        return new Response(new Uint8Array(readFileSync(`${DICT_DIR}${file}`)), { status: 200 })
+      })
+
+      const tokenizer = await buildBrowserTokenizer(DICT_URL, {
+        fetchImpl: partialFetch as unknown as typeof fetch,
+        decompressionStreamCtor: tracked.Ctor,
+        indexedDB: idb.makeFactory({ hangGetKeys: new Set([`${DICT_HASH}/cc.dat.gz`]) }),
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      expect(requestedFiles).toEqual(['cc.dat.gz'])
+      expect(tracked.getCalls()).toBe(1)
+      expect(idb.putKeys).toEqual([`${DICT_HASH}/cc.dat.gz`])
+      expect(idb.getTransactionCounts()).toEqual({ total: 2, readonly: 1, readwrite: 1 })
+      expect(idb.transactions.find((t) => t.mode === 'readwrite')?.storeNames).toEqual(['buffers'])
+      expect(idb.stores.get('meta')?.get('activeHash')).toBe(DICT_HASH)
+      await expectSameTokens(tokenizer)
+
+      // Subsequent normal warm hit still uses 0 fetches and 1 readonly transaction.
+      idb.resetTransactions()
+      tracked.reset()
+      const warmFetch = serveFile()
+      const warmTokenizer = await buildBrowserTokenizer(DICT_URL, {
+        fetchImpl: warmFetch as unknown as typeof fetch,
+        decompressionStreamCtor: tracked.Ctor,
+        indexedDB: idb.factory,
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      expect(warmFetch).not.toHaveBeenCalled()
+      expect(tracked.getCalls()).toBe(0)
+      expect(idb.getTransactionCounts()).toEqual({ total: 1, readonly: 1, readwrite: 0 })
+      await expectSameTokens(warmTokenizer)
+    }, 30_000)
+
+    it('preserves already-read buffers and activeHash when a readonly transaction aborts mid-read', async () => {
+      const idb = createFakeIndexedDB()
+      await buildBrowserTokenizer(DICT_URL, {
+        fetchImpl: serveFile() as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      // Abort when reading the 4th file (tid.dat.gz); activeHash + first 3 files already completed.
+      idb.resetTransactions()
+      const requestedFiles: string[] = []
+      const partialFetch = vi.fn(async (input: string | URL | Request) => {
+        const file = fileOf(input)
+        requestedFiles.push(file)
+        return new Response(new Uint8Array(readFileSync(`${DICT_DIR}${file}`)), { status: 200 })
+      })
+
+      const tokenizer = await buildBrowserTokenizer(DICT_URL, {
+        fetchImpl: partialFetch as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.makeFactory({ abortOnGetKey: `${DICT_HASH}/tid.dat.gz` }),
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      expect(requestedFiles).not.toContain('base.dat.gz')
+      expect(requestedFiles).not.toContain('cc.dat.gz')
+      expect(requestedFiles).not.toContain('check.dat.gz')
+      expect(requestedFiles).toHaveLength(9)
+      expect(idb.transactions.find((t) => t.mode === 'readwrite')?.storeNames).toEqual(['buffers'])
+      expect(idb.stores.get('meta')?.get('activeHash')).toBe(DICT_HASH)
+      await expectSameTokens(tokenizer)
+    }, 30_000)
+
+    it('falls back to manifest.json when a stale injected dictHash returns 404 and caches the recovered hash', async () => {
+      const idb = createFakeIndexedDB()
+      const staleHash = '1111111122222222'
+      const staleUrl = `${DICT_ROOT_URL}${staleHash}/`
+      idb.stores.set('buffers', new Map<unknown, unknown>([[`${staleHash}/base.dat.gz`, new Uint8Array([1, 2, 3, 4]).buffer]]))
+      idb.stores.set('meta', new Map<unknown, unknown>([['activeHash', staleHash]]))
+
+      const requestedUrls: string[] = []
+      const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        requestedUrls.push(url)
+        if (url === `${DICT_ROOT_URL}manifest.json`) {
+          return new Response(
+            JSON.stringify({
+              schemaVersion: 1,
+              hash: DICT_HASH,
+              basePath: `/reader/dict/${DICT_HASH}/`,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        if (url.startsWith(staleUrl)) {
+          return new Response('Not Found', { status: 404, statusText: 'Not Found' })
+        }
+        if (url.startsWith(DICT_URL)) {
+          const file = fileOf(url)
+          return new Response(new Uint8Array(readFileSync(`${DICT_DIR}${file}`)), { status: 200 })
+        }
+        return new Response('Unexpected URL', { status: 404 })
+      })
+
+      const tokenizer = await buildBrowserTokenizer(staleUrl, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+        dictHash: staleHash,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      expect(requestedUrls).toContain(`${DICT_ROOT_URL}manifest.json`)
+      expect(requestedUrls.filter((u) => u.startsWith(DICT_URL) && u.endsWith('.dat.gz'))).toHaveLength(12)
+      const cachedKeys = [...(idb.stores.get('buffers')?.keys() ?? [])]
+      expect(cachedKeys).toHaveLength(12)
+      expect(cachedKeys.every((k) => typeof k === 'string' && k.startsWith(`${DICT_HASH}/`))).toBe(true)
+      expect(idb.stores.get('meta')?.get('activeHash')).toBe(DICT_HASH)
+      await expectSameTokens(tokenizer)
+
+      // Warm hit with the recovered hash uses 0 fetches and 1 readonly transaction.
+      idb.resetTransactions()
+      requestedUrls.length = 0
+      const warmTokenizer = await buildBrowserTokenizer(DICT_URL, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      expect(requestedUrls).toHaveLength(0)
+      expect(idb.getTransactionCounts()).toEqual({ total: 1, readonly: 1, readwrite: 0 })
+      await expectSameTokens(warmTokenizer)
     }, 30_000)
 
     it('rejects when a dictionary file cannot be fetched', async () => {
