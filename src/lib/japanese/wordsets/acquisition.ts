@@ -38,8 +38,7 @@ function areBytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 type Options = { consent?: boolean; signal?: AbortSignal; verifyCache?: boolean; tier?: WordsetTier }
-type Operation = { controller: AbortController; promise: Promise<WordSets>; users: number }
-type ManifestOperation = { controller: AbortController; promise: Promise<WordsetManifest>; users: number }
+type SharedOperation<T> = { controller: AbortController; promise: Promise<T>; users: number }
 const FULL_TIER_RETRY_DELAYS_MS = [5_000, 30_000, 120_000]
 export class WordsetAcquisition {
   private states = new Map<DatasetLanguage, AcquisitionState>()
@@ -49,10 +48,10 @@ export class WordsetAcquisition {
   }
   private memory = new Map<DatasetLanguage, WordSets>()
   private cachedTiers = new Map<DatasetLanguage, WordsetTier>()
-  private operations = new Map<DatasetLanguage, Operation>()
+  private operations = new Map<DatasetLanguage, SharedOperation<WordSets>>()
   private refreshing = new Map<DatasetLanguage, Promise<void>>()
   private cachedManifest: { manifest: WordsetManifest; fetchedAt: number } | null = null
-  private inFlightManifest: ManifestOperation | null = null
+  private inFlightManifest: SharedOperation<WordsetManifest> | null = null
   private awaitingFullTier = new Set<DatasetLanguage>()
   private stateListeners = new Set<(state: AcquisitionState) => void>()
   private eventListeners = new Set<(event: WordsetEvent) => void>()
@@ -76,6 +75,30 @@ export class WordsetAcquisition {
   }
   private get manifestCacheTtlMs(): number {
     return this.deps.manifestCacheTtlMs ?? DEFAULT_MANIFEST_CACHE_TTL_MS
+  }
+  private subscribeToOperation<T>(
+    shared: SharedOperation<T>,
+    signal: AbortSignal | undefined,
+    onLastAbort: () => void,
+  ): Promise<T> {
+    shared.users++
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const finish = (error?: unknown, value?: T) => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener("abort", abort)
+        shared.users--
+        if (error !== undefined) reject(error)
+        else resolve(value!)
+      }
+      const abort = () => {
+        finish(signal!.reason)
+        if (!shared.users) onLastAbort()
+      }
+      signal?.addEventListener("abort", abort, { once: true })
+      shared.promise.then(value => finish(undefined, value), error => finish(error))
+    })
   }
   private loadManifest(options: { signal?: AbortSignal; forceRefresh?: boolean } = {}): Promise<WordsetManifest> {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason)
@@ -104,26 +127,9 @@ export class WordsetAcquisition {
       this.inFlightManifest = operation
     }
     const shared = operation
-    shared.users++
-    return new Promise((resolve, reject) => {
-      let settled = false
-      const finish = (error?: unknown, manifest?: WordsetManifest) => {
-        if (settled) return
-        settled = true
-        options.signal?.removeEventListener("abort", abort)
-        shared.users--
-        if (error !== undefined) reject(error)
-        else resolve(manifest!)
-      }
-      const abort = () => {
-        finish(options.signal!.reason)
-        if (!shared.users) {
-          if (this.inFlightManifest === shared) this.inFlightManifest = null
-          shared.controller.abort()
-        }
-      }
-      options.signal?.addEventListener("abort", abort, { once: true })
-      shared.promise.then(manifest => finish(undefined, manifest), error => finish(error))
+    return this.subscribeToOperation(shared, options.signal, () => {
+      if (this.inFlightManifest === shared) this.inFlightManifest = null
+      shared.controller.abort()
     })
   }
   async getMetadata(language: string, tier: WordsetTier = "full", signal?: AbortSignal): Promise<WordsetMetadata> {
@@ -265,26 +271,9 @@ export class WordsetAcquisition {
       this.operations.set(lang, operation)
     }
     const shared = operation
-    shared.users++
-    return new Promise((resolve, reject) => {
-      let settled = false
-      const finish = (error?: unknown, data?: WordSets) => {
-        if (settled) return
-        settled = true
-        options.signal?.removeEventListener("abort", abort)
-        shared.users--
-        if (error !== undefined) reject(error)
-        else resolve(data!)
-      }
-      const abort = () => {
-        finish(options.signal!.reason)
-        if (!shared.users) {
-          shared.controller.abort()
-          this.publish({ lang, status: "awaiting-consent" })
-        }
-      }
-      options.signal?.addEventListener("abort", abort, { once: true })
-      shared.promise.then(data => finish(undefined, data), error => finish(error))
+    return this.subscribeToOperation(shared, options.signal, () => {
+      shared.controller.abort()
+      this.publish({ lang, status: "awaiting-consent" })
     })
   }
   private async run(lang: DatasetLanguage, consent: boolean, signal: AbortSignal, requestedTier?: WordsetTier): Promise<WordSets> {
