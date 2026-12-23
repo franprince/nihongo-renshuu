@@ -401,19 +401,23 @@ export function StudyBridgeBar({
     if (nextTarget && inlineSectionRef.current?.contains(nextTarget)) {
       return
     }
-    if (event.target === backLinkRef.current) {
-      setIsBackLinkFocused(false)
-    }
+    const blurredBackLink = event.target === backLinkRef.current
     if (nextTarget) {
+      if (blurredBackLink) {
+        setIsBackLinkFocused(false)
+      }
       focusedInlineControlRef.current = null
-    } else {
-      queueMicrotask(() => {
-        const active = typeof document !== "undefined" ? document.activeElement : null
-        if (!active || !inlineSectionRef.current?.contains(active)) {
-          focusedInlineControlRef.current = null
-        }
-      })
+      return
     }
+    queueMicrotask(() => {
+      const active = typeof document !== "undefined" ? document.activeElement : null
+      if (!active || !inlineSectionRef.current?.contains(active)) {
+        focusedInlineControlRef.current = null
+      }
+      if (blurredBackLink && (!backLinkRef.current || active !== backLinkRef.current)) {
+        setIsBackLinkFocused(false)
+      }
+    })
   }
 
   const handleDockFocusCapture = (event: FocusEvent<HTMLElement>) => {
