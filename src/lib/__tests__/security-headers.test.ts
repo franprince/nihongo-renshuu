@@ -8,6 +8,8 @@ import {
     generateCspNonce,
     getVerifiedCspNonce,
     NONCE_HEADER,
+    NONCE_SIGNATURE_HEADER,
+    signCspNonce,
 } from "../csp"
 
 const setNodeEnv = (value: string | undefined) => {
@@ -68,7 +70,7 @@ describe("next.config.mjs security headers", () => {
 })
 
 describe("per-request nonce-based CSP and proxy", () => {
-    it("covers HTML routes including 404 paths under asset/api prefixes and preserves concrete static exclusions", () => {
+    it("covers HTML routes and static-asset paths while excluding only exact API and Next internal endpoints", () => {
         expect(config.matcher).toHaveLength(1)
         const source = config.matcher[0]
         if (typeof source !== "string") throw new Error("Expected a path-only matcher")
@@ -80,10 +82,23 @@ describe("per-request nonce-based CSP and proxy", () => {
             "/words",
             "/api",
             "/api/nonexistent-csp-check",
+            "/favicon.ico",
             "/reader",
             "/reader/nonexistent-csp-check",
+            "/reader/dict/base.dat.gz",
+            "/reader/dict/nonexistent-security-check.dat.gz",
+            "/reader/data/kanji.json",
+            "/reader/data/strokes/0.json",
+            "/reader/data/nonexistent-security-check.json",
             "/fonts/nonexistent-csp-check",
+            "/fonts/v1/notebook-cjk-core.css",
+            "/fonts/v1/notebook-cjk-extended.css",
+            "/fonts/v1/klee-one/klee-one-japanese-400-normal.woff2",
+            "/kanji-n5.json",
             "/wordsets/nonexistent-csp-check",
+            "/wordsets/manifest.json",
+            `/wordsets/en-${"a".repeat(64)}.json`,
+            `/wordsets/es-mobile-${"0".repeat(64)}.json`,
         ]) {
             expect(route.test(path)).toBe(true)
         }
@@ -95,17 +110,7 @@ describe("per-request nonce-based CSP and proxy", () => {
             "/api/reader/translate",
             "/_next/static/site.js",
             "/_next/image",
-            "/favicon.ico",
-            "/fonts/v1/notebook-cjk-core.css",
-            "/fonts/v1/notebook-cjk-extended.css",
-            "/fonts/v1/klee-one/klee-one-japanese-400-normal.woff2",
-            "/kanji-n5.json",
-            "/wordsets/manifest.json",
-            `/wordsets/en-${"a".repeat(64)}.json`,
-            `/wordsets/es-mobile-${"0".repeat(64)}.json`,
-            "/reader/dict/base.dat.gz",
-            "/reader/data/kanji.json",
-            "/reader/data/strokes/0.json",
+            "/_next/image/test.png",
         ]) {
             expect(route.test(path)).toBe(false)
         }
@@ -193,33 +198,48 @@ describe("per-request nonce-based CSP and proxy", () => {
         }
     })
 
-    it("overwrites any client-supplied x-nonce header in proxy", () => {
+    it("strips and overwrites client-supplied nonce, signature, and CSP headers in proxy", () => {
         const originalEnv = process.env.NODE_ENV
         setNodeEnv("production")
         try {
-            const clientNonce = "inert-client-nonce-probe"
+            const clientNonce = "AAAAAAAAAAAAAAAAAAAAAA=="
+            const clientSignature = "forged-client-signature"
+            const clientCsp = `script-src 'nonce-${clientNonce}'`
             const response = proxy(
-                new NextRequest("http://127.0.0.1/api/nonexistent-csp-check", {
-                    headers: { [NONCE_HEADER]: clientNonce },
+                new NextRequest("http://127.0.0.1/reader/data/nonexistent-security-check.json", {
+                    headers: {
+                        [NONCE_HEADER]: clientNonce,
+                        [NONCE_SIGNATURE_HEADER]: clientSignature,
+                        [CSP_HEADER]: clientCsp,
+                    },
                 }),
             )
 
             const forwardedNonce = response.headers.get(`x-middleware-request-${NONCE_HEADER}`)
+            const forwardedSignature = response.headers.get(
+                `x-middleware-request-${NONCE_SIGNATURE_HEADER}`,
+            )
             const forwardedCsp = response.headers.get(`x-middleware-request-${CSP_HEADER}`)
             const responseCsp = response.headers.get("Content-Security-Policy") ?? ""
 
             expect(forwardedNonce).toBeTruthy()
+            expect(forwardedSignature).toBeTruthy()
             expect(forwardedCsp).toBeTruthy()
-            if (!forwardedNonce || !forwardedCsp) {
-                throw new Error("Expected proxy to forward nonce and CSP request headers")
+            expect(response.headers.get(NONCE_SIGNATURE_HEADER)).toBeNull()
+            if (!forwardedNonce || !forwardedSignature || !forwardedCsp) {
+                throw new Error(
+                    "Expected proxy to forward nonce, signature, and CSP request headers",
+                )
             }
             expect(forwardedNonce).not.toBe(clientNonce)
+            expect(forwardedSignature).not.toBe(clientSignature)
             expect(responseCsp).toContain(`'nonce-${forwardedNonce}'`)
             expect(responseCsp).not.toContain(clientNonce)
             expect(
                 getVerifiedCspNonce(
                     new Headers({
                         [NONCE_HEADER]: forwardedNonce,
+                        [NONCE_SIGNATURE_HEADER]: forwardedSignature,
                         [CSP_HEADER]: forwardedCsp,
                     }),
                 ),
@@ -229,10 +249,22 @@ describe("per-request nonce-based CSP and proxy", () => {
         }
     })
 
-    it("validates x-nonce format and CSP directive match in getVerifiedCspNonce", () => {
+    it("authenticates x-nonce signature, format, and CSP directive match in getVerifiedCspNonce", () => {
         const validNonce = generateCspNonce()
+        const validSignature = signCspNonce(validNonce)
         const validCsp = buildContentSecurityPolicy(validNonce, false)
 
+        expect(
+            getVerifiedCspNonce(
+                new Headers({
+                    [NONCE_HEADER]: validNonce,
+                    [NONCE_SIGNATURE_HEADER]: validSignature,
+                    [CSP_HEADER]: validCsp,
+                }),
+            ),
+        ).toBe(validNonce)
+
+        // Rejects unsigned x-nonce + Content-Security-Policy pairs (spoofed request headers)
         expect(
             getVerifiedCspNonce(
                 new Headers({
@@ -240,32 +272,79 @@ describe("per-request nonce-based CSP and proxy", () => {
                     [CSP_HEADER]: validCsp,
                 }),
             ),
-        ).toBe(validNonce)
+        ).toBeUndefined()
+        expect(
+            getVerifiedCspNonce(
+                new Headers({
+                    [NONCE_HEADER]: "AAAAAAAAAAAAAAAAAAAAAA==",
+                    [CSP_HEADER]: "script-src 'nonce-AAAAAAAAAAAAAAAAAAAAAA=='",
+                }),
+            ),
+        ).toBeUndefined()
+
+        // Rejects forged or wrong-length HMAC signatures
+        expect(
+            getVerifiedCspNonce(
+                new Headers({
+                    [NONCE_HEADER]: validNonce,
+                    [NONCE_SIGNATURE_HEADER]: "forged-signature",
+                    [CSP_HEADER]: validCsp,
+                }),
+            ),
+        ).toBeUndefined()
+        const tamperedSignature =
+            (validSignature[0] === "A" ? "B" : "A") + validSignature.slice(1)
+        expect(
+            getVerifiedCspNonce(
+                new Headers({
+                    [NONCE_HEADER]: validNonce,
+                    [NONCE_SIGNATURE_HEADER]: tamperedSignature,
+                    [CSP_HEADER]: validCsp,
+                }),
+            ),
+        ).toBeUndefined()
 
         // Rejects client-supplied x-nonce when proxy did not forward a CSP header
         expect(
             getVerifiedCspNonce(new Headers({ [NONCE_HEADER]: "inert-client-nonce-probe" })),
         ).toBeUndefined()
         expect(
-            getVerifiedCspNonce(new Headers({ [NONCE_HEADER]: validNonce })),
-        ).toBeUndefined()
-
-        // Rejects malformed nonce even if reflected in a CSP header
-        expect(
             getVerifiedCspNonce(
                 new Headers({
-                    [NONCE_HEADER]: "inert-client-nonce-probe",
-                    [CSP_HEADER]: "script-src 'self' 'nonce-inert-client-nonce-probe'",
+                    [NONCE_HEADER]: validNonce,
+                    [NONCE_SIGNATURE_HEADER]: validSignature,
                 }),
             ),
         ).toBeUndefined()
 
-        // Rejects valid-format nonce that does not match the CSP script-src directive
+        // Rejects malformed nonce even if signed and reflected in a CSP header
+        const malformedNonce = "inert-client-nonce-probe"
+        expect(
+            getVerifiedCspNonce(
+                new Headers({
+                    [NONCE_HEADER]: malformedNonce,
+                    [NONCE_SIGNATURE_HEADER]: signCspNonce(malformedNonce),
+                    [CSP_HEADER]: `script-src 'self' 'nonce-${malformedNonce}'`,
+                }),
+            ),
+        ).toBeUndefined()
+
+        // Rejects valid-format nonce signed for a different nonce or mismatched with CSP
         const otherNonce = generateCspNonce()
         expect(
             getVerifiedCspNonce(
                 new Headers({
                     [NONCE_HEADER]: otherNonce,
+                    [NONCE_SIGNATURE_HEADER]: validSignature,
+                    [CSP_HEADER]: buildContentSecurityPolicy(otherNonce, false),
+                }),
+            ),
+        ).toBeUndefined()
+        expect(
+            getVerifiedCspNonce(
+                new Headers({
+                    [NONCE_HEADER]: otherNonce,
+                    [NONCE_SIGNATURE_HEADER]: signCspNonce(otherNonce),
                     [CSP_HEADER]: validCsp,
                 }),
             ),
