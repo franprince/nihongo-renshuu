@@ -1520,4 +1520,194 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       globalThis.IntersectionObserver = originalObserver
     }
   })
+
+  it("only scrolls an already-focused element into view on dock activation when its top edge is within the viewport and it is obscured by the dock", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+    const originalInnerHeight = window.innerHeight
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 })
+
+    const triggerIntersection = (target: Element, isIntersecting: boolean, bottom: number) => {
+      const entry = observersByTarget.get(target)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target,
+              isIntersecting,
+              intersectionRatio: isIntersecting ? 1 : 0,
+              boundingClientRect: {
+                top: bottom - 48,
+                bottom,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: bottom - 48,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+    }
+
+    try {
+      saveReviewItem(
+        "words",
+        { word: { kana: "としょかん", kanji: "図書館", romaji: "toshokan", type: "hiragana", groups: [], meaning: "library" }, options: null },
+        "saved",
+        1,
+      )
+
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <button type="button">Card action</button>
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const cardActionBtn = screen.getByRole("button", { name: "Card action" })
+      const scrollIntoViewMock = mock()
+      cardActionBtn.scrollIntoView = scrollIntoViewMock
+
+      const setCardRect = (top: number, height: number) => {
+        cardActionBtn.getBoundingClientRect = () => ({
+          top,
+          bottom: top + height,
+          left: 20,
+          right: 180,
+          width: 160,
+          height,
+          x: 20,
+          y: top,
+          toJSON: () => ({}),
+        })
+      }
+
+      act(() => {
+        cardActionBtn.focus()
+      })
+
+      // 1. Focused element completely below the viewport must NOT scroll on dock activation
+      setCardRect(960, 40)
+      triggerIntersection(inlineBar, false, -120)
+      await screen.findByTestId("study-bridge-dock")
+      expect(scrollIntoViewMock).not.toHaveBeenCalled()
+
+      // Undock before next scenario
+      triggerIntersection(inlineBar, true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+
+      // 2. Focused element with top edge right at the bottom boundary of the viewport must NOT scroll
+      setCardRect(800, 40)
+      triggerIntersection(inlineBar, false, -120)
+      await screen.findByTestId("study-bridge-dock")
+      expect(scrollIntoViewMock).not.toHaveBeenCalled()
+
+      // Undock before next scenario
+      triggerIntersection(inlineBar, true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+
+      // 3. Focused element starting above the viewport (top < 0) must NOT scroll
+      setCardRect(-40, 800)
+      triggerIntersection(inlineBar, false, -120)
+      await screen.findByTestId("study-bridge-dock")
+      expect(scrollIntoViewMock).not.toHaveBeenCalled()
+
+      // Undock before next scenario
+      triggerIntersection(inlineBar, true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+
+      // 4. Focused element visible inside the viewport and covered by the dock (800 - 88 = 712) MUST scroll
+      setCardRect(730, 40)
+      triggerIntersection(inlineBar, false, -120)
+      await screen.findByTestId("study-bridge-dock")
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1)
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" })
+
+      // Undock before next scenario
+      scrollIntoViewMock.mockClear()
+      triggerIntersection(inlineBar, true, 120)
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+
+      // 5. Focused element partially obscured by the dock (top above dock, bottom behind dock) MUST scroll
+      setCardRect(695, 40)
+      triggerIntersection(inlineBar, false, -120)
+      await screen.findByTestId("study-bridge-dock")
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1)
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" })
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight })
+      document.documentElement.style.removeProperty("--study-dock-offset")
+    }
+  })
 })

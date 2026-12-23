@@ -270,6 +270,8 @@ export function StudyBridgeBar({
       if (
         viewportHeight > 0 &&
         activeRect.height > 0 &&
+        activeRect.top >= 0 &&
+        activeRect.top < viewportHeight &&
         activeRect.bottom > viewportHeight - initialOffsetPx
       ) {
         active.scrollIntoView({ block: "nearest", behavior: "instant" })
