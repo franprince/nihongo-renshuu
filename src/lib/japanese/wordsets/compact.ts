@@ -1340,6 +1340,260 @@ function parseBinaryWordsetViews(
   }
 }
 
+const WORD_FLAG_CHECK_MASK =
+  WORD_FLAG_RESERVED_MASK |
+  WORD_FLAG_HAS_ROMAJI_OVERRIDE |
+  WORD_FLAG_HAS_GROUPS_OVERRIDE |
+  WORD_FLAG_HAS_LENGTH_OVERRIDE
+
+function validateFlagsAndOverrides(views: ParsedBinaryWordsetViews): void {
+  const {
+    totalWords,
+    flags,
+    romajiOverrideCount,
+    groupsOverrideCount,
+    lengthOverrideCount,
+    romajiWordIndices,
+    groupsWordIndices,
+    lengthWordIndices,
+  } = views
+
+  let romajiCursor = 0
+  let groupsCursor = 0
+  let lengthCursor = 0
+
+  for (let idx = 0; idx < totalWords; idx += 1) {
+    const flag = flags[idx]!
+    if ((flag & WORD_FLAG_CHECK_MASK) === 0) continue
+    if ((flag & WORD_FLAG_RESERVED_MASK) !== 0) {
+      throw new WordsetError("validation")
+    }
+    if ((flag & WORD_FLAG_HAS_ROMAJI_OVERRIDE) !== 0) {
+      if (romajiCursor >= romajiOverrideCount || romajiWordIndices[romajiCursor] !== idx) {
+        throw new WordsetError("validation")
+      }
+      romajiCursor += 1
+    }
+    if ((flag & WORD_FLAG_HAS_GROUPS_OVERRIDE) !== 0) {
+      if (groupsCursor >= groupsOverrideCount || groupsWordIndices[groupsCursor] !== idx) {
+        throw new WordsetError("validation")
+      }
+      groupsCursor += 1
+    }
+    if ((flag & WORD_FLAG_HAS_LENGTH_OVERRIDE) !== 0) {
+      if (lengthCursor >= lengthOverrideCount || lengthWordIndices[lengthCursor] !== idx) {
+        throw new WordsetError("validation")
+      }
+      lengthCursor += 1
+    }
+  }
+
+  if (
+    romajiCursor !== romajiOverrideCount ||
+    groupsCursor !== groupsOverrideCount ||
+    lengthCursor !== lengthOverrideCount
+  ) {
+    throw new WordsetError("validation")
+  }
+}
+
+function isThreeByteWhitespace(b0: number, b1: number, b2: number): boolean {
+  return (
+    (b0 === 0xe3 && b1 === 0x80 && b2 === 0x80) ||
+    (b0 === 0xe2 &&
+      ((b1 === 0x80 && ((b2 >= 0x80 && b2 <= 0x8a) || b2 === 0xa8 || b2 === 0xa9 || b2 === 0xaf)) ||
+        (b1 === 0x81 && b2 === 0x9f))) ||
+    (b0 === 0xe1 && b1 === 0x9a && b2 === 0x80) ||
+    (b0 === 0xef && b1 === 0xbb && b2 === 0xbf)
+  )
+}
+
+function validateStringColumn(
+  colBytes: Uint8Array,
+  offsets: Uint32Array,
+  totalWords: number,
+  nulSeparated: boolean,
+  requireNonBlank: boolean,
+): void {
+  if (totalWords === 0) return
+  const byteLength = colBytes.byteLength
+
+  if (nulSeparated) {
+    let prev = 0
+    for (let i = 1; i < totalWords; i += 1) {
+      const next = offsets[i]!
+      if (next <= prev || next > byteLength || colBytes[next - 1] !== 0) {
+        throw new WordsetError("validation")
+      }
+      prev = next
+    }
+    if (offsets[totalWords]! < prev) {
+      throw new WordsetError("validation")
+    }
+
+    let nulCount = 0
+    let pos = 0
+    let hasNonWhitespace = !requireNonBlank
+    const alignedStart = (4 - (colBytes.byteOffset & 3)) & 3
+    const u32 = byteLength > alignedStart
+      ? new Uint32Array(colBytes.buffer, colBytes.byteOffset + alignedStart, (byteLength - alignedStart) >>> 2)
+      : null
+    const wEnd = u32 ? u32.length : 0
+
+    while (pos < byteLength) {
+      const b0 = colBytes[pos]!
+      if (b0 < 0x80) {
+        if (b0 === 0) {
+          if (!hasNonWhitespace) throw new WordsetError("validation")
+          hasNonWhitespace = !requireNonBlank
+          nulCount += 1
+          pos += 1
+          continue
+        }
+        if (!hasNonWhitespace && b0 !== 0x20 && (b0 < 0x09 || b0 > 0x0d)) {
+          hasNonWhitespace = true
+        }
+        if (hasNonWhitespace && u32 && pos >= alignedStart && ((pos - alignedStart) & 3) === 0) {
+          let wi = (pos - alignedStart) >>> 2
+          while (wi < wEnd) {
+            const w = u32[wi]!
+            if (((w | (w - 0x01010101)) & 0x80808080) !== 0) break
+            wi += 1
+          }
+          const newPos = alignedStart + (wi << 2)
+          if (newPos > pos) {
+            pos = newPos
+            continue
+          }
+        }
+        pos += 1
+      } else if (b0 >= 0xe1 && b0 <= 0xef && b0 !== 0xed) {
+        if (pos + 2 >= byteLength) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        const b2 = colBytes[pos + 2]!
+        if ((((b1 ^ 0x80) | (b2 ^ 0x80)) & 0xc0) !== 0) throw new WordsetError("validation")
+        if (!hasNonWhitespace && !isThreeByteWhitespace(b0, b1, b2)) {
+          hasNonWhitespace = true
+        }
+        pos += 3
+      } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+        if (pos + 1 >= byteLength) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if ((b1 & 0xc0) !== 0x80) throw new WordsetError("validation")
+        if (!hasNonWhitespace && !(b0 === 0xc2 && b1 === 0xa0)) {
+          hasNonWhitespace = true
+        }
+        pos += 2
+      } else if (b0 === 0xe0) {
+        if (pos + 2 >= byteLength) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if (b1 < 0xa0 || b1 > 0xbf || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
+          throw new WordsetError("validation")
+        }
+        hasNonWhitespace = true
+        pos += 3
+      } else if (b0 === 0xed) {
+        if (pos + 2 >= byteLength) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if (b1 < 0x80 || b1 > 0x9f || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
+          throw new WordsetError("validation")
+        }
+        hasNonWhitespace = true
+        pos += 3
+      } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+        if (pos + 3 >= byteLength) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if ((((colBytes[pos + 2]! ^ 0x80) | (colBytes[pos + 3]! ^ 0x80)) & 0xc0) !== 0) {
+          throw new WordsetError("validation")
+        }
+        if (b0 === 0xf0 ? (b1 < 0x90 || b1 > 0xbf) : b0 === 0xf4 ? (b1 < 0x80 || b1 > 0x8f) : (b1 & 0xc0) !== 0x80) {
+          throw new WordsetError("validation")
+        }
+        hasNonWhitespace = true
+        pos += 4
+      } else {
+        throw new WordsetError("validation")
+      }
+    }
+
+    if (!hasNonWhitespace || nulCount !== totalWords - 1) {
+      throw new WordsetError("validation")
+    }
+    return
+  }
+
+  let start = 0
+  for (let i = 0; i < totalWords; i += 1) {
+    const sliceEnd = offsets[i + 1]!
+    if (sliceEnd < start || sliceEnd > byteLength) {
+      throw new WordsetError("validation")
+    }
+
+    let pos = start
+    let hasNonWhitespace = !requireNonBlank
+    while (pos < sliceEnd) {
+      const b0 = colBytes[pos]!
+      if (b0 < 0x80) {
+        if (!hasNonWhitespace && b0 !== 0x20 && (b0 < 0x09 || b0 > 0x0d)) {
+          hasNonWhitespace = true
+        }
+        pos += 1
+      } else if (b0 >= 0xe1 && b0 <= 0xef && b0 !== 0xed) {
+        if (pos + 2 >= sliceEnd) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        const b2 = colBytes[pos + 2]!
+        if ((((b1 ^ 0x80) | (b2 ^ 0x80)) & 0xc0) !== 0) throw new WordsetError("validation")
+        if (!hasNonWhitespace && !isThreeByteWhitespace(b0, b1, b2)) {
+          hasNonWhitespace = true
+        }
+        pos += 3
+      } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+        if (pos + 1 >= sliceEnd) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if ((b1 & 0xc0) !== 0x80) throw new WordsetError("validation")
+        if (!hasNonWhitespace && !(b0 === 0xc2 && b1 === 0xa0)) {
+          hasNonWhitespace = true
+        }
+        pos += 2
+      } else if (b0 === 0xe0) {
+        if (pos + 2 >= sliceEnd) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if (b1 < 0xa0 || b1 > 0xbf || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
+          throw new WordsetError("validation")
+        }
+        hasNonWhitespace = true
+        pos += 3
+      } else if (b0 === 0xed) {
+        if (pos + 2 >= sliceEnd) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if (b1 < 0x80 || b1 > 0x9f || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
+          throw new WordsetError("validation")
+        }
+        hasNonWhitespace = true
+        pos += 3
+      } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+        if (pos + 3 >= sliceEnd) throw new WordsetError("validation")
+        const b1 = colBytes[pos + 1]!
+        if ((((colBytes[pos + 2]! ^ 0x80) | (colBytes[pos + 3]! ^ 0x80)) & 0xc0) !== 0) {
+          throw new WordsetError("validation")
+        }
+        if (b0 === 0xf0 ? (b1 < 0x90 || b1 > 0xbf) : b0 === 0xf4 ? (b1 < 0x80 || b1 > 0x8f) : (b1 & 0xc0) !== 0x80) {
+          throw new WordsetError("validation")
+        }
+        hasNonWhitespace = true
+        pos += 4
+      } else {
+        throw new WordsetError("validation")
+      }
+    }
+
+    if (!hasNonWhitespace) {
+      throw new WordsetError("validation")
+    }
+    start = sliceEnd
+  }
+}
+
 function validateSparseOverrides(views: ParsedBinaryWordsetViews): void {
   const {
     flags,
@@ -1348,32 +1602,20 @@ function validateSparseOverrides(views: ParsedBinaryWordsetViews): void {
     kanaNulSeparated,
     totalWords,
     romajiOverrideCount,
-    groupsOverrideCount,
     groupsOverrideTotalItems,
-    lengthOverrideCount,
     romajiWordIndices,
     romajiStringOffsets,
     groupsWordIndices,
     groupsItemCounts,
     groupsStringOffsets,
-    lengthWordIndices,
     overrideStringBytes,
   } = views
 
-  for (let i = 0; i < groupsOverrideCount; i += 1) {
-    const idx = groupsWordIndices[i]!
-    if ((flags[idx]! & WORD_FLAG_HAS_GROUPS_OVERRIDE) === 0) {
-      throw new WordsetError("validation")
-    }
-  }
   for (let i = 0; i < groupsOverrideTotalItems; i += 1) {
     decodeUtf8(overrideStringBytes.subarray(groupsStringOffsets[i]!, groupsStringOffsets[i + 1]!))
   }
   for (let i = 0; i < romajiOverrideCount; i += 1) {
     const idx = romajiWordIndices[i]!
-    if ((flags[idx]! & WORD_FLAG_HAS_ROMAJI_OVERRIDE) === 0) {
-      throw new WordsetError("validation")
-    }
     const romajiValue = decodeUtf8(
       overrideStringBytes.subarray(romajiStringOffsets[i]!, romajiStringOffsets[i + 1]!),
     )
@@ -1390,12 +1632,6 @@ function validateSparseOverrides(views: ParsedBinaryWordsetViews): void {
       }
       const validEmpty = romajiValue === "" && EMPTY_ROMAJI_KANA_RE.test(kana) && groupCount === 0
       if (!validEmpty) throw new WordsetError("validation")
-    }
-  }
-  for (let i = 0; i < lengthOverrideCount; i += 1) {
-    const idx = lengthWordIndices[i]!
-    if ((flags[idx]! & WORD_FLAG_HAS_LENGTH_OVERRIDE) === 0) {
-      throw new WordsetError("validation")
     }
   }
 }
@@ -1583,6 +1819,10 @@ export function decodeBinaryWordsetLazy(
   expected?: { version?: number; assetChecksum?: string },
 ): WordSets {
   const views = parseBinaryWordsetViews(inputBytes, expected)
+  validateFlagsAndOverrides(views)
+  validateStringColumn(views.kanaBytes, views.kanaOffsets, views.totalWords, views.kanaNulSeparated, true)
+  validateStringColumn(views.meaningBytes, views.meaningOffsets, views.totalWords, views.meaningNulSeparated, false)
+  validateStringColumn(views.kanjiBytes, views.kanjiOffsets, views.totalWords, views.kanjiNulSeparated, false)
   validateSparseOverrides(views)
 
   const hiraganaWords = createLazyWordList(views, 0, views.hiraganaCount)

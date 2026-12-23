@@ -884,38 +884,249 @@ describe("binary columnar wordset codec and worker transfer", () => {
     }
   })
 
-  test("validates headers, checksums, section lengths on open and entry integrity on lazy read, evicting corrupt cache entries", async () => {
+  test("validates all binary entries upfront on open: every cache corruption returns null and evicts the record, and corrupt downloads are never persisted", async () => {
+    const { createHash } = await import("node:crypto")
+    const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
+    const align4 = (n: number) => Math.ceil(n / 4) * 4
+
     const sample = {
       version: 3,
       assetChecksum: "c".repeat(64),
       hiraganaWords: [
-        { kana: "あ", type: "hiragana" as const, meaning: "a" },
-        { kana: "い", type: "hiragana" as const, meaning: "i" },
+        { kana: "あ", type: "hiragana" as const, meaning: "a", kanji: "亜", romaji: "a-custom", groups: ["h1"], length: 1 },
+        { kana: "い", type: "hiragana" as const, meaning: "i", kanji: "意" },
       ],
-      katakanaWords: [{ kana: "ア", type: "katakana" as const, meaning: "a" }],
+      katakanaWords: [
+        { kana: "ア", type: "katakana" as const, meaning: "a-kata", kanji: "阿" },
+      ],
     }
     const validEnvelope = createWordsetEnvelope(sample)
 
-    // 1. Header / version / checksum / section-length corruptions fail on open and trigger readCache eviction.
-    const openCorruptions: StoredWordsetEnvelope[] = [
-      { ...validEnvelope, version: 99 }, // mismatched version
-      { ...validEnvelope, assetChecksum: "d".repeat(64) }, // mismatched checksum
-      { ...validEnvelope, bytes: validEnvelope.bytes.slice(0, validEnvelope.bytes.byteLength - 8) }, // truncated
-      (() => {
-        const mutated = validEnvelope.bytes.slice()
-        new DataView(mutated.buffer).setUint32(8, 0xffffffff, true) // invalid header flags
-        return { ...validEnvelope, bytes: mutated }
-      })(),
-      (() => {
-        const mutated = validEnvelope.bytes.slice()
-        new DataView(mutated.buffer).setUint32(36, 999999, true) // out-of-bounds kanaBytesLength
-        return { ...validEnvelope, bytes: mutated }
-      })(),
+    // Helper to locate sections inside a compact-bin-v1 buffer.
+    const layoutOf = (bytes: Uint8Array) => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      const totalWords = view.getUint32(24, true) + view.getUint32(28, true) + view.getUint32(32, true)
+      const kanaBytesLen = view.getUint32(36, true)
+      const meaningBytesLen = view.getUint32(40, true)
+      const kanjiBytesLen = view.getUint32(44, true)
+      const checksumLen = view.getUint32(68, true)
+      const flagsOffset = 72 + checksumLen
+      const kanaOffsetsPos = align4(flagsOffset + totalWords)
+      const offsetBytes = (totalWords + 1) * 4
+      const meaningOffsetsPos = kanaOffsetsPos + offsetBytes
+      const kanjiOffsetsPos = meaningOffsetsPos + offsetBytes
+      const kanaBytesPos = kanjiOffsetsPos + offsetBytes
+      const meaningBytesPos = kanaBytesPos + kanaBytesLen
+      const kanjiBytesPos = meaningBytesPos + meaningBytesLen
+      return {
+        totalWords,
+        flagsOffset,
+        kanaOffsetsPos,
+        meaningOffsetsPos,
+        kanjiOffsetsPos,
+        kanaBytesPos,
+        meaningBytesPos,
+        kanjiBytesPos,
+        kanaBytesLen,
+        meaningBytesLen,
+        kanjiBytesLen,
+      }
+    }
+
+    const mutateBytes = (base: Uint8Array, fn: (bytes: Uint8Array, info: ReturnType<typeof layoutOf>) => void): StoredWordsetEnvelope => {
+      const mutated = base.slice()
+      fn(mutated, layoutOf(mutated))
+      return { ...validEnvelope, bytes: mutated }
+    }
+
+    // Build a non-NUL-separated buffer (embedded NUL in meaning) to test straddling UTF-8 boundaries.
+    const nonNulBase = encodeBinaryWordset({
+      version: 3,
+      assetChecksum: "c".repeat(64),
+      hiraganaWords: [
+        { kana: "あ\0い", type: "hiragana", meaning: "a\0b", kanji: "亜\0意" },
+        { kana: "う", type: "hiragana", meaning: "cd", kanji: "宇" },
+      ],
+      katakanaWords: [],
+    })
+
+    const cacheCorruptions: Array<{ name: string; envelope: StoredWordsetEnvelope }> = [
+      { name: "mismatched version", envelope: { ...validEnvelope, version: 99 } },
+      { name: "mismatched checksum", envelope: { ...validEnvelope, assetChecksum: "d".repeat(64) } },
+      { name: "truncated payload", envelope: { ...validEnvelope, bytes: validEnvelope.bytes.slice(0, validEnvelope.bytes.byteLength - 8) } },
+      {
+        name: "invalid header flags",
+        envelope: mutateBytes(validEnvelope.bytes, b => {
+          new DataView(b.buffer).setUint32(8, 0xffffffff, true)
+        }),
+      },
+      {
+        name: "out-of-bounds kanaBytesLength",
+        envelope: mutateBytes(validEnvelope.bytes, b => {
+          new DataView(b.buffer).setUint32(36, 999999, true)
+        }),
+      },
+      {
+        name: "reserved word flag bit",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.flagsOffset + 1] = b[info.flagsOffset + 1]! | 0x80
+        }),
+      },
+      {
+        name: "romaji override flag set without override table entry",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.flagsOffset + 1] = b[info.flagsOffset + 1]! | (1 << 3)
+        }),
+      },
+      {
+        name: "groups override flag set without override table entry",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.flagsOffset + 1] = b[info.flagsOffset + 1]! | (1 << 4)
+        }),
+      },
+      {
+        name: "length override flag set without override table entry",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.flagsOffset + 1] = b[info.flagsOffset + 1]! | (1 << 5)
+        }),
+      },
+      {
+        name: "override table entry with cleared word flag bit",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.flagsOffset] = b[info.flagsOffset]! & ~(1 << 3)
+        }),
+      },
+      {
+        name: "non-monotonic kana column offsets",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const offsets = new Uint32Array(b.buffer, info.kanaOffsetsPos, info.totalWords + 1)
+          offsets[1] = offsets[2]!
+        }),
+      },
+      {
+        name: "out-of-bounds meaning column offset",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const offsets = new Uint32Array(b.buffer, info.meaningOffsetsPos, info.totalWords + 1)
+          offsets[1] = info.meaningBytesLen + 5
+        }),
+      },
+      {
+        name: "missing NUL separator in kana column",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const offsets = new Uint32Array(b.buffer, info.kanaOffsetsPos, info.totalWords + 1)
+          b[info.kanaBytesPos + offsets[1]! - 1] = 0x20
+        }),
+      },
+      {
+        name: "missing NUL separator in meaning column",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const offsets = new Uint32Array(b.buffer, info.meaningOffsetsPos, info.totalWords + 1)
+          b[info.meaningBytesPos + offsets[1]! - 1] = 0x20
+        }),
+      },
+      {
+        name: "embedded NUL inside NUL-separated meaning slice",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.meaningBytesPos] = 0x00
+        }),
+      },
+      {
+        name: "embedded NUL inside NUL-separated kanji slice",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.kanjiBytesPos] = 0x00
+        }),
+      },
+      {
+        name: "invalid UTF-8 in kana column (0xff)",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.kanaBytesPos] = 0xff
+        }),
+      },
+      {
+        name: "invalid UTF-8 surrogate in meaning column (0xed 0xa0 0x80)",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const offsets = new Uint32Array(b.buffer, info.meaningOffsetsPos, info.totalWords + 1)
+          // Third word meaning is "a-kata" (6 bytes), overwrite first 3 bytes with UTF-16 surrogate
+          const start = info.meaningBytesPos + offsets[2]!
+          b[start] = 0xed
+          b[start + 1] = 0xa0
+          b[start + 2] = 0x80
+        }),
+      },
+      {
+        name: "invalid UTF-8 in kanji column (overlong 0xc0 0xaf)",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          b[info.kanjiBytesPos] = 0xc0
+          b[info.kanjiBytesPos + 1] = 0xaf
+        }),
+      },
+      {
+        name: "straddling multi-byte UTF-8 across non-NUL-separated kana slice boundary",
+        envelope: mutateBytes(nonNulBase, (b, info) => {
+          const offsets = new Uint32Array(b.buffer, info.kanaOffsetsPos, info.totalWords + 1)
+          // Move boundary 1 byte into the 3-byte UTF-8 sequence of word 1 ("う": 0xe3 0x81 0x86)
+          offsets[1] = offsets[1]! + 1
+        }),
+      },
+      {
+        name: "empty kana",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: "", type: "hiragana" }],
+            katakanaWords: [],
+          }),
+        },
+      },
+      {
+        name: "ASCII whitespace-only kana",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: " \t\n ", type: "hiragana" }],
+            katakanaWords: [],
+          }),
+        },
+      },
+      {
+        name: "Unicode ideographic whitespace-only kana (U+3000)",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: "\u3000", type: "hiragana" }],
+            katakanaWords: [],
+          }),
+        },
+      },
+      {
+        name: "Unicode BOM whitespace-only kana (U+FEFF)",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: "\uFEFF", type: "hiragana" }],
+            katakanaWords: [],
+          }),
+        },
+      },
     ]
 
-    for (const badEnvelope of openCorruptions) {
+    // 1. Every cache corruption must fail upfront on readCache -> return null and delete the record.
+    for (const { name, envelope: badEnvelope } of cacheCorruptions) {
       const entries = new Map<string, unknown>([["en", badEnvelope]])
       const remove = mock(async (lang: string) => { entries.delete(lang) })
+      const events: WordsetEvent[] = []
       const service = new WordsetAcquisition({
         storage: {
           read: async lang => entries.get(lang),
@@ -926,25 +1137,108 @@ describe("binary columnar wordset codec and worker transfer", () => {
         mobile: () => false,
         confirmation: () => {},
       })
-      expect(await service.readCache("en")).toBeNull()
-      expect(remove).toHaveBeenCalledWith("en")
-      expect(entries.has("en")).toBe(false)
+      service.subscribeUpdates(e => events.push(e))
+
+      expect(await service.readCache("en"), `readCache should return null for: ${name}`).toBeNull()
+      expect(remove, `readCache should remove record for: ${name}`).toHaveBeenCalledWith("en")
+      expect(entries.has("en"), `cache entry should be deleted for: ${name}`).toBe(false)
+      expect(events, `diagnostic event should be emitted for: ${name}`).toContainEqual(
+        expect.objectContaining({
+          type: "diagnostic",
+          lang: "en",
+          error: expect.objectContaining({ kind: "validation" }),
+        }),
+      )
     }
 
-    // 2. Per-entry corruption (reserved flag bit and whitespace-only kana) throws WordsetError("validation") on lazy read.
-    const reservedFlagBytes = validEnvelope.bytes.slice()
-    // Flags start right after 72-byte header + 64-byte checksum = offset 136.
-    reservedFlagBytes[72 + 64] = reservedFlagBytes[72 + 64]! | 0x80
-    const lazyReserved = decodeBinaryWordsetLazy(reservedFlagBytes)
-    expect(() => lazyReserved.hiraganaWords[0]).toThrow(WordsetError)
-    expect(lazyReserved.hiraganaWords[1]!.kana).toBe("い")
+    // 2. Corrupt downloaded binaries (matching manifest checksum & format) must be rejected and NEVER persisted.
+    const downloadCorruptions: Array<{ name: string; bytes: Uint8Array; version: number }> = [
+      {
+        name: "reserved flag bit in downloaded binary",
+        version: 3,
+        bytes: (() => {
+          const base = encodeBinaryWordset({
+            version: 3,
+            hiraganaWords: [
+              { kana: "あ", type: "hiragana", meaning: "a" },
+              { kana: "い", type: "hiragana", meaning: "i" },
+            ],
+            katakanaWords: [],
+          })
+          const info = layoutOf(base)
+          base[info.flagsOffset + 1] = base[info.flagsOffset + 1]! | 0x80
+          return base
+        })(),
+      },
+      {
+        name: "invalid UTF-8 in downloaded binary meaning",
+        version: 3,
+        bytes: (() => {
+          const base = encodeBinaryWordset({
+            version: 3,
+            hiraganaWords: [{ kana: "あ", type: "hiragana", meaning: "hello" }],
+            katakanaWords: [],
+          })
+          const info = layoutOf(base)
+          base[info.meaningBytesPos] = 0xff
+          return base
+        })(),
+      },
+      {
+        name: "blank kana in downloaded binary",
+        version: 3,
+        bytes: encodeBinaryWordset({
+          version: 3,
+          hiraganaWords: [{ kana: "   ", type: "hiragana" }],
+          katakanaWords: [],
+        }),
+      },
+    ]
 
-    const blankKanaBytes = encodeBinaryWordset({
-      version: 1,
-      hiraganaWords: [{ kana: "   ", type: "hiragana" }],
-      katakanaWords: [],
-    })
-    const lazyBlankKana = decodeBinaryWordsetLazy(blankKanaBytes)
-    expect(() => lazyBlankKana.hiraganaWords[0]).toThrow(WordsetError)
+    for (const { name, bytes, version } of downloadCorruptions) {
+      const checksum = sha256(bytes)
+      const manifest = {
+        schemaVersion: 1 as const,
+        datasets: {
+          en: {
+            language: "en" as const,
+            version,
+            bytes: bytes.byteLength,
+            checksum,
+            url: `/wordsets/en-${checksum}.bin`,
+            format: COMPACT_WORDSET_BINARY_FORMAT,
+          },
+          es: {
+            language: "es" as const,
+            version,
+            bytes: bytes.byteLength,
+            checksum,
+            url: `/wordsets/es-${checksum}.bin`,
+            format: COMPACT_WORDSET_BINARY_FORMAT,
+          },
+        },
+      }
+      const entries = new Map<string, unknown>()
+      const write = mock(async (lang: string, data: unknown) => { entries.set(lang, data) })
+      const service = new WordsetAcquisition({
+        storage: {
+          read: async lang => entries.get(lang),
+          write,
+          remove: async lang => { entries.delete(lang) },
+        },
+        fetch: async input =>
+          String(input).endsWith("manifest.json")
+            ? new Response(JSON.stringify(manifest))
+            : new Response(bytes.slice()),
+        mobile: () => false,
+        confirmation: () => {},
+      })
+
+      await expect(service.acquire("en"), `acquire should reject for: ${name}`).rejects.toMatchObject({
+        kind: "validation",
+      })
+      expect(write, `storage.write must not be called for: ${name}`).not.toHaveBeenCalled()
+      expect(entries.has("en"), `storage must remain empty for: ${name}`).toBe(false)
+    }
   })
 })
