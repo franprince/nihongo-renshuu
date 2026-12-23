@@ -1400,6 +1400,155 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     }
   })
 
+  it("keeps the inline bar active when advancing focus from the back link to subsequent inline controls while docked, then applies inert once focus leaves the bar", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+
+    try {
+      saveReviewItem(
+        "words",
+        { word: { kana: "としょかん", kanji: "図書館", romaji: "toshokan", type: "hiragana", groups: [], meaning: "library" }, options: null },
+        "saved",
+        1,
+      )
+
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar fromModule="words" />
+              <button type="button">Result action</button>
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const backLink = within(inlineBar).getByRole("link", { name: "Back to Words Practice" })
+      const inlineWordsLink = within(inlineBar).getByRole("link", { name: "Practice words (1)" })
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      const resultBtn = screen.getByRole("button", { name: "Result action" })
+
+      act(() => {
+        backLink.focus()
+      })
+
+      const entry = observersByTarget.get(inlineBar)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: false,
+              intersectionRatio: 0,
+              boundingClientRect: {
+                top: -168,
+                bottom: -120,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: -168,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+
+      await screen.findByTestId("study-bridge-dock")
+      expect(document.activeElement === backLink).toBe(true)
+      expect(inlineBar.hasAttribute("inert")).toBe(false)
+      expect(inlineBar.getAttribute("aria-hidden")).toBeNull()
+
+      // Advance from back link to the next control in the inline bar
+      act(() => {
+        fireEvent.blur(backLink, { relatedTarget: inlineWordsLink })
+        inlineWordsLink.focus()
+      })
+      expect(document.activeElement === inlineWordsLink).toBe(true)
+      expect(inlineBar.hasAttribute("inert")).toBe(false)
+      expect(inlineBar.getAttribute("aria-hidden")).toBeNull()
+      expect(canFocusElement(inlineWordsLink)).toBe(true)
+
+      // Advance to the Manage button within the inline bar
+      act(() => {
+        fireEvent.blur(inlineWordsLink, { relatedTarget: inlineManageBtn })
+        inlineManageBtn.focus()
+      })
+      expect(document.activeElement === inlineManageBtn).toBe(true)
+      expect(inlineBar.hasAttribute("inert")).toBe(false)
+      expect(inlineBar.getAttribute("aria-hidden")).toBeNull()
+
+      // Moving focus outside the inline bar applies inert and aria-hidden="true"
+      act(() => {
+        fireEvent.blur(inlineManageBtn, { relatedTarget: resultBtn })
+        resultBtn.focus()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === resultBtn).toBe(true)
+        expect(inlineBar.hasAttribute("inert")).toBe(true)
+        expect(inlineBar.getAttribute("aria-hidden")).toBe("true")
+      })
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
+
   it("restores focus to the active dock Manage button if docking occurs while ReviewDeckManagerDialog is open", async () => {
     const observersByTarget = new Map<
       Element,

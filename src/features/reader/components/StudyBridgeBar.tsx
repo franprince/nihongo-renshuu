@@ -170,7 +170,7 @@ export function StudyBridgeBar({
   const [managerOpen, setManagerOpen] = useState(false)
   const [managerMounted, setManagerMounted] = useState(false)
   const [isScrolledPastInline, setIsScrolledPastInline] = useState(false)
-  const [isBackLinkFocused, setIsBackLinkFocused] = useState(false)
+  const [isInlineFocused, setIsInlineFocused] = useState(false)
   const inlineSectionRef = useRef<HTMLElement | null>(null)
   const dockWrapperRef = useRef<HTMLDivElement | null>(null)
   const dockSectionRef = useRef<HTMLElement | null>(null)
@@ -189,10 +189,12 @@ export function StudyBridgeBar({
   const prevShowFloatingDockRef = useRef(false)
 
   const hasInlineBar = Boolean(fromModule || totalCount > 0 || storageError)
+  if (!hasInlineBar && isInlineFocused) {
+    setIsInlineFocused(false)
+  }
   const hasDockContent = totalCount > 0 || Boolean(storageError)
   const showFloatingDock = hasInlineBar && isScrolledPastInline && hasDockContent
-  const deferInlineInert = Boolean(fromModule) && isBackLinkFocused
-  const isInlineInert = showFloatingDock && !deferInlineInert
+  const isInlineInert = showFloatingDock && !isInlineFocused
 
   useEffect(() => {
     const node = inlineSectionRef.current
@@ -337,6 +339,7 @@ export function StudyBridgeBar({
       if (target) {
         focusedInlineControlRef.current = null
         focusedDockControlRef.current = inlineControl
+        setIsInlineFocused(false)
         target.focus({ preventScroll: true })
       }
       return
@@ -393,9 +396,8 @@ export function StudyBridgeBar({
   }
 
   const handleInlineFocusCapture = (event: FocusEvent<HTMLElement>) => {
-    const key = getInlineControlKey(event.target)
-    focusedInlineControlRef.current = key
-    setIsBackLinkFocused(key === "back")
+    focusedInlineControlRef.current = getInlineControlKey(event.target)
+    setIsInlineFocused(true)
   }
 
   const handleInlineBlurCapture = (event: FocusEvent<HTMLElement>) => {
@@ -403,21 +405,16 @@ export function StudyBridgeBar({
     if (nextTarget && inlineSectionRef.current?.contains(nextTarget)) {
       return
     }
-    const blurredBackLink = event.target === backLinkRef.current
     if (nextTarget) {
-      if (blurredBackLink) {
-        setIsBackLinkFocused(false)
-      }
       focusedInlineControlRef.current = null
+      setIsInlineFocused(false)
       return
     }
     queueMicrotask(() => {
       const active = typeof document !== "undefined" ? document.activeElement : null
       if (!active || !inlineSectionRef.current?.contains(active)) {
         focusedInlineControlRef.current = null
-      }
-      if (blurredBackLink && (!backLinkRef.current || active !== backLinkRef.current)) {
-        setIsBackLinkFocused(false)
+        setIsInlineFocused(false)
       }
     })
   }
