@@ -7,6 +7,7 @@ import { createGunzip, gunzipSync } from 'node:zlib'
 import * as fflate from 'fflate'
 import kuromoji, { type IpadicFeatures, type Tokenizer } from 'kuromoji'
 import { buildBrowserTokenizer, flushPendingDictionaryCacheWrites } from '../lib/dictionary-loader'
+import { resetTokenizerForTests, warmUp } from '../lib/tokenizer'
 import { vi } from './vi'
 
 interface FakeIdbOptions {
@@ -20,6 +21,7 @@ interface FakeIdbOptions {
 
 function createFakeIndexedDB(options: FakeIdbOptions = {}) {
   const stores = new Map<string, Map<unknown, unknown>>()
+  const transactions: Array<{ storeNames: string[]; mode: IDBTransactionMode }> = []
 
   const makeFactory = (override: FakeIdbOptions = {}): IDBFactory => {
     const cfg = { ...options, ...override }
@@ -38,15 +40,23 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
             return {}
           },
           close: () => undefined,
-          transaction: (_storeNames: string | string[]) => {
+          transaction: (storeNames: string | string[], mode: IDBTransactionMode = 'readonly') => {
             if (cfg.throwOnTransaction) {
               throw cfg.throwOnTransaction
             }
+            transactions.push({
+              storeNames: Array.isArray(storeNames) ? [...storeNames] : [storeNames],
+              mode,
+            })
             const tx: Record<string, unknown> = {}
             let errored = false
+            let completed = false
+            let pendingOps = 0
             const scheduleComplete = () => {
+              if (errored || completed || pendingOps > 0) return
               queueMicrotask(() => {
-                if (errored) return
+                if (errored || completed || pendingOps > 0) return
+                completed = true
                 if (cfg.abortTransactions) {
                   ;(tx.onabort as (() => void) | undefined)?.()
                   return
@@ -55,6 +65,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
               })
             }
             const failTx = (err: Error) => {
+              if (errored) return
               errored = true
               tx.error = err
               queueMicrotask(() => {
@@ -67,21 +78,29 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
               return {
                 get: (key: unknown) => {
                   const r: Record<string, unknown> = {}
+                  pendingOps++
                   queueMicrotask(() => {
                     if (cfg.abortTransactions) {
-                      ;(tx.onabort as (() => void) | undefined)?.()
+                      pendingOps--
+                      if (!completed) {
+                        completed = true
+                        ;(tx.onabort as (() => void) | undefined)?.()
+                      }
                       return
                     }
                     r.result = map.get(key)
                     ;(r.onsuccess as (() => void) | undefined)?.()
+                    pendingOps--
                     scheduleComplete()
                   })
                   return r
                 },
                 put: (value: unknown, key: unknown) => {
                   const r: Record<string, unknown> = {}
+                  pendingOps++
                   queueMicrotask(() => {
                     if (cfg.failPutWith) {
+                      pendingOps--
                       r.error = cfg.failPutWith
                       ;(r.onerror as (() => void) | undefined)?.()
                       failTx(cfg.failPutWith)
@@ -90,23 +109,28 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
                     map.set(key, value)
                     r.result = key
                     ;(r.onsuccess as (() => void) | undefined)?.()
+                    pendingOps--
                     scheduleComplete()
                   })
                   return r
                 },
                 delete: (key: unknown) => {
                   const r: Record<string, unknown> = {}
+                  pendingOps++
                   queueMicrotask(() => {
                     map.delete(key)
                     ;(r.onsuccess as (() => void) | undefined)?.()
+                    pendingOps--
                     scheduleComplete()
                   })
                   return r
                 },
                 getAllKeys: () => {
                   const r: Record<string, unknown> = {}
+                  pendingOps++
                   queueMicrotask(() => {
                     if (cfg.failGetAllKeysWith) {
+                      pendingOps--
                       r.error = cfg.failGetAllKeysWith
                       ;(r.onerror as (() => void) | undefined)?.()
                       failTx(cfg.failGetAllKeysWith)
@@ -114,6 +138,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
                     }
                     r.result = [...map.keys()]
                     ;(r.onsuccess as (() => void) | undefined)?.()
+                    pendingOps--
                     scheduleComplete()
                   })
                   return r
@@ -141,6 +166,15 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
 
   return {
     stores,
+    transactions,
+    getTransactionCounts: () => ({
+      total: transactions.length,
+      readonly: transactions.filter((t) => t.mode === 'readonly').length,
+      readwrite: transactions.filter((t) => t.mode === 'readwrite').length,
+    }),
+    resetTransactions: () => {
+      transactions.length = 0
+    },
     factory: makeFactory(),
     makeFactory,
   }
@@ -271,6 +305,60 @@ describe('dictionary-loader', () => {
     expect(outcome).toBe('rejected')
   })
 
+  it('sends hashed dicPath and dictHash from tokenizer.ts when NEXT_PUBLIC_READER_DICT_HASH is valid, and falls back when absent', async () => {
+    const prevHash = process.env.NEXT_PUBLIC_READER_DICT_HASH
+    const prevWorker = globalThis.Worker
+    const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
+    const prevHref = location.href
+    const posted: Array<Record<string, unknown>> = []
+
+    class FakeWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null
+      onerror: ((e: ErrorEvent) => void) | null = null
+      onmessageerror: (() => void) | null = null
+      postMessage(msg: Record<string, unknown>) {
+        posted.push(msg)
+        queueMicrotask(() => {
+          this.onmessage?.({ data: { id: msg.id, tokens: [] } } as MessageEvent)
+        })
+      }
+      terminate() {}
+    }
+
+    win.happyDOM?.setURL('http://localhost/analyzer')
+    globalThis.Worker = FakeWorker as unknown as typeof Worker
+    try {
+      resetTokenizerForTests()
+      process.env.NEXT_PUBLIC_READER_DICT_HASH = '80af5953889e9bcc'
+      await warmUp()
+      expect(posted).toHaveLength(1)
+      expect(posted[0]?.dicPath).toBe('http://localhost/reader/dict/80af5953889e9bcc/')
+      expect(posted[0]?.dictHash).toBe('80af5953889e9bcc')
+
+      posted.length = 0
+      resetTokenizerForTests()
+      delete process.env.NEXT_PUBLIC_READER_DICT_HASH
+      await warmUp()
+      expect(posted).toHaveLength(1)
+      expect(posted[0]?.dicPath).toBe('http://localhost/reader/dict/')
+      expect('dictHash' in (posted[0] ?? {})).toBe(false)
+
+      posted.length = 0
+      resetTokenizerForTests()
+      process.env.NEXT_PUBLIC_READER_DICT_HASH = '../invalid-hash'
+      await warmUp()
+      expect(posted).toHaveLength(1)
+      expect(posted[0]?.dicPath).toBe('http://localhost/reader/dict/')
+      expect('dictHash' in (posted[0] ?? {})).toBe(false)
+    } finally {
+      resetTokenizerForTests()
+      if (prevHash === undefined) delete process.env.NEXT_PUBLIC_READER_DICT_HASH
+      else process.env.NEXT_PUBLIC_READER_DICT_HASH = prevHash
+      globalThis.Worker = prevWorker
+      win.happyDOM?.setURL(prevHref)
+    }
+  })
+
   describe.skipIf(!existsSync(`${DICT_DIR}base.dat.gz`))('with the IPADIC files', () => {
     const serveFile = (transform: (file: string, bytes: Uint8Array<ArrayBuffer>) => Response = (_, bytes) => new Response(bytes, { status: 200 })) =>
       vi.fn(async (input: string | URL | Request) => {
@@ -316,16 +404,19 @@ describe('dictionary-loader', () => {
       expect(firstFetch).toHaveBeenCalledTimes(12)
       expect(tracked.getCalls()).toBe(12)
       expect(idb.stores.get('buffers')?.size).toBe(12)
+      expect(idb.getTransactionCounts()).toEqual({ total: 2, readonly: 1, readwrite: 1 })
       await expectSameTokens(first)
 
-      // Second call must hit IndexedDB for all 12 buffers with 0 fetches and 0 decompressions.
+      // Second call must hit IndexedDB for all 12 buffers with 0 fetches, 0 decompressions, and 1 readonly tx.
       tracked.reset()
+      idb.resetTransactions()
       const secondFetch = serveFile()
       const second = await buildBrowserTokenizer(DICT_URL, {
         fetchImpl: secondFetch as unknown as typeof fetch,
         decompressionStreamCtor: tracked.Ctor,
         gunzipFallback: gunzipSpy,
         indexedDB: idb.factory,
+        dictHash: DICT_HASH,
       })
       await flushPendingDictionaryCacheWrites()
 
@@ -333,6 +424,7 @@ describe('dictionary-loader', () => {
       expect(tracked.getCalls()).toBe(0)
       expect(gunzipSpy).not.toHaveBeenCalled()
       expect(fflateSpy).not.toHaveBeenCalled()
+      expect(idb.getTransactionCounts()).toEqual({ total: 1, readonly: 1, readwrite: 0 })
       await expectSameTokens(second)
     }, 30_000)
 
@@ -366,10 +458,12 @@ describe('dictionary-loader', () => {
       await flushPendingDictionaryCacheWrites()
       await expectSameTokens(first)
       expect(requestedUrls.filter((u) => u.endsWith('.dat.gz'))).toHaveLength(12)
+      expect(idb.getTransactionCounts()).toEqual({ total: 2, readonly: 1, readwrite: 1 })
 
-      // Reload with same manifest hash: only manifest.json is checked, 0 .dat.gz fetches, 0 decompressions.
+      // Reload with same manifest hash: only manifest.json is checked, 0 .dat.gz fetches, 0 decompressions, 1 readonly tx.
       requestedUrls.length = 0
       tracked.reset()
+      idb.resetTransactions()
       const second = await buildBrowserTokenizer(DICT_ROOT_URL, {
         fetchImpl: fetchImpl as unknown as typeof fetch,
         decompressionStreamCtor: tracked.Ctor,
@@ -379,12 +473,14 @@ describe('dictionary-loader', () => {
       await expectSameTokens(second)
       expect(requestedUrls).toEqual([`${DICT_ROOT_URL}manifest.json`])
       expect(tracked.getCalls()).toBe(0)
+      expect(idb.getTransactionCounts()).toEqual({ total: 1, readonly: 1, readwrite: 0 })
 
-      // Rotate manifest hash: stale entries for old hash are deleted and new hash entries are cached.
+      // Rotate manifest hash: stale entries for old hash are deleted and new hash entries are cached in 2 transactions.
       const nextHash = 'fedcba9876543210'
       activeHash = nextHash
       requestedUrls.length = 0
       tracked.reset()
+      idb.resetTransactions()
       const third = await buildBrowserTokenizer(DICT_ROOT_URL, {
         fetchImpl: fetchImpl as unknown as typeof fetch,
         decompressionStreamCtor: tracked.Ctor,
@@ -392,6 +488,7 @@ describe('dictionary-loader', () => {
       })
       await flushPendingDictionaryCacheWrites()
       await expectSameTokens(third)
+      expect(idb.getTransactionCounts()).toEqual({ total: 2, readonly: 1, readwrite: 1 })
 
       const cachedKeys = [...(idb.stores.get('buffers')?.keys() ?? [])]
       expect(cachedKeys).toHaveLength(12)

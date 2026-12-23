@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
 import nextConfig from '../../../../next.config.mjs'
 
 const DICT_SOURCE = '/reader/dict/:hash([a-f0-9]{8,64})/:file([^/]+\\.dat\\.gz)'
@@ -130,5 +131,13 @@ describe('next.config.mjs Cache-Control header rules', () => {
       expect(manifestMatcher.test(apiPath)).toBe(false)
       expect(dataMatcher.test(apiPath)).toBe(false)
     }
+  })
+
+  it('exposes NEXT_PUBLIC_READER_DICT_HASH from public/reader/dict/manifest.json', () => {
+    const manifestPath = 'public/reader/dict/manifest.json'
+    const expectedHash = existsSync(manifestPath)
+      ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as { hash?: string }).hash ?? ''
+      : ''
+    expect(nextConfig.env?.NEXT_PUBLIC_READER_DICT_HASH).toBe(expectedHash)
   })
 })

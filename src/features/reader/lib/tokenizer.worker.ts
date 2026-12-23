@@ -17,10 +17,10 @@ function isRemoteDicPath(dicPath: string): boolean {
   return /^https?:\/\//i.test(dicPath)
 }
 
-function build(dicPath: string) {
+function build(dicPath: string, dictHash?: string) {
   tokenizer ??= (
     isRemoteDicPath(dicPath)
-      ? buildBrowserTokenizer(dicPath)
+      ? buildBrowserTokenizer(dicPath, dictHash ? { dictHash } : undefined)
       : new Promise<Tokenizer<IpadicFeatures>>((resolve, reject) =>
           kuromoji.builder({ dicPath }).build((err, t) => (err ? reject(err) : resolve(t))),
         )
@@ -56,12 +56,12 @@ async function loadCommonWords(imeCommonUrl: string): Promise<CommonWords> {
 }
 
 // Built cooperatively in chunks once the input method is used so tokenize requests are not blocked.
-function buildLexicon(dicPath: string, imeCommonUrl?: string) {
+function buildLexicon(dicPath: string, imeCommonUrl?: string, dictHash?: string) {
   if (!lexicon) {
     if (!imeCommonUrl) {
       return Promise.reject(new Error('IME common words URL is required to initialize conversion'))
     }
-    lexicon = Promise.all([build(dicPath), loadCommonWords(imeCommonUrl)])
+    lexicon = Promise.all([build(dicPath, dictHash), loadCommonWords(imeCommonUrl)])
       .then(([t, common]) => kuromojiLexiconAsync(t, common))
       .catch((err) => {
         lexicon = undefined
@@ -74,6 +74,7 @@ function buildLexicon(dicPath: string, imeCommonUrl?: string) {
 type Request = {
   id: number
   dicPath: string
+  dictHash?: string
   text?: string
   convert?: string
   lexicon?: boolean
@@ -81,15 +82,15 @@ type Request = {
 }
 
 self.onmessage = async (e: MessageEvent<Request>) => {
-  const { id, dicPath, text, convert: kana, lexicon: useLexicon, imeCommonUrl } = e.data
+  const { id, dicPath, dictHash, text, convert: kana, lexicon: useLexicon, imeCommonUrl } = e.data
   const isLexiconRequest = Boolean(useLexicon || imeCommonUrl !== undefined || kana !== undefined)
   try {
     if (isLexiconRequest) {
-      const lex = await buildLexicon(dicPath, imeCommonUrl)
+      const lex = await buildLexicon(dicPath, imeCommonUrl, dictHash)
       self.postMessage({ id, phrases: kana ? convert(kana, lex) : [] })
       return
     }
-    const t = await build(dicPath)
+    const t = await build(dicPath, dictHash)
     self.postMessage({ id, tokens: text === undefined ? [] : t.tokenize(text) })
   } catch (err) {
     if (isLexiconRequest) lexicon = undefined

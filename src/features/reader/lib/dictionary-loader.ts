@@ -16,6 +16,21 @@ const IDB_OP_TIMEOUT_MS = 2_000
 const HASH_SEGMENT_RE = /\/([a-f0-9]{8,64})\/?$/i
 const HASH_VALUE_RE = /^[a-f0-9]{8,64}$/i
 
+const KUROMOJI_DICT_FILES = [
+  'base.dat.gz',
+  'cc.dat.gz',
+  'check.dat.gz',
+  'tid.dat.gz',
+  'tid_map.dat.gz',
+  'tid_pos.dat.gz',
+  'unk.dat.gz',
+  'unk_char.dat.gz',
+  'unk_compat.dat.gz',
+  'unk_invoke.dat.gz',
+  'unk_map.dat.gz',
+  'unk_pos.dat.gz',
+] as const
+
 const RECORD_ALIGN_FILES = new Set(['tid.dat.gz', 'unk.dat.gz'])
 const NULL_TERM_FILES = new Set(['tid_pos.dat.gz', 'unk_pos.dat.gz', 'unk_invoke.dat.gz'])
 const UINT32_ALIGN_FILES = new Set(['base.dat.gz', 'check.dat.gz', 'tid_map.dat.gz', 'unk_map.dat.gz', 'unk_compat.dat.gz'])
@@ -50,11 +65,20 @@ interface DictionaryManifest {
   basePath?: unknown
 }
 
+interface PreloadedDictionaryCache {
+  activeHash: string | undefined
+  buffers: Map<string, ArrayBuffer>
+  invalidKeys: string[]
+}
+
 interface DictionaryBufferCache {
-  get(hash: string, filename: string): Promise<ArrayBuffer | undefined>
-  set(hash: string, filename: string, buffer: ArrayBuffer): Promise<void>
+  getMany(hash: string, filenames: readonly string[]): Promise<PreloadedDictionaryCache>
+  commitHashBuffers(
+    hash: string,
+    buffers: Map<string, ArrayBuffer>,
+    options: { pruneAndSetActiveHash: boolean; deleteKeys?: readonly string[] },
+  ): Promise<void>
   getActiveHash(): Promise<string | undefined>
-  syncActiveHashAndPrune(activeHash: string): Promise<void>
   clearHash(hash: string): Promise<void>
 }
 
@@ -236,49 +260,133 @@ function createIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
       keysReq.onerror = settle
     })
 
-  const deleteKey = (key: string): Promise<void> =>
-    runWriteTx(DICT_BUFFERS_STORE, (tx) => {
-      tx.objectStore(DICT_BUFFERS_STORE).delete(key)
-    })
-
   const getActiveHash = async (): Promise<string | undefined> => {
     const value = await readStoreValue(DICT_META_STORE, ACTIVE_HASH_META_KEY)
     return typeof value === 'string' && HASH_VALUE_RE.test(value) ? value : undefined
   }
 
   return {
-    async get(hash: string, filename: string): Promise<ArrayBuffer | undefined> {
-      const key = `${hash}/${filename}`
-      const raw = await readStoreValue(DICT_BUFFERS_STORE, key)
-      if (raw === undefined) return undefined
-      if (!isValidDictionaryBuffer(filename, raw)) {
-        trackCacheOp(deleteKey(key))
-        return undefined
-      }
-      return raw
+    async getMany(hash: string, filenames: readonly string[]): Promise<PreloadedDictionaryCache> {
+      const empty = (): PreloadedDictionaryCache => ({
+        activeHash: undefined,
+        buffers: new Map(),
+        invalidKeys: [],
+      })
+      const db = await openDb()
+      if (!db) return empty()
+      return withTimeout<PreloadedDictionaryCache>(
+        new Promise<PreloadedDictionaryCache>((resolve) => {
+          let settled = false
+          const finish = (result: PreloadedDictionaryCache) => {
+            if (settled) return
+            settled = true
+            resolve(result)
+          }
+          try {
+            const tx = db.transaction([DICT_BUFFERS_STORE, DICT_META_STORE], 'readonly')
+            const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
+            const metaStore = tx.objectStore(DICT_META_STORE)
+            const buffers = new Map<string, ArrayBuffer>()
+            const invalidKeys: string[] = []
+            let activeHash: string | undefined
+            let remaining = filenames.length + 1
+            const onRequestDone = () => {
+              remaining--
+              if (remaining === 0) {
+                finish({ activeHash, buffers, invalidKeys })
+              }
+            }
+
+            tx.onabort = () => finish(empty())
+            tx.onerror = () => finish(empty())
+
+            const metaReq = metaStore.get(ACTIVE_HASH_META_KEY)
+            metaReq.onsuccess = () => {
+              const value = metaReq.result
+              if (typeof value === 'string' && HASH_VALUE_RE.test(value)) {
+                activeHash = value
+              }
+              onRequestDone()
+            }
+            metaReq.onerror = onRequestDone
+
+            for (const filename of filenames) {
+              const key = `${hash}/${filename}`
+              const req = buffersStore.get(key)
+              req.onsuccess = () => {
+                const raw = req.result
+                if (raw !== undefined) {
+                  if (isValidDictionaryBuffer(filename, raw)) {
+                    buffers.set(filename, raw)
+                  } else {
+                    invalidKeys.push(key)
+                  }
+                }
+                onRequestDone()
+              }
+              req.onerror = onRequestDone
+            }
+          } catch {
+            finish(empty())
+          }
+        }),
+        empty(),
+      )
     },
 
-    set(hash: string, filename: string, buffer: ArrayBuffer): Promise<void> {
-      const key = `${hash}/${filename}`
-      return runWriteTx(DICT_BUFFERS_STORE, (tx, settle) => {
-        const req = tx.objectStore(DICT_BUFFERS_STORE).put(buffer, key)
-        req.onerror = settle
+    commitHashBuffers(
+      hash: string,
+      buffers: Map<string, ArrayBuffer>,
+      options: { pruneAndSetActiveHash: boolean; deleteKeys?: readonly string[] },
+    ): Promise<void> {
+      const { pruneAndSetActiveHash, deleteKeys = [] } = options
+      if (!pruneAndSetActiveHash && buffers.size === 0 && deleteKeys.length === 0) {
+        return Promise.resolve()
+      }
+      const prefix = `${hash}/`
+      const storeNames = pruneAndSetActiveHash ? [DICT_BUFFERS_STORE, DICT_META_STORE] : DICT_BUFFERS_STORE
+
+      return runWriteTx(storeNames, (tx, settle) => {
+        const buffersStore = tx.objectStore(DICT_BUFFERS_STORE)
+        const deleteUnusedInvalidKeys = () => {
+          for (const key of deleteKeys) {
+            const filename = key.startsWith(prefix) ? key.slice(prefix.length) : undefined
+            if (!filename || !buffers.has(filename)) {
+              buffersStore.delete(key)
+            }
+          }
+        }
+        const writeFetchedBuffers = () => {
+          for (const [filename, buffer] of buffers) {
+            const req = buffersStore.put(buffer, `${prefix}${filename}`)
+            req.onerror = settle
+          }
+        }
+
+        if (pruneAndSetActiveHash) {
+          const metaStore = tx.objectStore(DICT_META_STORE)
+          const keysReq = buffersStore.getAllKeys()
+          keysReq.onsuccess = () => {
+            const keys = Array.isArray(keysReq.result) ? keysReq.result : []
+            for (const key of keys) {
+              if (typeof key !== 'string' || !key.startsWith(prefix)) {
+                buffersStore.delete(key)
+              }
+            }
+            deleteUnusedInvalidKeys()
+            writeFetchedBuffers()
+            metaStore.put(hash, ACTIVE_HASH_META_KEY)
+          }
+          keysReq.onerror = settle
+          return
+        }
+
+        deleteUnusedInvalidKeys()
+        writeFetchedBuffers()
       })
     },
 
     getActiveHash,
-
-    async syncActiveHashAndPrune(activeHash: string): Promise<void> {
-      const current = await getActiveHash()
-      if (current === activeHash) return
-      const prefix = `${activeHash}/`
-      await pruneBuffersAndUpdateMeta(
-        (key) => typeof key !== 'string' || !key.startsWith(prefix),
-        (metaStore) => {
-          metaStore.put(activeHash, ACTIVE_HASH_META_KEY)
-        },
-      )
-    },
 
     clearHash(hash: string): Promise<void> {
       const prefix = `${hash}/`
@@ -460,19 +568,17 @@ async function fetchDictionaryFile(
   fetchImpl: typeof fetch,
   decompressionStreamCtor: typeof DecompressionStream | undefined,
   gunzipFallback: (data: Uint8Array) => Uint8Array,
-  cache?: DictionaryBufferCache,
-  dictHash?: string,
+  preloadedBuffers?: ReadonlyMap<string, ArrayBuffer>,
+  fetchedBuffers?: Map<string, ArrayBuffer>,
   onCacheHit?: () => void,
 ): Promise<ArrayBuffer> {
   const url = normalizeUrl(rawUrl)
   const filename = filenameFromUrl(url)
 
-  if (cache && dictHash) {
-    const cached = await cache.get(dictHash, filename)
-    if (cached) {
-      onCacheHit?.()
-      return cached
-    }
+  const cached = preloadedBuffers?.get(filename)
+  if (cached) {
+    onCacheHit?.()
+    return cached
   }
 
   const response = await fetchImpl(url)
@@ -481,9 +587,7 @@ async function fetchDictionaryFile(
   }
   const buffer = await decompressResponse(response, decompressionStreamCtor, gunzipFallback)
 
-  if (cache && dictHash) {
-    trackCacheOp(cache.set(dictHash, filename, buffer))
-  }
+  fetchedBuffers?.set(filename, buffer)
 
   return buffer
 }
@@ -493,8 +597,8 @@ function loadTokenizerFromPath(
   fetchImpl: typeof fetch,
   decompressionStreamCtor: typeof DecompressionStream | undefined,
   gunzipFallback: (data: Uint8Array) => Uint8Array,
-  cache?: DictionaryBufferCache,
-  dictHash?: string,
+  preloadedBuffers?: ReadonlyMap<string, ArrayBuffer>,
+  fetchedBuffers?: Map<string, ArrayBuffer>,
 ): Promise<{ tokenizer: KuromojiTokenizer<IpadicFeatures>; usedCache: boolean }> {
   return new Promise((resolve, reject) => {
     let finished = false
@@ -522,8 +626,8 @@ function loadTokenizerFromPath(
         fetchImpl,
         decompressionStreamCtor,
         gunzipFallback,
-        cache,
-        dictHash,
+        preloadedBuffers,
+        fetchedBuffers,
         () => {
           usedCache = true
         },
@@ -560,9 +664,8 @@ export async function buildBrowserTokenizer(
 
   const { assetDicPath, hash } = await resolveDictionaryTarget(dicPath, fetchImpl, cache, options.dictHash)
 
-  if (cache && hash) {
-    trackCacheOp(cache.syncActiveHashAndPrune(hash))
-  }
+  const preloaded = cache && hash ? await cache.getMany(hash, KUROMOJI_DICT_FILES) : undefined
+  const fetchedBuffers = cache && hash ? new Map<string, ArrayBuffer>() : undefined
 
   try {
     const { tokenizer } = await loadTokenizerFromPath(
@@ -570,9 +673,20 @@ export async function buildBrowserTokenizer(
       fetchImpl,
       decompressionStreamCtor,
       gunzipFallback,
-      cache,
-      hash,
+      preloaded?.buffers,
+      fetchedBuffers,
     )
+    if (cache && hash && preloaded && fetchedBuffers) {
+      const pruneAndSetActiveHash = preloaded.activeHash !== hash
+      if (pruneAndSetActiveHash || fetchedBuffers.size > 0 || preloaded.invalidKeys.length > 0) {
+        trackCacheOp(
+          cache.commitHashBuffers(hash, fetchedBuffers, {
+            pruneAndSetActiveHash,
+            deleteKeys: preloaded.invalidKeys,
+          }),
+        )
+      }
+    }
     return tokenizer
   } catch (failure) {
     const { err, usedCache } = failure as { err: unknown; usedCache: boolean }

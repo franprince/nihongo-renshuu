@@ -64,12 +64,20 @@ function getWorker(): Worker {
   return worker
 }
 
+const DICT_HASH_RE = /^[a-f0-9]{8,64}$/i
+
+function getReaderDictHash(): string | undefined {
+  const hash = process.env.NEXT_PUBLIC_READER_DICT_HASH
+  return typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
+}
+
 function send(
   message: { text?: string; convert?: string; lexicon?: boolean; imeCommonUrl?: string },
   target?: Worker,
 ): Promise<Reply> {
   const id = nextId++
-  const dicPath = new URL('/reader/dict/', location.href).href
+  const dictHash = getReaderDictHash()
+  const dicPath = new URL(dictHash ? `/reader/dict/${dictHash}/` : '/reader/dict/', location.href).href
   return new Promise((resolve, reject) => {
     let instance: Worker
     try {
@@ -83,7 +91,7 @@ function send(
     }, requestTimeoutMs)
     pending.set(id, { resolve, reject, timer })
     try {
-      instance.postMessage({ id, dicPath, ...message })
+      instance.postMessage({ id, dicPath, ...(dictHash ? { dictHash } : {}), ...message })
     } catch (err) {
       failWorker(err instanceof Error ? err : new Error(String(err)))
     }
