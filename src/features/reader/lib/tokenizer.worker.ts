@@ -1,16 +1,23 @@
-import kuromoji, { type IpadicFeatures, type Tokenizer } from 'kuromoji'
+import kuromoji from 'kuromoji'
 import { convert, type Lexicon } from './convert'
 import type { RawWord } from './dictionary'
-import { buildBrowserTokenizer } from './dictionary-loader'
+import {
+  buildBrowserTokenizerWithHash,
+  readCachedLexiconIndex,
+  writeCachedLexiconIndex,
+  type BrowserTokenizerResult,
+} from './dictionary-loader'
 import {
   commonWords,
   commonWordsFromTuples,
   kuromojiLexiconAsync,
+  kuromojiLexiconFromIndex,
+  kuromojiLexiconWithIndexAsync,
   type CommonWords,
   type CommonWordTuple,
 } from './lexicon'
 
-let tokenizer: Promise<Tokenizer<IpadicFeatures>> | undefined
+let tokenizer: Promise<BrowserTokenizerResult> | undefined
 let lexicon: Promise<Lexicon> | undefined
 
 function isRemoteDicPath(dicPath: string): boolean {
@@ -20,9 +27,11 @@ function isRemoteDicPath(dicPath: string): boolean {
 function build(dicPath: string) {
   tokenizer ??= (
     isRemoteDicPath(dicPath)
-      ? buildBrowserTokenizer(dicPath)
-      : new Promise<Tokenizer<IpadicFeatures>>((resolve, reject) =>
-          kuromoji.builder({ dicPath }).build((err, t) => (err ? reject(err) : resolve(t))),
+      ? buildBrowserTokenizerWithHash(dicPath)
+      : new Promise<BrowserTokenizerResult>((resolve, reject) =>
+          kuromoji.builder({ dicPath }).build((err, t) =>
+            err ? reject(err) : resolve({ tokenizer: t, dictHash: undefined }),
+          ),
         )
   ).catch((err) => {
     tokenizer = undefined
@@ -61,8 +70,35 @@ function buildLexicon(dicPath: string, imeCommonUrl?: string) {
     if (!imeCommonUrl) {
       return Promise.reject(new Error('IME common words URL is required to initialize conversion'))
     }
-    lexicon = Promise.all([build(dicPath), loadCommonWords(imeCommonUrl)])
-      .then(([t, common]) => kuromojiLexiconAsync(t, common))
+    const commonPromise = loadCommonWords(imeCommonUrl)
+    // Prevent unhandled rejection if build(dicPath) rejects before commonPromise is awaited.
+    commonPromise.catch(() => undefined)
+    lexicon = build(dicPath)
+      .then(async ({ tokenizer: t, dictHash }) => {
+        const [common, cachedIndex] = await Promise.all([
+          commonPromise,
+          dictHash ? readCachedLexiconIndex(dictHash) : Promise.resolve(undefined),
+        ])
+        if (cachedIndex) {
+          try {
+            return kuromojiLexiconFromIndex(t, cachedIndex, common)
+          } catch {
+            // Fall back to scanning IPADIC if the cached index cannot be hydrated.
+          }
+        }
+        if (dictHash) {
+          const { lexicon: built, serializeIndex } = await kuromojiLexiconWithIndexAsync(t, common)
+          setTimeout(() => {
+            try {
+              void writeCachedLexiconIndex(dictHash, serializeIndex())
+            } catch {
+              // Cache writeback is best-effort and must not disrupt worker execution.
+            }
+          }, 0)
+          return built
+        }
+        return kuromojiLexiconAsync(t, common)
+      })
       .catch((err) => {
         lexicon = undefined
         throw err
@@ -89,7 +125,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       self.postMessage({ id, phrases: kana ? convert(kana, lex) : [] })
       return
     }
-    const t = await build(dicPath)
+    const { tokenizer: t } = await build(dicPath)
     self.postMessage({ id, tokens: text === undefined ? [] : t.tokenize(text) })
   } catch (err) {
     if (isLexiconRequest) lexicon = undefined
