@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { NextRequest } from "next/server"
 import nextConfig from "../../../next.config.mjs"
 import { config, proxy } from "../../../proxy"
+import { publishWordsets } from "../../../scripts/publish-wordsets"
+import type { WordsetManifest } from "../japanese/wordsets/build"
 import {
     buildContentSecurityPolicy,
     CSP_HEADER,
@@ -9,6 +14,8 @@ import {
     getVerifiedCspNonce,
     NONCE_HEADER,
 } from "../csp"
+
+const ROOT = path.resolve(import.meta.dir, "../../..")
 
 const setNodeEnv = (value: string | undefined) => {
     const env = process.env as Record<string, string | undefined>
@@ -82,8 +89,11 @@ describe("per-request nonce-based CSP and proxy", () => {
             "/api/nonexistent-csp-check",
             "/reader",
             "/reader/nonexistent-csp-check",
+            "/reader/dict/nonexistent-csp-check",
+            "/reader/dict/other.json",
             "/fonts/nonexistent-csp-check",
             "/wordsets/nonexistent-csp-check",
+            "/wordsets/manifest.bin",
         ]) {
             expect(route.test(path)).toBe(true)
         }
@@ -103,11 +113,61 @@ describe("per-request nonce-based CSP and proxy", () => {
             "/wordsets/manifest.json",
             `/wordsets/en-${"a".repeat(64)}.json`,
             `/wordsets/es-mobile-${"0".repeat(64)}.json`,
+            `/wordsets/en-${"a".repeat(64)}.bin`,
+            `/wordsets/en-mobile-${"b".repeat(64)}.bin`,
+            `/wordsets/es-${"c".repeat(64)}.bin`,
+            `/wordsets/es-mobile-${"0".repeat(64)}.bin`,
+            "/reader/dict/manifest.json",
             "/reader/dict/base.dat.gz",
             "/reader/data/kanji.json",
             "/reader/data/strokes/0.json",
         ]) {
             expect(route.test(path)).toBe(false)
+        }
+    })
+
+    it("excludes every published wordset and reader dictionary asset listed in manifests", async () => {
+        expect(config.matcher).toHaveLength(1)
+        const source = config.matcher[0]
+        if (typeof source !== "string") throw new Error("Expected a path-only matcher")
+        const route = new RegExp(`^${source}$`)
+
+        const wordsetsManifestPath = path.join(ROOT, "public/wordsets/manifest.json")
+        let wordsetsManifest: WordsetManifest
+        if (existsSync(wordsetsManifestPath)) {
+            wordsetsManifest = JSON.parse(readFileSync(wordsetsManifestPath, "utf8")) as WordsetManifest
+        } else {
+            const tempDir = mkdtempSync(path.join(tmpdir(), "wordsets-proxy-matcher-"))
+            try {
+                wordsetsManifest = await publishWordsets(tempDir, path.join(ROOT, "data"))
+            } finally {
+                rmSync(tempDir, { recursive: true, force: true })
+            }
+        }
+
+        const dictManifestPath = path.join(ROOT, "public/reader/dict/manifest.json")
+        const dictManifest = JSON.parse(readFileSync(dictManifestPath, "utf8")) as {
+            basePath: string
+            files: string[]
+        }
+
+        const publishedWordsetPaths = ["/wordsets/manifest.json"]
+        for (const dataset of Object.values(wordsetsManifest.datasets)) {
+            publishedWordsetPaths.push(dataset.url)
+            if (dataset.mobile) {
+                publishedWordsetPaths.push(dataset.mobile.url)
+            }
+        }
+        expect(publishedWordsetPaths.length).toBeGreaterThanOrEqual(5)
+
+        const publishedDictPaths = [
+            "/reader/dict/manifest.json",
+            ...dictManifest.files.map(file => `${dictManifest.basePath}${file}`),
+        ]
+        expect(dictManifest.files.length).toBeGreaterThan(0)
+
+        for (const assetPath of [...publishedWordsetPaths, ...publishedDictPaths]) {
+            expect(route.test(assetPath)).toBe(false)
         }
     })
 
