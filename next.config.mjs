@@ -1,28 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
-const DICT_HASH_RE = /^[a-f0-9]{8,64}$/i;
-
-function readReaderDictHash() {
-    try {
-        const manifestPath = fileURLToPath(new URL("./public/reader/dict/manifest.json", import.meta.url));
-        if (!existsSync(manifestPath)) return "";
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-        return typeof manifest?.hash === "string" && DICT_HASH_RE.test(manifest.hash) ? manifest.hash : "";
-    } catch {
-        return "";
-    }
-}
-
-const readerDictHash = readReaderDictHash();
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: "standalone",
     poweredByHeader: false,
-    env: {
-        NEXT_PUBLIC_READER_DICT_HASH: readerDictHash,
-    },
     experimental: {
         turbopackChunking: {
             minChunkSize: 10000,

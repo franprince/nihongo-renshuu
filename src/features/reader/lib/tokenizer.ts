@@ -39,6 +39,7 @@ export function setTokenizerTimeoutForTests(ms?: number) {
 
 /** Terminates and clears the cached worker (for tests). */
 export function resetTokenizerForTests() {
+  configuredDictHash = undefined
   failWorker(new Error('Text analyzer worker reset'))
 }
 
@@ -65,8 +66,15 @@ function getWorker(): Worker {
 }
 
 const DICT_HASH_RE = /^[a-f0-9]{8,64}$/i
+let configuredDictHash: string | undefined
+
+/** Configures the pre-resolved Kuromoji dictionary hash for the worker. */
+export function setReaderDictHash(hash?: string) {
+  configuredDictHash = typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
+}
 
 function getReaderDictHash(): string | undefined {
+  if (configuredDictHash) return configuredDictHash
   const hash = process.env.NEXT_PUBLIC_READER_DICT_HASH
   return typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
 }
