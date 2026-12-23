@@ -1,3 +1,38 @@
+# [3.32.0](https://github.com/franprince/nihongo-renshuu/compare/v3.31.0...v3.32.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **a11y:** add bottom scroll padding to ScrollCueContainer ([60b7e34](https://github.com/franprince/nihongo-renshuu/commit/60b7e34b51e60f05d102a36efc1889ac597c5808))
+* **a11y:** allow SessionProgress flex row to wrap on narrow viewports ([9b83afc](https://github.com/franprince/nihongo-renshuu/commit/9b83afcc201d0e4f6fad9e9ee7a3fad43cdfdd9e))
+* **kanji:** align kanji readings with JMdict common words and curated overrides ([8d9c12b](https://github.com/franprince/nihongo-renshuu/commit/8d9c12b5cf71b701d3990bc9ce7ab860e6060ce9))
+* **kanji:** align review header with words and match distractors by JLPT level ([1f6901b](https://github.com/franprince/nihongo-renshuu/commit/1f6901b9381b7db87ba7b8b8d1dd99a43ccfa62f))
+* **reader:** clear kanji state on text changes while preserving deep links ([ffa95b1](https://github.com/franprince/nihongo-renshuu/commit/ffa95b17712d6ee32e89da1c8b18c600ff96367b))
+* **reader:** reset input mode to auto on chip selection ([176d99f](https://github.com/franprince/nihongo-renshuu/commit/176d99f9725abf2ccd064cbbc9f5face73facf43))
+* **reader:** restore focus across lyrics kanji panel and word details toggles ([6e70947](https://github.com/franprince/nihongo-renshuu/commit/6e7094709f7f128f705056ee319cd12ca7e8d768))
+* **review-deck:** guard dialog review launch and reconcile mid-review deck edits ([2695383](https://github.com/franprince/nihongo-renshuu/commit/26953831fe4604c685f0488aa52f82e68715b329))
+* **security:** narrow proxy matcher exclusions and validate layout CSP nonce ([11712dd](https://github.com/franprince/nihongo-renshuu/commit/11712dd12f01e27f087a1655b434395b4958ea4d))
+* **theme-switcher:** make theme popover responsive with wrapped descriptions ([2f379b1](https://github.com/franprince/nihongo-renshuu/commit/2f379b1a3b79829182e3a00de22fe565e0899300))
+* **ui:** remove children dependency from ScrollCueContainer observer effect ([e33f6e8](https://github.com/franprince/nihongo-renshuu/commit/e33f6e814e272e1e918be494653d774da94f6a44))
+
+
+### Features
+
+* **analyzer:** dock scrolled study bridge at bottom and hoist kanji practice link ([4c1073d](https://github.com/franprince/nihongo-renshuu/commit/4c1073d52d11d7a14e374828028c7d0d8ea201f6))
+* **words:** scope beginner preset to basic gojūon hiragana rows ([1bce3a9](https://github.com/franprince/nihongo-renshuu/commit/1bce3a960c63980d25e95fb932f4465823a71100))
+
+
+### Performance Improvements
+
+* **fonts:** subset core CJK WOFF2 fonts at build time and defer extended CSS on /words ([4cf6c19](https://github.com/franprince/nihongo-renshuu/commit/4cf6c19c5ae0046d22398afa886b64c7abb6b801))
+* **reader:** check OriginCache before checkRateLimit in Reader API routes ([c28d547](https://github.com/franprince/nihongo-renshuu/commit/c28d5478fd3a88c8ee3268607e13985a21530682))
+* **reader:** emit gloss batch digests in meta.json and validate glosses lazily ([553f646](https://github.com/franprince/nihongo-renshuu/commit/553f6462d29e54c6f49ae4ed2662d7d1ea37b3b4))
+* **reader:** load prebuilt compact IME lexicon directly in tokenizer worker ([cf08567](https://github.com/franprince/nihongo-renshuu/commit/cf08567bf485ef455a8bda300a820bcfaba724cc))
+* **reader:** offload dictionary JSON parsing to Web Worker with batched streaming ([95843d7](https://github.com/franprince/nihongo-renshuu/commit/95843d7bfa34642a3888c6dd65499999df385aed))
+* **reader:** progressive chunked word-card rendering with stable keys ([ed20089](https://github.com/franprince/nihongo-renshuu/commit/ed20089cfc874960ec6223f2b0384f8518b06289))
+* **reader:** trim Kuromoji padding, serve immutable dict assets, and cache buffers in IndexedDB ([970d3c9](https://github.com/franprince/nihongo-renshuu/commit/970d3c9118d6f5ead4bf83f4d98fc8e871f622b7))
+* **wordsets:** defer desktop full wordset and serve compact-bin-v1 directly ([555281f](https://github.com/franprince/nihongo-renshuu/commit/555281ff4ba6d362f17b3f5a6f9de013c656b00d))
+
 # [3.31.0](https://github.com/franprince/nihongo-renshuu/compare/v3.30.0...v3.31.0) (2026-12-22)
 
 
