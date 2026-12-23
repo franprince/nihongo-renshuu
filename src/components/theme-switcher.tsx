@@ -103,7 +103,7 @@ export function ThemeSwitcher() {
           id={panelId}
           role="dialog"
           aria-label={prefix}
-          className="absolute right-0 top-full z-[110] mt-1.5 max-h-[75dvh] w-[344px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg sm:w-[376px]"
+          className="absolute right-0 top-full z-[110] mt-1.5 max-h-[75dvh] w-[min(440px,calc(100vw-2rem))] overflow-y-auto rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg"
           onKeyDown={event => {
             event.stopPropagation()
             if (event.key === "Escape") {
@@ -118,7 +118,7 @@ export function ThemeSwitcher() {
               <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {t(group.titleKey)}
               </p>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {group.options.map(option => {
                   const swatch = THEME_SWATCHES[option]
                   return (
@@ -131,10 +131,10 @@ export function ThemeSwitcher() {
                         setOpen(false)
                         triggerRef.current?.focus()
                       }}
-                      className="flex min-h-11 w-full flex-col justify-center rounded-lg border border-transparent px-2.5 py-1.5 text-left transition-colors hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary"
+                      className="flex min-h-11 w-full flex-col justify-start rounded-lg border border-transparent px-2.5 py-1.5 text-left transition-colors hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary"
                     >
                       <span className="flex w-full items-center justify-between gap-1.5">
-                        <span className="min-w-0 truncate text-xs font-semibold leading-tight">
+                        <span className="min-w-0 text-xs font-semibold leading-tight">
                           {t(`themes.${option}.label`)}
                         </span>
                         <span aria-hidden="true" data-theme-swatches={option} className="flex shrink-0 items-center gap-1">
@@ -152,7 +152,7 @@ export function ThemeSwitcher() {
                           />
                         </span>
                       </span>
-                      <span className="mt-0.5 block w-full truncate text-[11px] text-muted-foreground">
+                      <span className="mt-0.5 block w-full text-[11px] leading-snug text-muted-foreground">
                         {t(`themes.${option}.description`)}
                       </span>
                     </button>

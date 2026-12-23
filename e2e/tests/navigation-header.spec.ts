@@ -143,4 +143,83 @@ test.describe('Header module navigation, theme trigger, and stacked subtitles', 
             })
         }).toBe(true)
     })
+
+    test('renders all 11 theme labels and descriptions without clipping across en, es, and ja on desktop and mobile', async ({ page }) => {
+        const viewports = [
+            { name: 'desktop', width: 1440, height: 900, expectedColumns: 2 },
+            { name: 'mobile', width: 390, height: 844, expectedColumns: 1 },
+        ] as const
+        const locales = [
+            { code: 'en', dict: en },
+            { code: 'es', dict: es },
+            { code: 'ja', dict: ja },
+        ] as const
+
+        await page.goto('/')
+
+        for (const locale of locales) {
+            await page.evaluate(lang => {
+                localStorage.setItem('kana-words-lang', lang)
+            }, locale.code)
+            await page.reload()
+
+            for (const viewport of viewports) {
+                await page.setViewportSize({ width: viewport.width, height: viewport.height })
+
+                const trigger = page.getByRole('button', {
+                    name: `${locale.dict['themes.prefix']}: ${locale.dict['themes.notebook.label']}`,
+                    exact: true,
+                })
+                await expect(trigger).toBeVisible()
+                await trigger.click()
+
+                const dialog = page.getByRole('dialog', { name: locale.dict['themes.prefix'], exact: true })
+                await expect(dialog).toBeVisible()
+
+                const measurements = await dialog.evaluate(panel => {
+                    const panelRect = panel.getBoundingClientRect()
+                    const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>('button'))
+                    const clipped: Array<{ text: string; scrollWidth: number; clientWidth: number }> = []
+
+                    for (const button of buttons) {
+                        const textNodes = Array.from(
+                            button.querySelectorAll<HTMLElement>(':scope > span > span:first-child, :scope > span:last-child'),
+                        )
+                        for (const node of textNodes) {
+                            if (node.scrollWidth > node.clientWidth) {
+                                clipped.push({
+                                    text: node.textContent?.trim() ?? '',
+                                    scrollWidth: node.scrollWidth,
+                                    clientWidth: node.clientWidth,
+                                })
+                            }
+                        }
+                    }
+
+                    const firstGrid = panel.querySelector<HTMLElement>('.grid')
+                    const columnCount = firstGrid
+                        ? getComputedStyle(firstGrid).gridTemplateColumns.split(' ').filter(Boolean).length
+                        : 0
+
+                    return {
+                        buttonCount: buttons.length,
+                        clipped,
+                        columnCount,
+                        left: panelRect.left,
+                        right: panelRect.right,
+                        viewportWidth: window.innerWidth,
+                    }
+                })
+
+                expect(measurements.buttonCount, `${locale.code} ${viewport.name}`).toBe(11)
+                expect(measurements.columnCount, `${locale.code} ${viewport.name}`).toBe(viewport.expectedColumns)
+                expect(measurements.left, `${locale.code} ${viewport.name}`).toBeGreaterThanOrEqual(0)
+                expect(measurements.right, `${locale.code} ${viewport.name}`).toBeLessThanOrEqual(measurements.viewportWidth)
+                expect(measurements.clipped, `${locale.code} ${viewport.name}`).toEqual([])
+
+                await page.keyboard.press('Escape')
+                await expect(dialog).toBeHidden()
+            }
+        }
+    })
 })

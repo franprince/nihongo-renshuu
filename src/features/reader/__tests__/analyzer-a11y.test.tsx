@@ -85,7 +85,6 @@ beforeAll(() => {
   }
   vi.stubGlobal('Worker', MockTokenizerWorker)
   resetTokenizerForTests()
-  vi.spyOn(dictionary, 'getImeCommonWords').mockResolvedValue([])
   vi.spyOn(dictionary, 'getKanji').mockImplementation((char) => char === '日' ? {
     char, meanings: ['day', 'sun', 'Japan'], onyomi: ['ニチ'], kunyomi: ['ひ'], strokeCount: 4, grade: 1, jlpt: 'N5',
   } : undefined)

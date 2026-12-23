@@ -4,7 +4,8 @@ import dynamic from 'next/dynamic'
 import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
-import { BookOpen, ClipboardPaste, Clock, ExternalLink, LoaderCircle, Music, PanelRightClose, RotateCcw, X } from 'lucide-react'
+import { focusFirstAvailableTarget } from "@/lib/a11y/focus"
+import { BookOpen, ChevronDown, ClipboardPaste, Clock, ExternalLink, LoaderCircle, Music, PanelRightClose, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useReaderI18n, type ReaderTranslationKey } from './i18n'
 import { writeJson } from '@/lib/safe-storage'
@@ -51,6 +52,7 @@ import {
 import { tokenize, warmUp } from './lib/tokenizer'
 import type { TranslationErrorCode } from './lib/translationTypes'
 import { createDebouncedUrlSync, parseMode, type Mode } from './lib/url-sync'
+import { assignWordCardKeys, isSamePassageEdit, WORD_CARD_BATCH_SIZE } from './lib/word-cards'
 
 const KanjiSheet = dynamic(
   () => import('./components/KanjiSheet').then((m) => m.KanjiSheet),
@@ -198,6 +200,12 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   // Song mode can fold the kanji panel away to give the lyrics the full width.
   const [kanjiOpen, setKanjiOpen] = useState(DEFAULT_KANJI_OPEN)
   const [selected, setSelected] = useState<number>()
+  const [visibleWordCount, setVisibleWordCount] = useState(WORD_CARD_BATCH_SIZE)
+  const lastAnalyzedTextRef = useRef<string | undefined>(undefined)
+  const pendingScrollIndexRef = useRef<number | undefined>(undefined)
+  const pendingFocusWordIndexRef = useRef<number | undefined>(undefined)
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null)
+  const showMoreButtonRef = useRef<HTMLButtonElement>(null)
   const [options, setOptions] = useState<DisplayOptions>(DEFAULT_DISPLAY_OPTIONS)
   const [history, setHistory] = useState<string[]>(DEFAULT_HISTORY)
   const [chipTab, setChipTab] = useState<'examples' | 'recent'>('recent')
@@ -265,15 +273,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setBootAttempt((n) => n + 1)
   }
 
+  const closeKanji = useCallback(() => {
+    setKanji(undefined)
+    setLinkKanji(undefined)
+  }, [])
+
+  const hasInput = Boolean(text.trim())
   const handleModeChange = useCallback((next: Mode) => {
     changeSource.current = 'discrete'
     setMode(next)
-  }, [])
+    if (hasInput) closeKanji()
+  }, [closeKanji, hasInput])
 
   const selectDiscreteText = useCallback((next: string) => {
     changeSource.current = 'discrete'
+    closeKanji()
     setText(next)
-  }, [])
+  }, [closeKanji])
 
   const updateOptions = useCallback((next: DisplayOptions) => {
     setOptions(next)
@@ -410,6 +426,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           if (controller.signal.aborted) return
           setSpotify({ status: 'done', link: spotifyLink, ...info })
           changeSource.current = 'discrete'
+          closeKanji()
           setText(info.title)
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -426,12 +443,18 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
         }
       })
     return () => controller.abort()
-  }, [spotifyLink, spotifyRetry])
+  }, [spotifyLink, spotifyRetry, closeKanji])
+
+  const latestTextRef = useRef(text)
+  useEffect(() => {
+    latestTextRef.current = text
+  }, [text])
 
   const lyricsRequest = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => lyricsRequest.current?.abort(), [])
   const handleTextChange = useCallback((next: string, source: TextChangeSource = 'typing') => {
     changeSource.current = source
+    closeKanji()
     setText(next)
     const trimmed = next.trim()
     if (!trimmed) {
@@ -450,12 +473,19 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
         )
       }
     }
-  }, [])
+  }, [closeKanji])
+  const handleChipSelect = useCallback((value: string) => {
+    if (mode !== 'auto') handleModeChange('auto')
+    handleTextChange(value, 'discrete')
+  }, [mode, handleModeChange, handleTextChange])
   const dismissSpotify = useCallback(() => {
     lyricsRequest.current?.abort()
     setSpotify(undefined)
-    if (spotifyLink) setText('')
-  }, [spotifyLink])
+    if (spotifyLink) {
+      closeKanji()
+      setText('')
+    }
+  }, [spotifyLink, closeKanji])
   const requestLyrics = (link: SpotifyLink, requestedFrom: string) => {
     lyricsRequest.current?.abort()
     const controller = new AbortController()
@@ -474,12 +504,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           if (controller.signal.aborted) return
           update(text ? { status: 'done', text } : { status: 'missing' })
           // Swap the current text for the lyrics unless the visitor has edited it again meanwhile.
-          if (text) {
-            setText((current) => {
-              if (current.trim() !== requestedFrom) return current
-              changeSource.current = 'discrete'
-              return text
-            })
+          if (text && latestTextRef.current.trim() === requestedFrom) {
+            changeSource.current = 'discrete'
+            closeKanji()
+            setText(text)
           }
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -536,10 +564,14 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   // Analyze shortly after typing stops; discrete actions run immediately once assets are ready.
   useEffect(() => {
     const id = ++run.current
-    if (suppressAnalysis) return
+    if (suppressAnalysis) {
+      lastAnalyzedTextRef.current = undefined
+      return
+    }
     if (!dictVersion || (resolved !== 'english' && !tokenizerReady)) return
     let cancelled = false
-    const delay = changeSource.current === 'discrete' ? 0 : 280
+    const sourceKind = changeSource.current
+    const delay = sourceKind === 'discrete' ? 0 : 280
     const timer = setTimeout(async () => {
       if (cancelled || id !== run.current) return
       setBusy(true)
@@ -572,6 +604,15 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           }
         }
         if (!cancelled && id === run.current) {
+          if (next.kind === 'analysis' && !next.lyrics) {
+            if (!isSamePassageEdit(lastAnalyzedTextRef.current, next.text, sourceKind)) {
+              setVisibleWordCount(WORD_CARD_BATCH_SIZE)
+            }
+            lastAnalyzedTextRef.current = next.text
+          } else {
+            lastAnalyzedTextRef.current = undefined
+            setVisibleWordCount(WORD_CARD_BATCH_SIZE)
+          }
           setResult(next)
           setAnalysisError(undefined)
           setSelected(undefined)
@@ -690,32 +731,53 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     return () => clearTimeout(timer)
   }, [hydratedSynced, input, suppressAnalysis])
 
+  const words = useMemo(
+    () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
+    [result],
+  )
+  const keyedWords = useMemo(() => assignWordCardKeys(words), [words])
+  const visibleWords = useMemo(() => keyedWords.slice(0, visibleWordCount), [keyedWords, visibleWordCount])
+  const remainingWordCount = Math.max(0, keyedWords.length - visibleWords.length)
+
   const selectWord = useCallback((index: number) => {
     setSelected(index)
-    document.getElementById(`word-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [])
+    const existing = document.getElementById(`word-${index}`)
+    if (existing) {
+      pendingScrollIndexRef.current = undefined
+      existing.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
+    const wordPosition = words.findIndex((w) => w.index === index)
+    if (wordPosition !== -1) {
+      pendingScrollIndexRef.current = index
+      setVisibleWordCount((current) => Math.max(current, wordPosition + 1))
+    }
+  }, [words])
   const toggleSelected = useCallback((index: number) => {
     setSelected((current) => (current === index ? undefined : index))
   }, [])
+  const showKanjiButtonRef = useRef<HTMLButtonElement | null>(null)
+  const hideKanjiButtonRef = useRef<HTMLButtonElement | null>(null)
+  const pendingKanjiPanelFocusRef = useRef<'show' | 'hide' | null>(null)
+
   const openKanji = useCallback((char: string) => {
+    pendingKanjiPanelFocusRef.current = null
     setKanji(char)
     updateKanjiOpen(true)
   }, [updateKanjiOpen])
-  const showKanjiPanel = useCallback(() => updateKanjiOpen(true), [updateKanjiOpen])
-  const hideKanjiPanel = useCallback(() => updateKanjiOpen(false), [updateKanjiOpen])
-  const closeKanji = useCallback(() => {
-    setKanji(undefined)
-    setLinkKanji(undefined)
-  }, [])
+  const showKanjiPanel = useCallback(() => {
+    pendingKanjiPanelFocusRef.current = 'hide'
+    updateKanjiOpen(true)
+  }, [updateKanjiOpen])
+  const hideKanjiPanel = useCallback(() => {
+    pendingKanjiPanelFocusRef.current = 'show'
+    updateKanjiOpen(false)
+  }, [updateKanjiOpen])
   const closeStandaloneKanji = useCallback(() => {
     closeKanji()
     textarea.current?.focus()
   }, [closeKanji])
 
-  const words = useMemo(
-    () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
-    [result],
-  )
   const sentenceTranscriptions = result?.kind === 'analysis' ? result.transcriptions : undefined
   const loading = !loadError && ((needsCore && !meta) || (needsKanji && !kanjiReady) || (needsTokenizer && !tokenizerReady))
   const showInputSpinner = loading || busy || spotifyView?.status === 'loading'
@@ -727,6 +789,70 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   // Unsuppressed input with no result or error yet is waiting on the dictionary, the tokenizer, the debounce or the analysis itself.
   const showAnalysisLoading = !suppressAnalysis && !result && !loadError && !visibleAnalysisError
   const announce = useAnnounce()
+
+  const handleShowMoreWords = useCallback(() => {
+    const currentVisible = Math.min(visibleWordCount, keyedWords.length)
+    const nextVisible = Math.min(keyedWords.length, currentVisible + WORD_CARD_BATCH_SIZE)
+    if (nextVisible >= keyedWords.length && document.activeElement === showMoreButtonRef.current) {
+      pendingFocusWordIndexRef.current = keyedWords[currentVisible]?.segment.index
+    }
+    setVisibleWordCount(nextVisible)
+    announce(t('reader.words.showingCount', { shown: nextVisible, total: keyedWords.length }))
+  }, [announce, keyedWords, t, visibleWordCount])
+
+  const shouldObserveMoreWords = result?.kind === 'analysis' && !lyrics && remainingWordCount > 0
+  useEffect(() => {
+    if (!shouldObserveMoreWords || typeof IntersectionObserver === 'undefined') return
+    const sentinel = loadMoreSentinelRef.current
+    if (!sentinel) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleWordCount((current) => Math.min(keyedWords.length, current + WORD_CARD_BATCH_SIZE))
+        }
+      },
+      { rootMargin: '200px 0px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [shouldObserveMoreWords, keyedWords.length])
+
+  useEffect(() => {
+    const targetIndex = pendingScrollIndexRef.current
+    if (targetIndex === undefined) return
+    const el = document.getElementById(`word-${targetIndex}`)
+    if (!el) return
+    pendingScrollIndexRef.current = undefined
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    let done = false
+    const recenterIfNeeded = () => {
+      if (done) return
+      done = true
+      window.removeEventListener('scrollend', recenterIfNeeded)
+      const rect = el.getBoundingClientRect()
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    }
+    window.addEventListener('scrollend', recenterIfNeeded, { once: true })
+    const fallback = setTimeout(recenterIfNeeded, 700)
+    return () => {
+      done = true
+      clearTimeout(fallback)
+      window.removeEventListener('scrollend', recenterIfNeeded)
+    }
+  }, [visibleWordCount, selected, keyedWords])
+
+  useEffect(() => {
+    const focusIndex = pendingFocusWordIndexRef.current
+    if (focusIndex === undefined) return
+    const el = document.getElementById(`word-${focusIndex}`)
+    if (!el) return
+    pendingFocusWordIndexRef.current = undefined
+    el.setAttribute('tabindex', '-1')
+    el.focus()
+    el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
+  }, [visibleWordCount, keyedWords])
   const noMatches = result?.kind === 'english' && result.words.length === 0
   useEffect(() => {
     if (noMatches) {
@@ -817,10 +943,32 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     )
   }
 
+  const [studyDockActive, setStudyDockActive] = useState(false)
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
 
+  useEffect(() => {
+    if (!wide || !lyrics || !hasResults || !panelKanji || noMatches) {
+      pendingKanjiPanelFocusRef.current = null
+      return
+    }
+    const intent = pendingKanjiPanelFocusRef.current
+    if (!intent) return
+
+    if (intent === 'show' && folded) {
+      pendingKanjiPanelFocusRef.current = null
+      focusFirstAvailableTarget(showKanjiButtonRef, { includeMainFallback: true })
+    } else if (intent === 'hide' && !folded) {
+      pendingKanjiPanelFocusRef.current = null
+      focusFirstAvailableTarget(hideKanjiButtonRef, { includeMainFallback: true })
+    }
+  }, [wide, lyrics, hasResults, panelKanji, noMatches, folded])
+
+  useEffect(() => () => {
+    pendingKanjiPanelFocusRef.current = null
+  }, [])
+
   return (
-    <div className="reader" lang={lang}>
+    <div className={`reader ${studyDockActive ? 'pb-24 sm:pb-20' : ''}`} lang={lang}>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           {lang !== 'ja' && <p lang="ja" className="font-hand text-lg text-primary">ルビ · 読む</p>}
@@ -918,7 +1066,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 <button
                   key={ex.value}
                   type="button"
-                  onClick={() => handleTextChange(ex.value, 'discrete')}
+                  onClick={() => handleChipSelect(ex.value)}
                   className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary"
                 >
                   {showingRecent && <Clock className="size-3 shrink-0" />}
@@ -1090,7 +1238,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             </>
           )}
 
-          <StudyBridgeBar fromModule={fromModule} onNavigate={onNavigate} />
+          <StudyBridgeBar
+            fromModule={fromModule}
+            onNavigate={onNavigate}
+            onDockActiveChange={setStudyDockActive}
+          />
       </div>
 
       {hasResults && (
@@ -1109,11 +1261,12 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   onSelect={toggleSelected}
                   onRetryTranslation={retryTranslation}
                   onShowKanji={wide && folded && panelKanji ? showKanjiPanel : undefined}
+                  showKanjiButtonRef={showKanjiButtonRef}
                   onKanji={openKanji}
                 />
               )}
 
-              {result?.kind === 'analysis' && !lyrics && words.length > 0 && (
+              {result?.kind === 'analysis' && !lyrics && keyedWords.length > 0 && (
                 <section aria-labelledby="reader-words">
                   <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border pb-2.5">
                     <h2 id="reader-words" className="font-hand text-2xl font-semibold">{t('reader.words')}</h2>
@@ -1121,12 +1274,25 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     <KanjiHint wide={wide} />
                   </div>
                   <div className="grid gap-4 md:grid-cols-2">
-                    {words.map((s) => (
-                      <div key={`${s.index}-${s.surface}`} id={`word-${s.index}`} className="scroll-mt-20">
+                    {visibleWords.map(({ segment: s, key }) => (
+                      <div key={key} id={`word-${s.index}`} className={`scroll-mt-20 ${selected === s.index ? '' : 'reader-word-card'}`}>
                         <SegmentCard segment={s} onKanji={setKanji} highlighted={selected === s.index} />
                       </div>
                     ))}
                   </div>
+                  {remainingWordCount > 0 && (
+                    <div ref={loadMoreSentinelRef} className="mt-5 flex justify-center">
+                      <button
+                        ref={showMoreButtonRef}
+                        type="button"
+                        onClick={handleShowMoreWords}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-5 py-2 text-sm font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+                      >
+                        <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+                        <span>{t('reader.words.showMore', { remaining: remainingWordCount })}</span>
+                      </button>
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -1186,7 +1352,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[15px] text-primary">漢字</span>}
                   </div>
                   {lyrics && (
-                    <IconButton label={t('reader.hideKanjiPanel')} onClick={hideKanjiPanel}>
+                    <IconButton ref={hideKanjiButtonRef} label={t('reader.hideKanjiPanel')} onClick={hideKanjiPanel}>
                       <PanelRightClose className="size-4" />
                     </IconButton>
                   )}

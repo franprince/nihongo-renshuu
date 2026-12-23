@@ -2,13 +2,15 @@ import { test, expect } from "@playwright/test"
 import { validateManifest } from "../../src/lib/japanese/wordsets/build"
 
 for (const language of ["en", "es"]) {
-    test(`${language} static download persists and a repeat visit only checks metadata`, async ({ page }) => {
+    test(`${language} cold desktop load fetches starter binary tier only, persists it, and repeat visit only checks metadata`, async ({ page }) => {
         await page.addInitScript(lang => localStorage.setItem("kana-words-lang", lang), language)
-        const assets: string[] = []
+        const starterAssets: string[] = []
+        const fullAssets: string[] = []
         let manifests = 0
         page.on("request", request => {
             const url = new URL(request.url())
-            if (/\/wordsets\/(en|es)-[a-f0-9]{64}\.json$/.test(url.pathname)) assets.push(url.pathname)
+            if (/\/wordsets\/(en|es)-mobile-[a-f0-9]{64}\.bin$/.test(url.pathname)) starterAssets.push(url.pathname)
+            if (/\/wordsets\/(en|es)-[a-f0-9]{64}\.(bin|json)$/.test(url.pathname)) fullAssets.push(url.pathname)
             if (url.pathname === "/wordsets/manifest.json") manifests++
         })
         await page.goto("/words")
@@ -30,18 +32,21 @@ for (const language of ["en", "es"]) {
                     }
                     const tx = db.transaction("wordSets", "readonly")
                     const read = tx.objectStore("wordSets").get(`prod-${lang}`)
-                    tx.oncomplete = () => { resolve(typeof read.result?.assetChecksum === "string"); db.close() }
+                    tx.oncomplete = () => { resolve(typeof read.result?.assetChecksum === "string" && read.result?.tier === "mobile"); db.close() }
                     tx.onerror = () => { resolve(false); db.close() }
                 }
             })
         }, language), { timeout: 30000 }).toBe(true)
-        expect(assets).toHaveLength(1)
-        expect(assets[0]).toContain(`/wordsets/${language}-`)
+        await page.waitForLoadState("networkidle")
+        expect(starterAssets).toHaveLength(1)
+        expect(starterAssets[0]).toContain(`/wordsets/${language}-mobile-`)
+        expect(fullAssets).toHaveLength(0)
         const previous = manifests
         await page.reload()
         await expect.poll(() => manifests).toBeGreaterThan(previous)
         await page.waitForLoadState("networkidle")
-        expect(assets).toHaveLength(1)
+        expect(starterAssets).toHaveLength(1)
+        expect(fullAssets).toHaveLength(0)
     })
 }
 
@@ -55,11 +60,15 @@ test("manifest revalidates and hashed payloads have immutable caching", async ({
     const unchanged = await request.get("/wordsets/manifest.json", { headers: { "If-None-Match": etag! } })
     expect(unchanged.status()).toBe(304)
     for (const entry of Object.values(manifest.datasets)) {
+        expect(entry.format).toBe("compact-bin-v1")
+        expect(entry.url.endsWith(".bin")).toBe(true)
         const asset = await request.head(entry.url)
         expect(asset.ok()).toBe(true)
         expect(asset.headers()["cache-control"]).toBe("public, max-age=31536000, immutable")
         expect(Number(asset.headers()["content-length"])).toBe(entry.bytes)
         if (entry.mobile) {
+            expect(entry.mobile.format).toBe("compact-bin-v1")
+            expect(entry.mobile.url.endsWith(".bin")).toBe(true)
             const mobileAsset = await request.head(entry.mobile.url)
             expect(mobileAsset.ok()).toBe(true)
             expect(mobileAsset.headers()["cache-control"]).toBe("public, max-age=31536000, immutable")
@@ -67,6 +76,7 @@ test("manifest revalidates and hashed payloads have immutable caching", async ({
         }
     }
     expect((await request.get(`/wordsets/en-${"0".repeat(64)}.json`)).status()).toBe(404)
+    expect((await request.get(`/wordsets/en-${"0".repeat(64)}.bin`)).status()).toBe(404)
     expect((await request.get("/api/wordset?lang=en")).status()).toBe(404)
 })
 

@@ -10,8 +10,15 @@ function validateAssetEntry(entry: unknown, expectedUrlPrefix: string): WordsetA
   if (!object(entry) ||
     !Number.isSafeInteger(entry.version) || Number(entry.version) <= 0 ||
     !Number.isSafeInteger(entry.bytes) || Number(entry.bytes) <= 0 ||
-    typeof entry.checksum !== "string" || !/^[a-f0-9]{64}$/.test(entry.checksum) ||
-    entry.url !== `${expectedUrlPrefix}${entry.checksum}.json`) {
+    typeof entry.checksum !== "string" || !/^[a-f0-9]{64}$/.test(entry.checksum)) {
+    throw new WordsetError("validation")
+  }
+  const format = entry.format
+  if (format !== undefined && format !== "compact-bin-v1" && format !== "compact-v2") {
+    throw new WordsetError("validation")
+  }
+  const expectedExt = format === "compact-bin-v1" ? ".bin" : ".json"
+  if (entry.url !== `${expectedUrlPrefix}${entry.checksum}${expectedExt}`) {
     throw new WordsetError("validation")
   }
   return entry as WordsetAssetMetadata

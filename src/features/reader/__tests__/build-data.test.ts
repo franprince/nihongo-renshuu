@@ -3,17 +3,23 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type { RawWord } from '../lib/dictionary'
+import { commonWords, commonWordsFromTuples, commonWordTuples, type CommonWordTuple } from '../lib/lexicon'
 import {
+  buildGlossArtifact,
+  buildImeCommonTuples,
   buildPreNormalizedGlosses,
   DEFAULT_JMDICT_SHA256,
   DEFAULT_JMDICT_URL,
   decompressJMdict,
   downloadJMdict,
+  KUROMOJI_DICT_FILES,
   normalizeExpectedSha256,
   normalizeGlossTrimmed,
+  publishKuromojiDict,
   readBoundedResponseBody,
+  trimKuromojiBuffer,
   validateJMdictUrl,
   verifySha256,
 } from '../../../../scripts/reader/build-data.mjs'
@@ -242,5 +248,129 @@ describe('pre-normalized gloss builder', () => {
       [['eat', ''], ['live on']],
     ])
     expect(JSON.stringify(first)).toBe(JSON.stringify(second))
+  })
+
+  it('emits matching SHA-256 source digests in buildGlossArtifact and public/reader/data/meta.json', () => {
+    const rawWords: RawWord[] = [
+      [['記憶'], ['きおく'], [[['noun'], ['(formal) Memory', 'to recall (something)'], []]], 1, 'N3'],
+      [['食べる'], ['たべる'], [[['verb'], ['to eat', '(colloquial)'], []]], 1, 'N5'],
+    ]
+
+    const artifact = buildGlossArtifact(rawWords)
+    const expectedSource = createHash('sha256')
+      .update(JSON.stringify(rawWords.map((word) => word[2].map((sense) => sense[1]))))
+      .digest('hex')
+    const parsed = JSON.parse(artifact.json) as { source: string; glosses: string[][][] }
+
+    expect(artifact.source).toBe(expectedSource)
+    expect(parsed.source).toBe(expectedSource)
+    expect(parsed.glosses).toEqual(buildPreNormalizedGlosses(rawWords))
+
+    if (existsSync('public/reader/data/meta.json')) {
+      const meta = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8')) as {
+        glossDigests?: { common?: string; rest?: string }
+      }
+      const commonGloss = JSON.parse(readFileSync('public/reader/data/gloss-common.json', 'utf8')) as { source: string }
+      const restGloss = JSON.parse(readFileSync('public/reader/data/gloss-rest.json', 'utf8')) as { source: string }
+
+      expect(meta.glossDigests?.common).toBe(commonGloss.source)
+      expect(meta.glossDigests?.rest).toBe(restGloss.source)
+    }
+  })
+})
+
+describe('Kuromoji dictionary trimming and manifest publishing', () => {
+  it('preserves 10-byte record alignment, 4-byte alignment, null terminators, and untouched files', () => {
+    // 10-byte record boundary for tid.dat.gz / unk.dat.gz
+    const tid = Buffer.alloc(100)
+    tid[0] = 1
+    tid[17] = 0x42 // last non-zero byte at index 17 -> 18 bytes used -> rounds up to 20
+    expect(trimKuromojiBuffer('tid.dat.gz', tid).byteLength).toBe(20)
+    expect(trimKuromojiBuffer('unk.dat.gz', tid).byteLength).toBe(20)
+
+    // Null-terminated strings for tid_pos.dat.gz / unk_pos.dat.gz / unk_invoke.dat.gz
+    const pos = Buffer.concat([Buffer.from('猫,名詞', 'utf8'), Buffer.alloc(64)])
+    const trimmedPos = trimKuromojiBuffer('tid_pos.dat.gz', pos)
+    expect(trimmedPos.byteLength).toBe(Buffer.byteLength('猫,名詞', 'utf8') + 1)
+    expect(trimmedPos[trimmedPos.byteLength - 1]).toBe(0)
+    expect(trimKuromojiBuffer('unk_pos.dat.gz', pos).byteLength).toBe(trimmedPos.byteLength)
+    expect(trimKuromojiBuffer('unk_invoke.dat.gz', pos).byteLength).toBe(trimmedPos.byteLength)
+
+    // 4-byte boundary for tid_map.dat.gz / unk_map.dat.gz / unk_compat.dat.gz
+    const map = Buffer.alloc(64)
+    map[0] = 1
+    map[9] = 7 // 10 bytes used -> rounds up to 12
+    expect(trimKuromojiBuffer('tid_map.dat.gz', map).byteLength).toBe(12)
+    expect(trimKuromojiBuffer('unk_map.dat.gz', map).byteLength).toBe(12)
+    expect(trimKuromojiBuffer('unk_compat.dat.gz', map).byteLength).toBe(12)
+
+    // Untouched files keep trailing zeros intact
+    const untouched = Buffer.alloc(32)
+    untouched[0] = 5
+    for (const file of ['base.dat.gz', 'check.dat.gz', 'cc.dat.gz', 'unk_char.dat.gz']) {
+      expect(trimKuromojiBuffer(file, untouched).byteLength).toBe(32)
+    }
+  })
+
+  it('publishes deterministic content-hashed files and manifest.json and prunes stale entries', () => {
+    const srcDir = makeTempDir()
+    const outDir = makeTempDir()
+    for (const file of KUROMOJI_DICT_FILES) {
+      const payload = Buffer.alloc(128)
+      payload[0] = 1
+      payload[5] = 0x61
+      writeFileSync(join(srcDir, file), gzipSync(payload))
+    }
+
+    // Seed a stale legacy file and stale hash directory to confirm cleanup.
+    writeFileSync(join(outDir, 'base.dat.gz'), 'legacy')
+    const first = publishKuromojiDict(srcDir, outDir)
+    const second = publishKuromojiDict(srcDir, outDir)
+
+    expect(first.manifest).toEqual(second.manifest)
+    expect(first.manifest.schemaVersion).toBe(1)
+    expect(first.manifest.hash).toMatch(/^[a-f0-9]{16}$/)
+    expect(first.manifest.basePath).toBe(`/reader/dict/${first.manifest.hash}/`)
+    expect(first.manifest.files).toEqual(KUROMOJI_DICT_FILES)
+    expect(first.rawBytesAfter).toBeLessThan(first.rawBytesBefore)
+    expect(existsSync(join(outDir, 'base.dat.gz'))).toBe(false)
+    expect(existsSync(join(outDir, 'manifest.json'))).toBe(true)
+
+    for (const file of KUROMOJI_DICT_FILES) {
+      const gz = readFileSync(join(outDir, first.manifest.hash, file))
+      const inflated = gunzipSync(gz)
+      expect(inflated.byteLength).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('prebuilt IME common tuples builder', () => {
+  it('deduplicates, normalizes katakana readings, and merges bonus/noun identically to commonWordTuples', () => {
+    const rawWords: RawWord[] = [
+      [['漢字'], ['カンジ'], [[['noun'], ['kanji'], []]], 1, 'N5'],
+      [['漢字'], ['かんじ'], [[['verb'], ['feeling'], []]], 1, 'N3'],
+      [['食べる'], ['たべる'], [[['ichidan verb'], ['to eat'], []]], 1, ''],
+      [['食べる'], ['たべる'], [[['noun'], ['eating'], []]], 1, 'N4'],
+      [[], ['とても'], [[['adverb'], ['very'], []]], 1, 'N5'],
+      [['稀語'], ['まれご'], [[['noun'], ['rare word'], []]], 0, ''],
+    ]
+
+    expect(buildImeCommonTuples(rawWords)).toEqual(commonWordTuples(rawWords))
+    expect(buildImeCommonTuples(rawWords)).toEqual([
+      ['漢字', 'かんじ', 4000, true],
+      ['食べる', 'たべる', 3300, true],
+    ])
+  })
+
+  it('matches commonWordTuples and generated ime-common.json across public/reader/data/words-common.json', () => {
+    const rawCommon = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+    const expected = commonWordTuples(rawCommon)
+    const built = buildImeCommonTuples(rawCommon)
+    const emitted = JSON.parse(readFileSync('public/reader/data/ime-common.json', 'utf8')) as CommonWordTuple[]
+
+    expect(built).toEqual(expected)
+    expect(emitted).toEqual(expected)
+    expect(commonWordsFromTuples(emitted)).toEqual(commonWords(rawCommon))
+    expect(emitted).toHaveLength(18_477)
   })
 })

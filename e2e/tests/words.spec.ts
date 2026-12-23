@@ -39,8 +39,8 @@ test('mobile auto-loads the starter wordset in Words mode without a modal and pe
     page.on('request', request => {
         if (request.method() !== 'GET') return
         const pathname = new URL(request.url()).pathname
-        if (/\/wordsets\/(en|es)-mobile-[a-f0-9]{64}\.json$/.test(pathname)) downloads++
-        if (/\/wordsets\/(en|es)-[a-f0-9]{64}\.json$/.test(pathname)) fullDownloads++
+        if (/\/wordsets\/(en|es)-mobile-[a-f0-9]{64}\.bin$/.test(pathname)) downloads++
+        if (/\/wordsets\/(en|es)-[a-f0-9]{64}\.(bin|json)$/.test(pathname)) fullDownloads++
     })
     await page.goto('/words')
     await expect(page.locator('.config-tag')).toHaveText('Hiragana · Words')
@@ -74,8 +74,8 @@ test('mobile asks before downloading when Save-Data is enabled and shows accurat
     page.on('request', request => {
         if (request.method() !== 'GET') return
         const pathname = new URL(request.url()).pathname
-        if (/\/wordsets\/(en|es)-mobile-[a-f0-9]{64}\.json$/.test(pathname)) downloads++
-        if (/\/wordsets\/(en|es)-[a-f0-9]{64}\.json$/.test(pathname)) fullDownloads++
+        if (/\/wordsets\/(en|es)-mobile-[a-f0-9]{64}\.bin$/.test(pathname)) downloads++
+        if (/\/wordsets\/(en|es)-[a-f0-9]{64}\.(bin|json)$/.test(pathname)) fullDownloads++
     })
     await page.goto('/words')
     const modal = page.getByTestId('mobile-wordset-modal')

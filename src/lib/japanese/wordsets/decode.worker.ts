@@ -1,5 +1,5 @@
 /** Dedicated module Web Worker for off-thread wordset UTF-8 decoding, JSON parsing, validation, and binary packing. */
-import type { StoredWordsetEnvelope, StoredWordsetFormat, WordSets } from "./contracts"
+import type { StoredWordsetEnvelope, StoredWordsetFormat, WordsetAssetFormat, WordSets } from "./contracts"
 import { WordsetError, type FailureKind } from "./errors"
 import {
   decodeDownloadedBytesToBinary,
@@ -21,6 +21,7 @@ export type WorkerDecodeDownloadRequest = {
   id: number
   expectedVersion: number
   checksum: string
+  format?: WordsetAssetFormat
   bytes: Uint8Array
 }
 
@@ -65,6 +66,7 @@ function handleDecodeDownload(request: WorkerDecodeDownloadRequest): void {
   const envelope = decodeDownloadedBytesToBinary(request.bytes, {
     version: request.expectedVersion,
     checksum: request.checksum,
+    format: request.format,
   })
   const transfer: Transferable[] = canTransferBuffer(envelope.bytes) ? [envelope.bytes.buffer] : []
   workerScope.postMessage({ type: "result", id: request.id, ok: true, envelope }, transfer)

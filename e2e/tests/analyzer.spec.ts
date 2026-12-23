@@ -214,4 +214,166 @@ test.describe('Text Analyzer', () => {
         await expect(page.getByRole('heading', { name: 'Kanji' })).toHaveCount(1)
         await expect(page.getByRole('dialog')).toHaveCount(0)
     })
+
+    test('clears stale kanji on new text, kanji-free romaji, and Clear while preserving ?q=&kanji= deep links', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}`)
+
+        const sidebar = page.locator('aside[aria-label="Kanji"]')
+        const standaloneCard = page.locator('section.ink-card').filter({ has: page.getByRole('heading', { name: 'Kanji' }) })
+        const textarea = page.getByRole('textbox', { name: 'Text to read' })
+
+        await expect(sidebar).toBeVisible({ timeout: 30_000 })
+
+        // Click 図 in the word cards to pin it in the sidebar and sync ?kanji=.
+        await page.locator('section[aria-labelledby="reader-words"]').getByRole('button', { name: /^図/ }).first().click()
+        await expect(sidebar.getByRole('img', { name: /図/ })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]kanji=%E5%9B%B3/)
+
+        // Replacing input with a new sentence clears stale 図 and shows 猫.
+        await textarea.fill('猫が好きです。')
+        await expect(sidebar.getByRole('img', { name: /猫/ })).toBeVisible({ timeout: 30_000 })
+        await expect(sidebar.getByRole('img', { name: /図/ })).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Pin 猫, then replace with kanji-free romaji: sidebar hides and ?kanji= is removed.
+        await page.locator('section[aria-labelledby="reader-words"]').getByRole('button', { name: /^猫/ }).first().click()
+        await expect(page).toHaveURL(/[?&]kanji=%E7%8C%AB/)
+        await textarea.fill('watashi wa sushi ga tabetai desu')
+        await expect(sidebar).toHaveCount(0, { timeout: 30_000 })
+        await expect(standaloneCard).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Analyze 猫が好きです。 again, pin 猫, then click Clear: no standalone kanji card appears and ?kanji= is stripped.
+        await textarea.fill('猫が好きです。')
+        await expect(sidebar.getByRole('img', { name: /猫/ })).toBeVisible({ timeout: 30_000 })
+        await page.locator('section[aria-labelledby="reader-words"]').getByRole('button', { name: /^猫/ }).first().click()
+        await expect(page).toHaveURL(/[?&]kanji=%E7%8C%AB/)
+        await page.getByRole('button', { name: 'Clear', exact: true }).click()
+        await expect(sidebar).toHaveCount(0)
+        await expect(standaloneCard).toHaveCount(0)
+        await expect(page).not.toHaveURL(/[?&]kanji=/)
+
+        // Deep link with both ?q= and ?kanji= keeps the requested kanji pinned after analysis completes.
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}&kanji=${encodeURIComponent('図')}`)
+        await expect(sidebar).toBeVisible({ timeout: 30_000 })
+        await expect(sidebar.getByRole('img', { name: /図/ })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]kanji=%E5%9B%B3/)
+    })
+    for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+    ]) {
+        test(`docks scrolled study bridge at bottom without duplicate bars at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+            await page.setViewportSize(viewport)
+            await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}`)
+
+            const wordsHeading = page.locator('#reader-words')
+            await expect(wordsHeading).toBeVisible({ timeout: 30_000 })
+
+            const wordSaveButtons = page.locator('section[aria-labelledby="reader-words"] button[aria-label="Save to review"]')
+            await expect(wordSaveButtons.last()).toBeVisible()
+
+            // Scroll to the bottom of #reader-words so the top StudyBridgeBar slot is above the viewport
+            await wordSaveButtons.last().scrollIntoViewIfNeeded()
+            await page.evaluate(() => window.scrollBy(0, 120))
+
+            // Save a word while scrolled down -> floating bottom dock appears
+            await wordSaveButtons.last().click()
+            const dock = page.getByTestId('study-bridge-dock')
+            await expect(dock).toBeVisible()
+            await expect(dock.getByText('Review Deck · 1')).toBeVisible()
+            await expect(dock.getByRole('link', { name: 'Practice words (1)' })).toBeVisible()
+            await expect(dock.getByRole('button', { name: 'Manage' })).toBeVisible()
+
+            // Save a second word -> count updates in place without page scroll jump
+            const secondSaveBtn = wordSaveButtons.last()
+            await secondSaveBtn.scrollIntoViewIfNeeded()
+            const scrollBefore = await page.evaluate(() => window.scrollY)
+            await secondSaveBtn.click()
+            await expect(dock.getByText('Review Deck · 2')).toBeVisible()
+            await expect(dock.getByRole('link', { name: 'Practice words (2)' })).toBeVisible()
+            const scrollAfter = await page.evaluate(() => window.scrollY)
+            expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThan(10)
+
+            // Scroll to the bottom of the page -> footer attribution links remain reachable above the dock
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+            const footerLink = page.locator('footer a[href="mailto:hey@franprince.dev"]')
+            await expect(footerLink).toBeVisible()
+            const [footerBox, dockBox] = await Promise.all([footerLink.boundingBox(), dock.boundingBox()])
+            expect(footerBox).not.toBeNull()
+            expect(dockBox).not.toBeNull()
+            expect(footerBox!.y + footerBox!.height).toBeLessThanOrEqual(dockBox!.y + 2)
+
+            // Scroll back to the top -> floating dock hides and inline StudyBridgeBar is visible without duplicates
+            await page.evaluate(() => window.scrollTo(0, 0))
+            await expect(dock).toHaveCount(0)
+            await page.getByTestId('study-bridge-bar').scrollIntoViewIfNeeded()
+            await expect(page.getByTestId('study-bridge-bar')).toBeVisible()
+            await expect(dock).toHaveCount(0)
+        })
+    }
+
+    test('hoists Practice saved kanji above the fold in desktop aside and mobile KanjiSheet above the dock', async ({ page }) => {
+        // Desktop aside check
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}`)
+
+        const sidebar = page.locator('aside[aria-label="Kanji"]')
+        await expect(sidebar).toBeVisible({ timeout: 30_000 })
+        await sidebar.getByRole('button', { name: 'Save to review' }).click()
+
+        const desktopPracticeLink = sidebar.getByRole('link', { name: /Practice saved kanji/i })
+        await expect(desktopPracticeLink).toBeVisible()
+        const [asideBox, desktopLinkBox] = await Promise.all([
+            sidebar.boundingBox(),
+            desktopPracticeLink.boundingBox(),
+        ])
+        expect(asideBox).not.toBeNull()
+        expect(desktopLinkBox).not.toBeNull()
+        expect(desktopLinkBox!.y).toBeGreaterThanOrEqual(asideBox!.y)
+        expect(desktopLinkBox!.y + desktopLinkBox!.height).toBeLessThanOrEqual(asideBox!.y + asideBox!.height)
+
+        // Mobile KanjiSheet check with active floating dock
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.evaluate(() => localStorage.clear())
+        await page.goto(`/analyzer?q=${encodeURIComponent(SENTENCE)}`)
+        await expect(page.locator('#reader-words')).toBeVisible({ timeout: 30_000 })
+
+        const wordSaveBtn = page.locator('section[aria-labelledby="reader-words"] button[aria-label="Save to review"]').last()
+        await wordSaveBtn.scrollIntoViewIfNeeded()
+        await page.evaluate(() => window.scrollBy(0, 120))
+        await wordSaveBtn.click()
+        const dock = page.getByTestId('study-bridge-dock')
+        await expect(dock).toBeVisible()
+
+        // Tap a kanji pill on a visible word card to open KanjiSheet
+        const kanjiBtn = page.locator('section[aria-labelledby="reader-words"] button[title^="Kanji "]').last()
+        await kanjiBtn.scrollIntoViewIfNeeded()
+        await kanjiBtn.click()
+
+        const dialog = page.getByRole('dialog')
+        await expect(dialog).toBeVisible()
+
+        // KanjiSheet must sit above the floating dock in stacking order
+        const [dialogZ, dockZ] = await Promise.all([
+            dialog.evaluate((el) => Number(getComputedStyle(el).zIndex) || 0),
+            dock.locator('..').evaluate((el) => Number(getComputedStyle(el).zIndex) || 0),
+        ])
+        expect(dialogZ).toBeGreaterThan(dockZ)
+
+        // Save kanji inside KanjiSheet -> Practice saved kanji appears above the sheet scroll fold
+        await dialog.getByRole('button', { name: 'Save to review' }).click()
+        const mobilePracticeLink = dialog.getByRole('link', { name: /Practice saved kanji/i })
+        await expect(mobilePracticeLink).toBeVisible()
+        const [sheetBox, mobileLinkBox] = await Promise.all([
+            dialog.boundingBox(),
+            mobilePracticeLink.boundingBox(),
+        ])
+        expect(sheetBox).not.toBeNull()
+        expect(mobileLinkBox).not.toBeNull()
+        expect(mobileLinkBox!.y).toBeGreaterThanOrEqual(sheetBox!.y)
+        expect(mobileLinkBox!.y + mobileLinkBox!.height).toBeLessThanOrEqual(sheetBox!.y + sheetBox!.height)
+    })
 })

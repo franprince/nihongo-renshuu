@@ -1,6 +1,7 @@
 import { useAnnounce } from '@/components/ui/live-region'
+import { focusFirstAvailableTarget } from '@/lib/a11y/focus'
 import { ChevronDown, PanelRightOpen, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useReaderI18n as useI18n } from '../i18n'
 import { transcriptions, type ReadingLine } from '../lib/analyze'
 import { toTag } from '../lib/languages'
@@ -53,8 +54,37 @@ export const LyricsRow = memo(function LyricsRow({
   onKanji: (char: string) => void
 }) {
   const { t } = useI18n()
+  const rowRef = useRef<HTMLDivElement | null>(null)
+
+  const handleCloseWordDetails = (wordIndex: number) => {
+    const detailsPanel = typeof document !== 'undefined' ? document.getElementById(`word-${wordIndex}`) : null
+    const activeElement = typeof document !== 'undefined' ? document.activeElement : null
+    const focusWasInsideDetails = Boolean(activeElement && detailsPanel?.contains(activeElement))
+
+    onSelect(wordIndex)
+
+    if (!focusWasInsideDetails) return
+
+    const restoreFocus = () => {
+      focusFirstAvailableTarget(
+        () => rowRef.current?.querySelector<HTMLButtonElement>(`button[data-word-index="${wordIndex}"]`) ?? null,
+        {
+          includeMainFallback: true,
+          onlyIfFocusLost: true,
+        },
+      )
+    }
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(restoreFocus)
+    } else {
+      restoreFocus()
+    }
+  }
+
   return (
     <div
+      ref={rowRef}
       role="listitem"
       className="border-b border-border px-4 py-4 last:border-b-0 sm:px-5"
     >
@@ -84,7 +114,7 @@ export const LyricsRow = memo(function LyricsRow({
                   {word && (
                     <div id={`word-${word.index}`} className="mt-3 max-w-xl scroll-mt-4">
                       <div className="mb-1 flex justify-end">
-                        <IconButton label={t('reader.lyrics.closeWordDetails')} onClick={() => onSelect(word.index)}>
+                        <IconButton label={t('reader.lyrics.closeWordDetails')} onClick={() => handleCloseWordDetails(word.index)}>
                           <X className="size-4" />
                         </IconButton>
                       </div>
@@ -116,7 +146,7 @@ export const LyricsRow = memo(function LyricsRow({
   )
 })
 
-export const LyricsView = memo(function LyricsView({ text, lines, translation, options, onOptions, language, selected, onSelect, onKanji, onShowKanji, onRetryTranslation }: {
+export const LyricsView = memo(function LyricsView({ text, lines, translation, options, onOptions, language, selected, onSelect, onKanji, onShowKanji, showKanjiButtonRef, onRetryTranslation }: {
   text: string
   lines: ReadingLine[]
   translation?: Translation
@@ -128,6 +158,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   onKanji: (char: string) => void
   /** Set while the kanji panel is folded away; the toolbar then offers a way to bring it back. */
   onShowKanji?: () => void
+  showKanjiButtonRef?: RefObject<HTMLButtonElement | null>
   onRetryTranslation?: () => void
 }) {
   const { t } = useI18n()
@@ -223,7 +254,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
         <div className="flex items-center gap-1">
           <DisplayControls text={text} options={options} onOptions={onOptions} />
           {onShowKanji && (
-            <IconButton label={t('reader.showKanjiPanel')} onClick={onShowKanji}>
+            <IconButton ref={showKanjiButtonRef} label={t('reader.showKanjiPanel')} onClick={onShowKanji}>
               <PanelRightOpen className="size-4" />
             </IconButton>
           )}

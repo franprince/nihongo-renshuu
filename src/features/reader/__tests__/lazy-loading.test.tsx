@@ -7,8 +7,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
-import { commonWordTuples, type CommonWordTuple } from '../lib/lexicon'
+import * as lexicon from '../lib/lexicon'
 import * as tokenizer from '../lib/tokenizer'
+import { JapaneseTextarea } from '../components/JapaneseTextarea'
 import ReaderApp from '../reader-app'
 import { vi } from './vi'
 
@@ -595,36 +596,15 @@ describe('ReaderApp lazy dictionary & Kuromoji bootstrap and restCount gating', 
   })
 })
 
-describe('compact IME tuple handoff and worker recovery', () => {
-  const sampleCommon: dictionary.RawWord[] = [
-    [['漢字'], ['かんじ'], [[['noun'], ['kanji'], []]], 1, 'N5'],
-    [['食べる'], ['たべる'], [[['ichidan verb'], ['to eat'], []]], 1, 'N5'],
-    [[], ['とても'], [[['adverb'], ['very'], []]], 1, 'N5'],
-  ]
+describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
+  const EXPECTED_IME_URL = 'http://localhost/reader/data/ime-common.json'
 
-  function stubCoreFetch() {
-    const fetchMock = vi.fn((input: string | URL | Request) => {
-      const url = String(input)
-      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleCommon))
-      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json([]))
-      if (url.endsWith('meta.json')) {
-        return Promise.resolve(Response.json({ words: 'test', kanji: 'test', restCount: 0 }))
-      }
-      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
-    })
+  it('sends imeCommonUrl without main-thread extraction or commonWords payload, and recovers after crash or timeout', async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new Error('Main thread should not fetch IME data')))
     vi.stubGlobal('fetch', fetchMock)
-    return fetchMock
-  }
-
-  it('sends compact tuples once per worker lifecycle without commonUrl, and resends after worker crash or timeout', async () => {
-    const fetchMock = stubCoreFetch()
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
 
-    await dictionary.loadCore()
-    const commonFetchesBeforeIme = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('words-common.json')).length
-    expect(commonFetchesBeforeIme).toBe(1)
-
-    // First IME call sends compact tuples.
+    // First IME call sends imeCommonUrl directly without extracting tuples on the main thread.
     const prep = tokenizer.prepareConversion()
     await waitFor(() => {
       expect(FakeWorker.instances).toHaveLength(1)
@@ -633,15 +613,14 @@ describe('compact IME tuple handoff and worker recovery', () => {
     const firstWorker = FakeWorker.instances[0]!
     const firstMsg = firstWorker.messages[0]!
     expect(firstMsg.commonUrl).toBeUndefined()
+    expect(firstMsg.commonWords).toBeUndefined()
     expect(firstMsg.lexicon).toBe(true)
-    expect(firstMsg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
+    expect(firstMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
+    expect(fetchMock).not.toHaveBeenCalled()
     firstWorker.onmessage?.({ data: { id: firstMsg.id, phrases: [] } } as MessageEvent)
     await prep
 
-    // Second IME call on the same worker does NOT resend commonWords.
+    // Second IME call on the same worker also avoids main-thread extraction and commonWords cloning.
     const conv1 = tokenizer.convertKana('かんじ')
     await waitFor(() => {
       expect(firstWorker.messages).toHaveLength(2)
@@ -649,13 +628,14 @@ describe('compact IME tuple handoff and worker recovery', () => {
     const secondMsg = firstWorker.messages[1]!
     expect(secondMsg.commonUrl).toBeUndefined()
     expect(secondMsg.commonWords).toBeUndefined()
+    expect(secondMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     expect(secondMsg.convert).toBe('かんじ')
     firstWorker.onmessage?.({
       data: { id: secondMsg.id, phrases: [{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }] },
     } as MessageEvent)
     await expect(conv1).resolves.toEqual([{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }])
 
-    // Crash the worker: next IME call spawns a fresh worker and resends compact tuples.
+    // Crash the worker: next IME call spawns a fresh worker and sends imeCommonUrl again.
     const convFail = tokenizer.convertKana('たべる').then(() => undefined, (e: Error) => e)
     await waitFor(() => {
       expect(firstWorker.messages).toHaveLength(3)
@@ -671,16 +651,14 @@ describe('compact IME tuple handoff and worker recovery', () => {
     })
     const secondWorker = FakeWorker.instances[1]!
     const recoveredMsg = secondWorker.messages[0]!
-    expect(recoveredMsg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
+    expect(recoveredMsg.commonWords).toBeUndefined()
+    expect(recoveredMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     secondWorker.onmessage?.({
       data: { id: recoveredMsg.id, phrases: [{ reading: 'たべる', candidates: ['食べる', 'たべる'] }] },
     } as MessageEvent)
     await expect(convRecovered).resolves.toEqual([{ reading: 'たべる', candidates: ['食べる', 'たべる'] }])
 
-    // Timeout the worker: next IME call spawns a third worker and resends compact tuples.
+    // Timeout the worker: next IME call spawns a third worker and sends imeCommonUrl again.
     tokenizer.setTokenizerTimeoutForTests(20)
     const timedOut = tokenizer.convertKana('かんじ').then(() => undefined, (e: Error) => e)
     expect((await timedOut)?.message).toMatch(/timed out/i)
@@ -694,54 +672,49 @@ describe('compact IME tuple handoff and worker recovery', () => {
     })
     const thirdWorker = FakeWorker.instances[2]!
     const thirdMsg = thirdWorker.messages[0]!
-    expect(thirdMsg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
+    expect(thirdMsg.commonWords).toBeUndefined()
+    expect(thirdMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     thirdWorker.onmessage?.({
       data: { id: thirdMsg.id, phrases: [{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }] },
     } as MessageEvent)
     await expect(afterTimeout).resolves.toEqual([{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }])
 
-    // words-common.json was never re-fetched after loadCore().
-    const commonFetchesAfterIme = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('words-common.json')).length
-    expect(commonFetchesAfterIme).toBe(1)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('loads the dictionary for the input method instead of latching an empty lexicon, and retries after a failed load', async () => {
-    let failCore = true
-    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
-      const url = String(input)
-      if (failCore) return Promise.resolve(new Response('', { status: 503 }))
-      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleCommon))
-      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json([]))
-      if (url.endsWith('meta.json')) return Promise.resolve(Response.json({ words: 'test', kanji: 'test', restCount: 0 }))
-      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
-    }))
+  it('toggling IME on in JapaneseTextarea sends imeCommonUrl without cloning commonWords', async () => {
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
+    const textareaRef = { current: null }
 
-    await expect(tokenizer.prepareConversion()).rejects.toThrow()
-    expect(FakeWorker.instances.flatMap((w) => w.messages)).toHaveLength(0)
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <JapaneseTextarea value="" onValueChange={() => undefined} ime={false} textareaRef={textareaRef} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(FakeWorker.instances).toHaveLength(0)
 
-    failCore = false
-    const prep = tokenizer.prepareConversion()
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <JapaneseTextarea value="" onValueChange={() => undefined} ime textareaRef={textareaRef} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
     await waitFor(() => {
-      expect(FakeWorker.instances[0]?.messages).toHaveLength(1)
+      expect(FakeWorker.instances).toHaveLength(1)
+      expect(FakeWorker.instances[0]!.messages).toHaveLength(1)
     })
-    const worker = FakeWorker.instances[0]!
-    const msg = worker.messages[0]!
-    expect(msg.commonWords as CommonWordTuple[]).toEqual([
-      ['漢字', 'かんじ', 4000, true],
-      ['食べる', 'たべる', 4000, false],
-    ])
-    worker.onmessage?.({ data: { id: msg.id, phrases: [] } } as MessageEvent)
-    await prep
+    const msg = FakeWorker.instances[0]!.messages[0]!
+    expect(msg.lexicon).toBe(true)
+    expect(msg.imeCommonUrl).toBe(EXPECTED_IME_URL)
+    expect(msg.commonWords).toBeUndefined()
   })
 
-  it('resends tuples after the worker reports a failed conversion', async () => {
-    stubCoreFetch()
+  it('retries cleanly with imeCommonUrl after the worker reports a failed conversion', async () => {
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
-    await dictionary.loadCore()
 
     const prep = tokenizer.prepareConversion()
     await waitFor(() => {
@@ -756,6 +729,7 @@ describe('compact IME tuple handoff and worker recovery', () => {
       expect(worker.messages).toHaveLength(2)
     })
     expect(worker.messages[1]!.commonWords).toBeUndefined()
+    expect(worker.messages[1]!.imeCommonUrl).toBe(EXPECTED_IME_URL)
     worker.onmessage?.({ data: { id: worker.messages[1]!.id, error: 'Error: conversion failed' } } as MessageEvent)
     expect((await failed)?.message).toBe('Error: conversion failed')
 
@@ -764,32 +738,18 @@ describe('compact IME tuple handoff and worker recovery', () => {
       expect(worker.messages).toHaveLength(3)
     })
     const retryMsg = worker.messages[2]!
-    expect(retryMsg.commonWords as CommonWordTuple[]).toHaveLength(2)
+    expect(retryMsg.commonWords).toBeUndefined()
+    expect(retryMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     worker.onmessage?.({ data: { id: retryMsg.id, phrases: [] } } as MessageEvent)
     await expect(retried).resolves.toEqual([])
   })
 
-  it('derives getImeCommonWords identically to commonWordTuples across words-common.json and excludes loadRest words', async () => {
+  it('prebuilt ime-common.json matches commonWordTuples across words-common.json', () => {
     const rawCommon = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as dictionary.RawWord[]
-    const extraRest: dictionary.RawWord[] = [
-      [['稀語'], ['まれご'], [[['noun'], ['rare word'], []]], 1, 'N5'],
-    ]
-    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
-      const url = String(input)
-      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(rawCommon))
-      if (url.endsWith('words-rest.json')) return Promise.resolve(Response.json(extraRest))
-      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json([]))
-      if (url.endsWith('meta.json')) return Promise.resolve(Response.json({ words: 'test', kanji: 'test', restCount: 1 }))
-      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
-    }))
-
-    await dictionary.loadCore()
-    await dictionary.loadRest()
-
-    const derived = await dictionary.getImeCommonWords()
-    const expected = commonWordTuples(rawCommon)
-    expect(derived).toEqual(expected)
-    expect(derived.some(([surface]) => surface === '稀語')).toBe(false)
+    const prebuilt = JSON.parse(readFileSync('public/reader/data/ime-common.json', 'utf8')) as lexicon.CommonWordTuple[]
+    const expected = lexicon.commonWordTuples(rawCommon)
+    expect(prebuilt).toEqual(expected)
+    expect(prebuilt).toHaveLength(18_477)
   })
 })
 
@@ -1229,6 +1189,285 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     })
     expect(screen.getAllByRole('heading', { name: 'Kanji' })).toHaveLength(1)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('clears clicked kanji on new sentence input, kanji-free romaji input, and Clear without mounting the standalone card', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?q=%E6%9C%AC%E3%81%A8%E6%97%A5')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    spyOn(tokenizer, 'tokenize').mockImplementation(async (text: string) => {
+      if (text.includes('本')) {
+        return [
+          {
+            word_id: 1,
+            word_type: 'KNOWN',
+            word_position: 1,
+            surface_form: '本',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '本',
+            reading: 'ホン',
+            pronunciation: 'ホン',
+          },
+          {
+            word_id: 2,
+            word_type: 'KNOWN',
+            word_position: 2,
+            surface_form: '日',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '日',
+            reading: 'ヒ',
+            pronunciation: 'ヒ',
+          },
+        ]
+      }
+      if (text.includes('猫')) {
+        return [
+          {
+            word_id: 3,
+            word_type: 'KNOWN',
+            word_position: 1,
+            surface_form: '猫',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '猫',
+            reading: 'ネコ',
+            pronunciation: 'ネコ',
+          },
+        ]
+      }
+      return [
+        {
+          word_id: 4,
+          word_type: 'KNOWN',
+          word_position: 1,
+          surface_form: 'すし',
+          pos: '名詞',
+          pos_detail_1: '一般',
+          pos_detail_2: '*',
+          pos_detail_3: '*',
+          conjugated_type: '*',
+          conjugated_form: '*',
+          basic_form: 'すし',
+          reading: 'スシ',
+          pronunciation: 'スシ',
+        },
+      ]
+    })
+
+    const threeKanji = [
+      ...sampleKanji,
+      ['日', ['day', 'sun', 'Japan'], ['ニチ', 'ジツ'], ['ひ'], 4, 1, 'N5'],
+      ['猫', ['cat'], ['ビョウ'], ['ねこ'], 11, null, 'N3'],
+    ]
+    const wordsWithCat = [
+      ...sampleWords,
+      [['猫'], ['ねこ'], [[['noun'], ['cat'], []]], 1, 'N5'],
+    ]
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(threeKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(wordsWithCat))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Initial analysis shows firstKanji (本) in the desktop aside.
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside !== null).toBe(true)
+      expect(aside?.textContent?.includes('book, present, main, origin')).toBe(true)
+    })
+
+    // Click 日 to pin it in the side panel and sync ?kanji=日.
+    let dayBtn: Element | undefined
+    await waitFor(() => {
+      const buttons = Array.from(container.querySelectorAll('section[aria-labelledby="reader-words"] button'))
+      dayBtn = buttons.find((b) => b.querySelector('span[lang="ja"]')?.textContent?.trim() === '日')
+      expect(dayBtn !== undefined).toBe(true)
+    })
+    await act(async () => {
+      fireEvent.click(dayBtn!)
+    })
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside?.textContent?.includes('day, sun, Japan')).toBe(true)
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('日')
+    })
+
+    // Replacing input with a new Japanese sentence clears stale 日 and shows 猫.
+    const textarea = screen.getByRole('textbox')
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: '猫' } })
+    })
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside?.textContent?.includes('cat')).toBe(true)
+      expect(aside?.textContent?.includes('day, sun, Japan')).toBe(false)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+
+    // Pin 猫, then replace with kanji-free romaji: side panel disappears and ?kanji= is cleared.
+    let catBtn: Element | undefined
+    await waitFor(() => {
+      const buttons = Array.from(container.querySelectorAll('section[aria-labelledby="reader-words"] button'))
+      catBtn = buttons.find((b) => b.querySelector('span[lang="ja"]')?.textContent?.trim() === '猫')
+      expect(catBtn !== undefined).toBe(true)
+    })
+    await act(async () => {
+      fireEvent.click(catBtn!)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('猫')
+    })
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: 'sushi' } })
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByRole('heading', { name: 'Kanji' }) === null).toBe(true)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+
+    // Analyze 猫 again, click 猫, then click Clear: no standalone kanji card appears and ?kanji= is cleared.
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: '猫' } })
+    })
+    let secondCatBtn: Element | undefined
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') !== null).toBe(true)
+      const buttons = Array.from(container.querySelectorAll('section[aria-labelledby="reader-words"] button'))
+      secondCatBtn = buttons.find((b) => b.querySelector('span[lang="ja"]')?.textContent?.trim() === '猫')
+      expect(secondCatBtn !== undefined).toBe(true)
+    })
+    await act(async () => {
+      fireEvent.click(secondCatBtn!)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('kanji')).toBe('猫')
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByRole('heading', { name: 'Kanji' }) === null).toBe(true)
+      expect(screen.queryByText('cat') === null).toBe(true)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
+  })
+
+  it('preserves ?q=&kanji= deep-linked kanji after analysis completes and clears it on mode switch with active text', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?q=%E6%9C%AC%E3%81%A8%E6%97%A5&kanji=%E6%97%A5')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    spyOn(tokenizer, 'tokenize').mockResolvedValue([
+      {
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: '本',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: '本',
+        reading: 'ホン',
+        pronunciation: 'ホン',
+      },
+      {
+        word_id: 2,
+        word_type: 'KNOWN',
+        word_position: 2,
+        surface_form: '日',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: '日',
+        reading: 'ヒ',
+        pronunciation: 'ヒ',
+      },
+    ])
+    spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([])
+
+    const twoKanji = [
+      ...sampleKanji,
+      ['日', ['day', 'sun', 'Japan'], ['ニチ', 'ジツ'], ['ひ'], 4, 1, 'N5'],
+    ]
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(twoKanji))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(sampleWords))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    // Analysis completes, yet the deep-linked 日 stays active instead of falling back to firstKanji (本).
+    await waitFor(() => {
+      const aside = container.querySelector('aside[aria-label="Kanji"]')
+      expect(aside !== null).toBe(true)
+      expect(aside?.textContent?.includes('day, sun, Japan')).toBe(true)
+    })
+    expect(screen.queryByText('book, present, main, origin') === null).toBe(true)
+    expect(new URLSearchParams(window.location.search).get('kanji')).toBe('日')
+
+    // Switching mode to English while text is non-empty clears the stale kanji and ?kanji=.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByText('day, sun, Japan') === null).toBe(true)
+    })
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).has('kanji')).toBe(false)
+    })
   })
 
   it('reduces gzipped payload required before first kanji render from ~810 KB to ~71 KB', async () => {

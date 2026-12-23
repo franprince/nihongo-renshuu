@@ -358,4 +358,137 @@ test.describe('Keyboard focus visibility and contrast', () => {
             expect(obscured, `No focused lyrics controls should be obscured by sticky toolbar`).toEqual([])
         })
     }
+
+    for (const scenario of [
+        {
+            label: 'desktop kanji aside (1280x680)',
+            viewport: { width: 1280, height: 680 },
+            url: `/analyzer?q=${encodeURIComponent('日本語の本を読んでいます。')}`,
+            containerSelector: 'aside[aria-label="Kanji"]',
+            cueTestId: 'kanji-panel-scroll-cue',
+        },
+        {
+            label: 'mobile KanjiSheet (390x844)',
+            viewport: { width: 390, height: 844 },
+            url: `/analyzer?q=${encodeURIComponent('日本語の本を読んでいます。')}&kanji=${encodeURIComponent('日')}`,
+            containerSelector: '[role="dialog"]',
+            cueTestId: 'kanji-sheet-scroll-cue',
+        },
+    ]) {
+        test(`keeps focused example-word kanji buttons above scroll cue overlay in ${scenario.label}`, async ({ page }) => {
+            await page.setViewportSize(scenario.viewport)
+            await page.goto(scenario.url)
+
+            const container = page.locator(scenario.containerSelector).first()
+            await expect(container).toBeVisible({ timeout: 30_000 })
+
+            const exampleButtons = container.locator('ul button')
+            await expect(exampleButtons.first()).toBeVisible({ timeout: 30_000 })
+
+            const scrollCue = page.getByTestId(scenario.cueTestId)
+            await expect(scrollCue).toBeVisible({ timeout: 30_000 })
+
+            const scrollPaddingBottom = await container.evaluate((root) => {
+                const scroller = root.querySelector('.overflow-y-auto') as HTMLElement | null
+                return scroller ? parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0 : 0
+            })
+            expect(scrollPaddingBottom, 'ScrollCueContainer scrollport should apply 64px scroll-padding-bottom').toBe(64)
+
+            const buttonCount = await exampleButtons.count()
+            expect(buttonCount, 'Should have multiple example-word kanji buttons to tab through').toBeGreaterThanOrEqual(6)
+
+            const inspectStep = async () =>
+                page.evaluate(({ containerSelector, cueTestId }) => {
+                    const root = document.querySelector(containerSelector)
+                    const scroller = root?.querySelector('.overflow-y-auto') as HTMLElement | null
+                    const active = document.activeElement as HTMLElement | null
+                    if (!root || !scroller || !active || !scroller.contains(active)) {
+                        return { insideScroller: false as const }
+                    }
+                    const cue = document.querySelector(`[data-testid="${cueTestId}"]`) as HTMLElement | null
+                    const rect = active.getBoundingClientRect()
+                    const scrollerRect = scroller.getBoundingClientRect()
+                    const style = getComputedStyle(active)
+                    const outlineWidth = parseFloat(style.outlineWidth) || 0
+                    const outlineOffset = parseFloat(style.outlineOffset) || 0
+                    const outward = Math.max(0, outlineOffset + outlineWidth)
+                    const cueRect = cue ? cue.getBoundingClientRect() : null
+                    return {
+                        insideScroller: true as const,
+                        inExamplesList: Boolean(active.closest('ul')),
+                        label: active.getAttribute('aria-label') || active.textContent?.trim() || active.tagName,
+                        top: rect.top,
+                        bottom: rect.bottom,
+                        outlineBottom: rect.bottom + outward,
+                        scrollerTop: scrollerRect.top,
+                        scrollerBottom: scrollerRect.bottom,
+                        cueVisible: Boolean(cueRect && cueRect.height > 0),
+                        cueTop: cueRect ? cueRect.top : null,
+                    }
+                }, { containerSelector: scenario.containerSelector, cueTestId: scenario.cueTestId })
+
+            const obscured: Array<{ direction: 'Tab' | 'Shift+Tab'; label: string; bottom: number; outlineBottom: number; cueTop: number }> = []
+            let forwardChecked = 0
+            let checkedWhileCueVisible = 0
+            let sawCueHidden = false
+
+            // Start keyboard focus on the first control inside the scroll container and Tab forward through all buttons.
+            await focusViaKeyboard(page, container.locator('.overflow-y-auto button, .overflow-y-auto a').first())
+
+            for (let step = 0; step < buttonCount + 15; step++) {
+                const info = await inspectStep()
+                if (!info.insideScroller) break
+                if (info.inExamplesList) {
+                    forwardChecked++
+                    if (info.cueVisible && info.cueTop !== null) {
+                        checkedWhileCueVisible++
+                        if (info.bottom > info.cueTop + 0.5 || info.outlineBottom > info.cueTop + 0.5) {
+                            obscured.push({
+                                direction: 'Tab',
+                                label: info.label,
+                                bottom: Number(info.bottom.toFixed(1)),
+                                outlineBottom: Number(info.outlineBottom.toFixed(1)),
+                                cueTop: Number(info.cueTop.toFixed(1)),
+                            })
+                        }
+                    } else {
+                        sawCueHidden = true
+                    }
+                    expect(info.top, `Focused button "${info.label}" should be inside scrollport top`).toBeGreaterThanOrEqual(info.scrollerTop - 1)
+                    expect(info.bottom, `Focused button "${info.label}" should be inside scrollport bottom`).toBeLessThanOrEqual(info.scrollerBottom + 1)
+                }
+                if (forwardChecked >= buttonCount) break
+                await page.keyboard.press('Tab')
+            }
+
+            expect(forwardChecked, 'Should have tabbed forward through all example-word kanji buttons').toBe(buttonCount)
+            expect(checkedWhileCueVisible, 'Should have verified focused buttons while the scroll cue was visible').toBeGreaterThan(0)
+            expect(sawCueHidden, 'Scroll cue should hide once tabbing reaches the bottom of the list').toBe(true)
+
+            // Reverse-tab back up through the example-word buttons and ensure none sit behind the cue.
+            let backwardChecked = 0
+            for (let step = 0; step < buttonCount + 5; step++) {
+                await page.keyboard.press('Shift+Tab')
+                const info = await inspectStep()
+                if (!info.insideScroller || !info.inExamplesList) break
+                backwardChecked++
+                if (info.cueVisible && info.cueTop !== null) {
+                    if (info.bottom > info.cueTop + 0.5 || info.outlineBottom > info.cueTop + 0.5) {
+                        obscured.push({
+                            direction: 'Shift+Tab',
+                            label: info.label,
+                            bottom: Number(info.bottom.toFixed(1)),
+                            outlineBottom: Number(info.outlineBottom.toFixed(1)),
+                            cueTop: Number(info.cueTop.toFixed(1)),
+                        })
+                    }
+                }
+                expect(info.top, `Reverse-tabbed button "${info.label}" should be inside scrollport top`).toBeGreaterThanOrEqual(info.scrollerTop - 1)
+                expect(info.bottom, `Reverse-tabbed button "${info.label}" should be inside scrollport bottom`).toBeLessThanOrEqual(info.scrollerBottom + 1)
+            }
+
+            expect(backwardChecked, 'Should have reverse-tabbed through example-word kanji buttons').toBeGreaterThanOrEqual(buttonCount - 1)
+            expect(obscured, `No focused example-word buttons should intersect ${scenario.cueTestId}`).toEqual([])
+        })
+    }
 })

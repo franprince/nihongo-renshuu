@@ -394,6 +394,47 @@ describe("Words mode-aware subtitle", () => {
     })
 
     for (const [lang, locale] of [["en", en], ["es", es], ["ja", ja]] as const) {
+        it(`renders localized basic hiragana header label and h1-h10 settings selection for /words?preset=beginner (${lang})`, async () => {
+            localStorage.clear()
+            const allGroups = await shared.getCharacterGroups()
+            const getChar = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "あ", romaji: "a", type: "hiragana", groups: ["h1"] })
+            const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+            let unmount: (() => void) | undefined
+            try {
+                ;({ unmount } = render(
+                    <AppRouterContext.Provider value={router}>
+                        <SearchParamsContext.Provider value={new URLSearchParams("preset=beginner")}>
+                            <ThemeProvider>
+                                <I18nProvider initialLang={lang}>
+                                    <LiveAnnouncerProvider>
+                                        <WordsPracticeClient initialCharacterGroups={allGroups} />
+                                    </LiveAnnouncerProvider>
+                                </I18nProvider>
+                            </ThemeProvider>
+                        </SearchParamsContext.Provider>
+                    </AppRouterContext.Provider>,
+                ))
+
+                expect(await screen.findByText(`${locale.basicHiraganaLabel} · ${locale.modeGuess}`)).toBeTruthy()
+                expect(screen.queryByText(`${locale.custom} · ${locale.modeGuess}`)).toBeNull()
+                expect(localStorage.getItem(practiceKey("words"))).toBeNull()
+
+                fireEvent.click(screen.getByTestId("settings-trigger"))
+                const dialog = await screen.findByRole("dialog")
+                // h1 ("あ") through h10 ("わ") selected; h11_a ("が") and h26_a ("ぴゃ") unselected
+                expect(within(dialog).getByRole("button", { name: "あ" }).getAttribute("aria-pressed")).toBe("true")
+                expect(within(dialog).getByRole("button", { name: "わ" }).getAttribute("aria-pressed")).toBe("true")
+                expect(within(dialog).getByRole("button", { name: "が" }).getAttribute("aria-pressed")).toBe("false")
+                expect(within(dialog).getByRole("button", { name: "ぴゃ" }).getAttribute("aria-pressed")).toBe("false")
+            } finally {
+                unmount?.()
+                getChar.mockRestore(); fetcher.mockRestore()
+                localStorage.clear()
+            }
+        })
+    }
+
+    for (const [lang, locale] of [["en", en], ["es", es], ["ja", ja]] as const) {
         it(`updates the subtitle across hiragana, katakana, both, and custom modes in ${lang}`, async () => {
             localStorage.clear()
             const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
@@ -643,6 +684,150 @@ describe("Words review deck source filtering", () => {
             expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
         } finally {
             unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("guards in-progress dialog review launch and reconciles mid-review removal, clear, and mastery on /words", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        const missedWord = { kana: "ぎゅう", romaji: "gyuu", type: "hiragana" as const, groups: [] }
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+        saveReviewItem("words", { word: missedWord, options: null }, "missed", 2)
+
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
+
+            // Answer once so the regular session is in progress
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "aiu" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+            await waitFor(() => expect(screen.getByRole("progressbar").getAttribute("value")).toBe("1"))
+
+            // Open Manage dialog and verify inline confirmation is required
+            fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+            const dialog = await screen.findByRole("dialog")
+            fireEvent.click(within(dialog).getByRole("button", { name: "Review now (2)" }))
+            expect(within(dialog).getByText("This ends your current session.")).toBeTruthy()
+            expect(screen.getByTestId("question-display").textContent).toBe("あいう")
+
+            // Confirm to start review (newest item ぎゅう renders first)
+            fireEvent.click(within(dialog).getByRole("button", { name: "End session & review" }))
+            await waitFor(() => {
+                expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
+            })
+            expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+            // Master missed word ぎゅう -> removed from storage without resetting the active review
+            const reviewInput = screen.getByRole("textbox")
+            fireEvent.change(reviewInput, { target: { value: "gyuu" } })
+            fireEvent.keyDown(reviewInput, { key: "Enter" })
+            await waitFor(() => expect(screen.getByText("1 rounds left")).toBeTruthy())
+            fireEvent.click(screen.getByRole("button", { name: en.nextWord }))
+            await waitFor(() => {
+                expect(screen.getByTestId("question-display").textContent).toBe("わたし")
+            })
+
+            // Re-add a second item and remove the active item via Manage dialog -> review reconciles
+            act(() => {
+                saveReviewItem("words", { word: missedWord, options: null }, "missed", 3)
+            })
+            fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+            const activeDialog = await screen.findByRole("dialog")
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Remove わたし from review deck" }))
+
+            await waitFor(() => {
+                expect(screen.queryByTestId("review-deck-banner")).toBeTruthy()
+                expect(screen.getByTestId("question-display").textContent).toBe("ぎゅう")
+            })
+
+            // Clear the deck mid-review -> exits review cleanly and hides ReviewDeckBanner
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Clear deck" }))
+            fireEvent.click(within(activeDialog).getByRole("button", { name: "Yes, clear deck" }))
+
+            await waitFor(() => {
+                expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+                expect(screen.getByTestId("question-display").textContent).toBe("あいう")
+            })
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+    it("defers notebook-cjk-extended.css in default kana mode and loads it non-blocking in word mode", async () => {
+        localStorage.clear()
+        document.documentElement.setAttribute("data-theme", "notebook")
+        document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
+            expect(document.head.querySelector("#notebook-cjk-extended-fonts")).toBeNull()
+            unmount()
+
+            // With saved preference gameType: "words", extended CJK CSS is injected non-blocking.
+            localStorage.setItem(
+                "practice-settings-words-v1",
+                JSON.stringify({ version: 1, mode: "hiragana", gameType: "words", playMode: "session", targetCount: 10, filter: null }),
+            )
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            await waitFor(() => {
+                const extLink = document.head.querySelector("#notebook-cjk-extended-fonts") as HTMLLinkElement | null
+                expect(extLink).not.toBeNull()
+                expect(extLink?.media).toBe("print")
+            })
+        } finally {
+            unmount?.()
+            document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
             load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
             localStorage.clear()
         }

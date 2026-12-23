@@ -9,6 +9,7 @@ import {
   DialogOverlay,
   DialogPortal,
   DialogTitle,
+  type DialogFocusTarget,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { LangText } from "@/components/ui/lang-text"
@@ -38,6 +39,10 @@ export interface ReviewDeckManagerDialogProps {
   initialFilter?: SourceFilter
   /** Launch review for the active deck, optionally filtered by source. */
   onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void
+  /** Starting a review would discard answers in the current session, so it asks first. */
+  inProgress?: boolean
+  /** Focus target to restore if the original trigger is unavailable when the dialog closes. */
+  fallbackFocusTarget?: DialogFocusTarget
 }
 
 export function ReviewDeckManagerDialog({
@@ -46,10 +51,13 @@ export function ReviewDeckManagerDialog({
   kind,
   initialFilter = "all",
   onStartReview,
+  inProgress = false,
+  fallbackFocusTarget,
 }: ReviewDeckManagerDialogProps) {
   const { t, lang } = useI18n()
   const announce = useAnnounce()
   const clearConfirmId = useId()
+  const startConfirmId = useId()
   const wordsDeck = useReviewDeck("words")
   const kanjiDeck = useReviewDeck("kanji")
 
@@ -63,6 +71,7 @@ export function ReviewDeckManagerDialog({
     }
   }
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [confirmingStart, setConfirmingStart] = useState(false)
   const [lastFailedAction, setLastFailedAction] = useState<
     | { kind: ReviewDeckKind; type: "remove"; key: string }
     | { kind: ReviewDeckKind; type: "clear" }
@@ -73,6 +82,8 @@ export function ReviewDeckManagerDialog({
   const allFilterButtonRef = useRef<HTMLButtonElement | null>(null)
   const clearDeckButtonRef = useRef<HTMLButtonElement | null>(null)
   const cancelClearButtonRef = useRef<HTMLButtonElement | null>(null)
+  const startReviewButtonRef = useRef<HTMLButtonElement | null>(null)
+  const cancelStartButtonRef = useRef<HTMLButtonElement | null>(null)
   const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>())
   const focusFrameRef = useRef<number | null>(null)
 
@@ -114,6 +125,9 @@ export function ReviewDeckManagerDialog({
   const filteredItems = filter === "all"
     ? activeItems
     : activeItems.filter((item) => item.source === filter)
+  if (confirmingStart && (!inProgress || filteredItems.length === 0)) {
+    setConfirmingStart(false)
+  }
   const activeSource: ReviewItemSource | undefined = filter === "all" ? undefined : filter
   const reviewButtonKey =
     filter === "saved"
@@ -129,6 +143,7 @@ export function ReviewDeckManagerDialog({
         focusFrameRef.current = null
       }
       setConfirmingClear(false)
+      setConfirmingStart(false)
       setFilter(initialFilter)
       setSelectedKind(null)
       setLastFailedAction(null)
@@ -140,12 +155,14 @@ export function ReviewDeckManagerDialog({
     setSelectedKind(nextKind)
     setFilter("all")
     setConfirmingClear(false)
+    setConfirmingStart(false)
     setLastFailedAction(null)
   }
 
   const handleSelectFilter = (nextFilter: SourceFilter) => {
     setFilter(nextFilter)
     setConfirmingClear(false)
+    setConfirmingStart(false)
   }
 
   const handleRemove = (key: string) => {
@@ -159,6 +176,7 @@ export function ReviewDeckManagerDialog({
 
     const result = activeKind === "words" ? wordsDeck.remove(key) : kanjiDeck.remove(key)
     setConfirmingClear(false)
+    setConfirmingStart(false)
     if (!result.persisted) {
       if (result.error) {
         setLastFailedAction({ kind: activeKind, type: "remove", key })
@@ -187,6 +205,7 @@ export function ReviewDeckManagerDialog({
 
   const handleRequestClear = () => {
     if (totalCount === 0) return
+    setConfirmingStart(false)
     setConfirmingClear(true)
     announce(clearConfirmPrompt)
     scheduleFocus(() => cancelClearButtonRef.current)
@@ -200,6 +219,7 @@ export function ReviewDeckManagerDialog({
   const handleConfirmClear = () => {
     const result = activeKind === "words" ? wordsDeck.clear() : kanjiDeck.clear()
     setConfirmingClear(false)
+    setConfirmingStart(false)
     if (!result.persisted) {
       if (result.error) {
         setLastFailedAction({ kind: activeKind, type: "clear" })
@@ -213,6 +233,25 @@ export function ReviewDeckManagerDialog({
     setFilter("all")
     announce(t("reviewDeck.deckCleared"))
     scheduleFocus(() => closeButtonRef.current)
+  }
+
+  const handleStartReviewClick = () => {
+    if (!onStartReview || filteredItems.length === 0) return
+    if (inProgress && !confirmingStart) {
+      setConfirmingClear(false)
+      setConfirmingStart(true)
+      announce(t("reviewDeck.confirmStart"))
+      scheduleFocus(() => cancelStartButtonRef.current)
+      return
+    }
+    setConfirmingStart(false)
+    handleOpenChange(false)
+    onStartReview(activeKind, activeSource)
+  }
+
+  const handleCancelStart = () => {
+    setConfirmingStart(false)
+    scheduleFocus(() => startReviewButtonRef.current)
   }
 
   const handleDismissStorageError = () => {
@@ -250,6 +289,7 @@ export function ReviewDeckManagerDialog({
         <DialogOverlay className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-[2px]" />
         <DialogContent
           data-testid="review-deck-manager-dialog"
+          fallbackFocusTarget={fallbackFocusTarget}
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed inset-x-0 bottom-0 z-[101] flex max-h-[88dvh] flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(540px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
         >
@@ -467,6 +507,31 @@ export function ReviewDeckManagerDialog({
                     {t("common.cancel")}
                   </Button>
                 </>
+              ) : confirmingStart ? (
+                <>
+                  <span id={startConfirmId} className="text-xs font-medium text-muted-foreground">
+                    {t("reviewDeck.confirmStart")}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-describedby={startConfirmId}
+                    className="ink-button min-h-9 px-4 text-xs font-semibold"
+                    onClick={handleStartReviewClick}
+                  >
+                    {t("reviewDeck.confirmStartAction")}
+                  </Button>
+                  <Button
+                    ref={cancelStartButtonRef}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-9 text-xs"
+                    onClick={handleCancelStart}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                </>
               ) : (
                 <Button
                   ref={clearDeckButtonRef}
@@ -482,17 +547,14 @@ export function ReviewDeckManagerDialog({
               )}
             </div>
 
-            {onStartReview && totalCount > 0 && !confirmingClear && (
+            {onStartReview && totalCount > 0 && !confirmingClear && !confirmingStart && (
               <Button
+                ref={startReviewButtonRef}
                 type="button"
                 size="sm"
                 disabled={filteredItems.length === 0}
                 className="ink-button min-h-9 px-4 text-xs font-semibold"
-                onClick={() => {
-                  if (filteredItems.length === 0) return
-                  handleOpenChange(false)
-                  onStartReview(activeKind, activeSource)
-                }}
+                onClick={handleStartReviewClick}
               >
                 {t(reviewButtonKey, { count: filteredItems.length })}
               </Button>

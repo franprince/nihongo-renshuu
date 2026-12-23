@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { BASIC_HIRAGANA_GROUP_IDS } from "@/lib/japanese/words"
 import {
   beginnerSettings,
   isPracticeSettings,
@@ -13,8 +14,20 @@ describe("isPracticeSettings", () => {
     for (const kind of kinds) expect(isPracticeSettings(kind, practiceDefaults[kind])).toBe(true)
   })
 
-  it("accepts valid beginner settings", () => {
+  it("accepts valid beginner settings scoped to basic gojūon hiragana rows", () => {
     expect(isPracticeSettings("words", beginnerSettings)).toBe(true)
+    expect(beginnerSettings).toEqual({
+      version: 1,
+      playMode: "session",
+      targetCount: 5,
+      mode: "custom",
+      gameType: "guess",
+      filter: {
+        selectedGroups: [...BASIC_HIRAGANA_GROUP_IDS],
+        minLength: 3,
+        maxLength: 6,
+      },
+    })
   })
 
   it.each([

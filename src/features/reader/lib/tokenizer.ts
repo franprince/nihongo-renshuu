@@ -1,7 +1,5 @@
 import type { IpadicFeatures } from 'kuromoji'
 import type { Phrase } from './convert'
-import { getImeCommonWords } from './dictionary'
-import type { CommonWordTuple } from './lexicon'
 
 // kuromoji runs in a worker: building its dictionary takes a moment and
 // would otherwise block typing. The worker also converts kana to kanji for the input method.
@@ -15,14 +13,12 @@ type PendingRequest = {
 const DEFAULT_TIMEOUT_MS = 30_000
 let requestTimeoutMs = DEFAULT_TIMEOUT_MS
 let worker: Worker | undefined
-let lexiconSent = false
 let nextId = 0
 const pending = new Map<number, PendingRequest>()
 
 function failWorker(reason: Error) {
   const broken = worker
   worker = undefined
-  lexiconSent = false
   try {
     broken?.terminate()
   } catch {
@@ -69,7 +65,7 @@ function getWorker(): Worker {
 }
 
 function send(
-  message: { text?: string; convert?: string; lexicon?: boolean; commonWords?: CommonWordTuple[] },
+  message: { text?: string; convert?: string; lexicon?: boolean; imeCommonUrl?: string },
   target?: Worker,
 ): Promise<Reply> {
   const id = nextId++
@@ -94,21 +90,9 @@ function send(
   })
 }
 
-// The worker drops its lexicon when a conversion fails, so the next request must carry the tuples again.
-async function sendToLexicon(message: { convert?: string; commonWords?: CommonWordTuple[] }): Promise<Reply> {
-  const target = getWorker()
-  lexiconSent = true
-  try {
-    return await send({ lexicon: true, ...message }, target)
-  } catch (err) {
-    if (worker === target) lexiconSent = false
-    throw err
-  }
-}
-
 function sendLexicon(convert?: string): Promise<Reply> {
-  if (lexiconSent) return sendToLexicon({ convert })
-  return getImeCommonWords().then((commonWords) => sendToLexicon(lexiconSent ? { convert } : { convert, commonWords }))
+  const imeCommonUrl = new URL('/reader/data/ime-common.json', location.href).href
+  return send({ lexicon: true, imeCommonUrl, ...(convert !== undefined ? { convert } : {}) })
 }
 
 /** Starts loading the tokenizer dictionary ahead of the first request. */

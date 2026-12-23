@@ -282,7 +282,7 @@ describe("ThemeSwitcher", () => {
     unmount()
   })
 
-  it("renders all light and dark themes in two-column grids with decorative 3-dot swatches matching THEME_SWATCHES", async () => {
+  it("renders all light and dark themes in responsive single-to-two-column grids with decorative 3-dot swatches matching THEME_SWATCHES", async () => {
     const { unmount } = renderWithProviders(<ThemeSwitcher />, { lang: "en" })
     const trigger = await screen.findByRole("button", { name: "Theme: Notebook" })
 
@@ -290,12 +290,11 @@ describe("ThemeSwitcher", () => {
     const panelId = trigger.getAttribute("aria-controls")!
     const panel = document.getElementById(panelId)!
 
-    expect(panel.className).toContain("w-[344px]")
-    expect(panel.className).toContain("sm:w-[376px]")
+    expect(panel.className).toContain("w-[min(440px,calc(100vw-2rem))]")
     expect(panel.className).toContain("max-h-[75dvh]")
     expect(panel.className).toContain("overflow-y-auto")
 
-    const grids = panel.querySelectorAll(".grid.grid-cols-2")
+    const grids = panel.querySelectorAll(".grid.grid-cols-1.sm\\:grid-cols-2")
     expect(grids).toHaveLength(2)
     expect(within(grids[0] as HTMLElement).getAllByRole("button")).toHaveLength(LIGHT_THEMES.length)
     expect(within(grids[1] as HTMLElement).getAllByRole("button")).toHaveLength(DARK_THEMES.length)

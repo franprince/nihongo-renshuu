@@ -14,8 +14,8 @@ export const DEFAULT_THEME: Theme = "notebook"
 export const NOTEBOOK_CJK_CORE_FONTS_LINK_ID = "notebook-cjk-core-fonts"
 export const NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID = "notebook-cjk-extended-fonts"
 
-/** Routes that render arbitrary kanji and require the extended CJK font stylesheet. */
-export const EXTENDED_CJK_ROUTES = ["/words", "/kanji", "/analyzer"] as const
+/** Routes that eagerly render arbitrary kanji and require the extended CJK font stylesheet at bootstrap. */
+export const EXTENDED_CJK_ROUTES = ["/kanji", "/analyzer"] as const
 
 export const LIGHT_THEMES = [
   "notebook",

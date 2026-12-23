@@ -8,7 +8,7 @@ import { alignTranslation } from '@/features/reader/lib/translationAlignment'
 import type { TranslationErrorCode, TranslationGroup } from '@/features/reader/lib/translationTypes'
 
 import { abortedResponse, createOriginCache } from '../cache'
-import { type CachedDeepLResult, fetchDeepLJson, respondCachedDeepL } from '../deepl'
+import { type CachedDeepLResult, fetchDeepLJson, getCachedDeepLResponse, respondCachedDeepL } from '../deepl'
 import { checkRateLimit, hasUnexpectedParams, type RateLimitRule } from '../rateLimit'
 
 const MAX_CHARS = 1000
@@ -151,12 +151,15 @@ export async function GET(request: Request): Promise<Response> {
 
   if (request.signal.aborted) return abortedResponse()
 
+  const cacheKey = `${version ?? ''}\0${paired ? 'lines' : 'text'}\0${to}\0${text}`
+  const cached = getCachedDeepLResponse(translateCache, cacheKey, CACHE_HEADERS)
+  if (cached) return cached
+
   const limited = await checkRateLimit(request, TRANSLATE_LIMIT, charCount)
   if (limited) return limited
 
   if (request.signal.aborted) return abortedResponse()
 
-  const cacheKey = `${version ?? ''}\0${paired ? 'lines' : 'text'}\0${to}\0${text}`
   return respondCachedDeepL(
     translateCache,
     cacheKey,
