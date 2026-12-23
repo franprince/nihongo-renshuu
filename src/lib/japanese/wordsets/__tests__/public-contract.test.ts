@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test"
+import { describe, expect, mock, spyOn, test } from "bun:test"
 import { ConsentRequired, WordsetAcquisition, WordsetError, normalizeLang, getWordsetCacheKey, wordsetAcquisition } from "../index"
 import { validateWordset } from "../build"
 import { wordsetAcquisition as ownedService } from "../acquisition"
@@ -8,8 +8,26 @@ describe("public dataset contract", () => {
     test("runtime and build validation expose the same error identity", () => {
         expect(() => validateWordset({ version: 0 })).toThrow(WordsetError)
     })
-    test("one default service provides stable normalized idle snapshots", () => {
+    test("one default service provides stable normalized idle snapshots", async () => {
         expect(wordsetAcquisition).toBe(ownedService)
+        expect(wordsetAcquisition).toBeInstanceOf(WordsetAcquisition)
+        expect(wordsetAcquisition.state("en")).toBe(wordsetAcquisition.state("ja"))
+        expect(wordsetAcquisition.state("es")).not.toBe(wordsetAcquisition.state("en"))
+        const acquireSpy = spyOn(wordsetAcquisition, "acquire").mockResolvedValue({
+            version: 1,
+            hiraganaWords: [],
+            katakanaWords: [],
+        })
+        try {
+            await expect(wordsetAcquisition.acquire("en")).resolves.toEqual({
+                version: 1,
+                hiraganaWords: [],
+                katakanaWords: [],
+            })
+            expect(acquireSpy).toHaveBeenCalledTimes(1)
+        } finally {
+            acquireSpy.mockRestore()
+        }
         const service = new WordsetAcquisition({
             storage: { read: async () => null, write: async () => {}, remove: async () => {} },
             fetch, mobile: () => true, confirmation: () => {},
