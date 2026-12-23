@@ -988,6 +988,74 @@ describe("binary columnar wordset codec and worker transfer", () => {
     expect(lazy).toEqual(eager)
   })
 
+  test("shares meaning and kanji accessor functions per wordset with a non-enumerable index and isolates separate wordsets", () => {
+    const bytesA = encodeBinaryWordset({
+      version: 1,
+      hiraganaWords: [
+        { kana: "あ", type: "hiragana", meaning: "a-meaning-0", kanji: "亜0" },
+        { kana: "い", type: "hiragana", meaning: "a-meaning-1", kanji: "伊1" },
+      ],
+      katakanaWords: [
+        { kana: "ア", type: "katakana", meaning: "a-kata-0", kanji: "阿0" },
+      ],
+    })
+    const bytesB = encodeBinaryWordset({
+      version: 2,
+      hiraganaWords: [
+        { kana: "あ", type: "hiragana", meaning: "b-meaning-0", kanji: "亜B" },
+      ],
+      katakanaWords: [],
+    })
+
+    const eagerA = decodeBinaryWordset(bytesA)
+    const lazyA = decodeBinaryWordsetLazy(bytesA)
+    const lazyB = decodeBinaryWordsetLazy(bytesB)
+
+    const hira0 = lazyA.hiraganaWords[0]!
+    const hira1 = lazyA.hiraganaWords[1]!
+    const kata0 = lazyA.katakanaWords[0]!
+    const other0 = lazyB.hiraganaWords[0]!
+
+    const hira0Meaning = Object.getOwnPropertyDescriptor(hira0, "meaning")
+    const hira1Meaning = Object.getOwnPropertyDescriptor(hira1, "meaning")
+    const kata0Meaning = Object.getOwnPropertyDescriptor(kata0, "meaning")
+    const other0Meaning = Object.getOwnPropertyDescriptor(other0, "meaning")
+    expect(hira0Meaning?.get).toBeTypeOf("function")
+    expect(hira0Meaning?.get).toBe(hira1Meaning?.get)
+    expect(hira0Meaning?.get).toBe(kata0Meaning?.get)
+    expect(hira0Meaning?.set).toBe(hira1Meaning?.set)
+    expect(hira0Meaning?.get).not.toBe(other0Meaning?.get)
+
+    const hira0Kanji = Object.getOwnPropertyDescriptor(hira0, "kanji")
+    const hira1Kanji = Object.getOwnPropertyDescriptor(hira1, "kanji")
+    const kata0Kanji = Object.getOwnPropertyDescriptor(kata0, "kanji")
+    const other0Kanji = Object.getOwnPropertyDescriptor(other0, "kanji")
+    expect(hira0Kanji?.get).toBeTypeOf("function")
+    expect(hira0Kanji?.get).toBe(hira1Kanji?.get)
+    expect(hira0Kanji?.get).toBe(kata0Kanji?.get)
+    expect(hira0Kanji?.set).toBe(hira1Kanji?.set)
+    expect(hira0Kanji?.get).not.toBe(other0Kanji?.get)
+
+    // Non-enumerable index must not leak into keys, own property names, or JSON serialization.
+    expect(Object.keys(hira0)).toEqual(Object.keys(eagerA.hiraganaWords[0]!))
+    expect(Object.getOwnPropertyNames(hira0)).toEqual(Object.getOwnPropertyNames(eagerA.hiraganaWords[0]!))
+    expect(JSON.stringify(hira1)).toBe(JSON.stringify(eagerA.hiraganaWords[1]!))
+
+    // Detached getter without the internal index fails cleanly with validation error.
+    expect(() => hira0Meaning!.get!.call({})).toThrow(WordsetError)
+    expect(() => hira0Kanji!.get!.call({})).toThrow(WordsetError)
+
+    // Reading one word decodes only that word while preserving distinct values across words and wordsets.
+    expect(hira0.meaning).toBe("a-meaning-0")
+    expect(Object.getOwnPropertyDescriptor(hira0, "meaning")?.get).toBeUndefined()
+    expect(Object.getOwnPropertyDescriptor(kata0, "meaning")?.get).toBe(kata0Meaning?.get)
+    expect(kata0.meaning).toBe("a-kata-0")
+    expect(kata0.kanji).toBe("阿0")
+    expect(other0.meaning).toBe("b-meaning-0")
+    expect(other0.kanji).toBe("亜B")
+    expect(lazyA).toEqual(eagerA)
+  })
+
   test("validates all binary entries upfront on open: every cache corruption returns null and evicts the record, and corrupt downloads are never persisted", async () => {
     const { createHash } = await import("node:crypto")
     const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")

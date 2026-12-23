@@ -1637,6 +1637,16 @@ function validateSparseOverrides(views: ParsedBinaryWordsetViews): void {
 }
 
 const BULK_KANA_SEQUENTIAL_THRESHOLD = 32
+const BINARY_WORD_INDEX = Symbol("binaryWordIndex")
+
+interface BinaryLazyWord extends JapaneseWord {
+  [BINARY_WORD_INDEX]?: number
+}
+
+type LazyColumnAccessors = {
+  meaningDescriptor: PropertyDescriptor
+  kanjiDescriptor: PropertyDescriptor
+}
 
 function setLazyMeaning(this: JapaneseWord, value: string): void {
   Object.defineProperty(this, "meaning", {
@@ -1656,42 +1666,65 @@ function setLazyKanji(this: JapaneseWord, value: string): void {
   })
 }
 
-const lazyMeaningDescriptor: PropertyDescriptor = {
-  configurable: true,
-  enumerable: true,
-  get: undefined,
-  set: setLazyMeaning,
+const binaryWordIndexDescriptor: PropertyDescriptor = {
+  value: 0,
+  writable: false,
+  enumerable: false,
+  configurable: false,
 }
 
-const lazyKanjiDescriptor: PropertyDescriptor = {
-  configurable: true,
-  enumerable: true,
-  get: undefined,
-  set: setLazyKanji,
-}
+function createLazyColumnAccessors(views: ParsedBinaryWordsetViews): LazyColumnAccessors {
+  const {
+    meaningBytes,
+    meaningOffsets,
+    meaningNulSeparated,
+    kanjiBytes,
+    kanjiOffsets,
+    kanjiNulSeparated,
+    totalWords,
+  } = views
 
-function defineLazyColumnString(
-  word: JapaneseWord,
-  key: "meaning" | "kanji",
-  colBytes: Uint8Array,
-  offsets: Uint32Array,
-  idx: number,
-  totalWords: number,
-  nulSeparated: boolean,
-): void {
-  const descriptor = key === "meaning" ? lazyMeaningDescriptor : lazyKanjiDescriptor
-  descriptor.get = function (this: JapaneseWord) {
-    const value = readColumnString(colBytes, offsets, idx, totalWords, nulSeparated)
-    Object.defineProperty(this, key, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    })
-    return value
+  const meaningDescriptor: PropertyDescriptor = {
+    configurable: true,
+    enumerable: true,
+    get(this: BinaryLazyWord) {
+      const idx = this[BINARY_WORD_INDEX]
+      if (idx === undefined) {
+        throw new WordsetError("validation")
+      }
+      const value = readColumnString(meaningBytes, meaningOffsets, idx, totalWords, meaningNulSeparated)
+      Object.defineProperty(this, "meaning", {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      return value
+    },
+    set: setLazyMeaning,
   }
-  Object.defineProperty(word, key, descriptor)
-  descriptor.get = undefined
+
+  const kanjiDescriptor: PropertyDescriptor = {
+    configurable: true,
+    enumerable: true,
+    get(this: BinaryLazyWord) {
+      const idx = this[BINARY_WORD_INDEX]
+      if (idx === undefined) {
+        throw new WordsetError("validation")
+      }
+      const value = readColumnString(kanjiBytes, kanjiOffsets, idx, totalWords, kanjiNulSeparated)
+      Object.defineProperty(this, "kanji", {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      return value
+    },
+    set: setLazyKanji,
+  }
+
+  return { meaningDescriptor, kanjiDescriptor }
 }
 
 function decodeColumnSlice(
@@ -1748,6 +1781,7 @@ function decodeColumnSlice(
 
 function materializeBinaryWord(
   views: ParsedBinaryWordsetViews,
+  accessors: LazyColumnAccessors,
   idx: number,
   predecodedKana?: string,
 ): JapaneseWord {
@@ -1826,27 +1860,17 @@ function materializeBinaryWord(
     }
   }
 
-  if ((flag & WORD_FLAG_HAS_MEANING) !== 0) {
-    defineLazyColumnString(
-      word,
-      "meaning",
-      views.meaningBytes,
-      views.meaningOffsets,
-      idx,
-      views.totalWords,
-      views.meaningNulSeparated,
-    )
-  }
-  if ((flag & WORD_FLAG_HAS_KANJI) !== 0) {
-    defineLazyColumnString(
-      word,
-      "kanji",
-      views.kanjiBytes,
-      views.kanjiOffsets,
-      idx,
-      views.totalWords,
-      views.kanjiNulSeparated,
-    )
+  const hasMeaning = (flag & WORD_FLAG_HAS_MEANING) !== 0
+  const hasKanji = (flag & WORD_FLAG_HAS_KANJI) !== 0
+  if (hasMeaning || hasKanji) {
+    binaryWordIndexDescriptor.value = idx
+    Object.defineProperty(word, BINARY_WORD_INDEX, binaryWordIndexDescriptor)
+    if (hasMeaning) {
+      Object.defineProperty(word, "meaning", accessors.meaningDescriptor)
+    }
+    if (hasKanji) {
+      Object.defineProperty(word, "kanji", accessors.kanjiDescriptor)
+    }
   }
   if ((flag & WORD_FLAG_HAS_LENGTH_OVERRIDE) !== 0) {
     const pos = binarySearchUint32(views.lengthWordIndices, idx)
@@ -1876,6 +1900,7 @@ function parseLazyArrayIndex(prop: string | symbol, length: number): number {
 
 function createLazyWordList(
   views: ParsedBinaryWordsetViews,
+  accessors: LazyColumnAccessors,
   baseIndex: number,
   count: number,
 ): JapaneseWord[] {
@@ -1909,7 +1934,7 @@ function createLazyWordList(
     if (denseCache !== null) {
       let word = denseCache[localIndex]
       if (word === undefined) {
-        word = materializeBinaryWord(views, baseIndex + localIndex, bulkKana![localIndex]!)
+        word = materializeBinaryWord(views, accessors, baseIndex + localIndex, bulkKana![localIndex]!)
         denseCache[localIndex] = word
       }
       return word
@@ -1926,11 +1951,11 @@ function createLazyWordList(
     if (word === undefined) {
       if (sequentialHits >= BULK_KANA_SEQUENTIAL_THRESHOLD && count >= BULK_KANA_SEQUENTIAL_THRESHOLD) {
         promoteToBulk()
-        word = materializeBinaryWord(views, baseIndex + localIndex, bulkKana![localIndex]!)
+        word = materializeBinaryWord(views, accessors, baseIndex + localIndex, bulkKana![localIndex]!)
         denseCache![localIndex] = word
         return word
       }
-      word = materializeBinaryWord(views, baseIndex + localIndex)
+      word = materializeBinaryWord(views, accessors, baseIndex + localIndex)
       sparseCache!.set(localIndex, word)
     }
     return word
@@ -2003,8 +2028,9 @@ export function decodeBinaryWordsetLazy(
   validateStringColumn(views.kanjiBytes, views.kanjiOffsets, views.totalWords, views.kanjiNulSeparated, false)
   validateSparseOverrides(views)
 
-  const hiraganaWords = createLazyWordList(views, 0, views.hiraganaCount)
-  const katakanaWords = createLazyWordList(views, views.hiraganaCount, views.katakanaCount)
+  const accessors = createLazyColumnAccessors(views)
+  const hiraganaWords = createLazyWordList(views, accessors, 0, views.hiraganaCount)
+  const katakanaWords = createLazyWordList(views, accessors, views.hiraganaCount, views.katakanaCount)
   const decoded: WordSets = {
     version: views.version,
     hiraganaWords,
@@ -2016,6 +2042,7 @@ export function decodeBinaryWordsetLazy(
   if (views.hasExplicitBothForms) {
     decoded.bothForms = createLazyWordList(
       views,
+      accessors,
       views.hiraganaCount + views.katakanaCount,
       views.bothFormsCount,
     )
