@@ -1413,4 +1413,106 @@ describe("binary columnar wordset codec and worker transfer", () => {
       expect(entries.has("en"), `storage must remain empty for: ${name}`).toBe(false)
     }
   })
+
+  test("rejects all mutations on lazy word lists without altering data while preserving copy, filter, and eager parity", () => {
+    const sample: WordSets = {
+      version: 4,
+      assetChecksum: "f".repeat(64),
+      hiraganaWords: [
+        { kana: "う", romaji: "u", type: "hiragana", groups: ["h1"], meaning: "cormorant" },
+        { kana: "あ", romaji: "a", type: "hiragana", groups: ["h1"], meaning: "a" },
+        { kana: "い", romaji: "i", type: "hiragana", groups: ["h1"], meaning: "stomach" },
+      ],
+      katakanaWords: [
+        { kana: "ア", romaji: "a", type: "katakana", groups: ["k1"], meaning: "a-kata" },
+      ],
+      bothForms: [
+        { kana: "ア", romaji: "a", type: "katakana", groups: ["k1"], meaning: "a-kata" },
+      ],
+    }
+    const binaryBytes = encodeBinaryWordset(sample)
+    const eager = decodeBinaryWordset(binaryBytes)
+    const lazy = decodeBinaryWordsetLazy(binaryBytes)
+    const replacement = { kana: "え", romaji: "e", type: "hiragana" as const, groups: ["h1"], meaning: "picture" }
+
+    const list = lazy.hiraganaWords
+    const originalFirst = list[0]!
+    const originalSecond = list[1]!
+    const originalThird = list[2]!
+
+    // Direct assignments, length changes, property definitions, deletions, and prototype/extensibility changes fail.
+    expect(() => { list[0] = replacement }).toThrow(TypeError)
+    expect(() => { list[list.length] = replacement }).toThrow(TypeError)
+    expect(() => { (list as unknown as Record<string, unknown>).extra = 1 }).toThrow(TypeError)
+    expect(() => { list.length = 0 }).toThrow(TypeError)
+    expect(() => { list.length = 10 }).toThrow(TypeError)
+    expect(() => Object.defineProperty(list, "0", { value: replacement })).toThrow(TypeError)
+    expect(() => Object.defineProperty(list, "length", { value: 1 })).toThrow(TypeError)
+    expect(() => Object.defineProperty(list, "extra", { value: 1 })).toThrow(TypeError)
+    expect(() => { delete (list as unknown[])[0] }).toThrow(TypeError)
+    expect(() => { delete (list as unknown as Record<string, unknown>).extra }).toThrow(TypeError)
+    expect(() => Object.setPrototypeOf(list, {})).toThrow(TypeError)
+    expect(() => Object.preventExtensions(list)).toThrow(TypeError)
+
+    // Extracting, adding, and sorting/reordering methods fail (both direct calls and Array.prototype.call).
+    expect(() => list.pop()).toThrow(TypeError)
+    expect(() => list.shift()).toThrow(TypeError)
+    expect(() => list.splice(0, 1)).toThrow(TypeError)
+    expect(() => list.push(replacement)).toThrow(TypeError)
+    expect(() => list.unshift(replacement)).toThrow(TypeError)
+    expect(() => list.splice(0, 0, replacement)).toThrow(TypeError)
+    expect(() => list.sort((a, b) => a.kana.localeCompare(b.kana))).toThrow(TypeError)
+    expect(() => list.reverse()).toThrow(TypeError)
+    expect(() => list.fill(replacement)).toThrow(TypeError)
+    expect(() => list.copyWithin(0, 1)).toThrow(TypeError)
+
+    expect(() => Array.prototype.pop.call(list)).toThrow(TypeError)
+    expect(() => Array.prototype.shift.call(list)).toThrow(TypeError)
+    expect(() => Array.prototype.push.call(list, replacement)).toThrow(TypeError)
+    expect(() => Array.prototype.sort.call(list, (a, b) => a.kana.localeCompare(b.kana))).toThrow(TypeError)
+    expect(() => Array.prototype.reverse.call(list)).toThrow(TypeError)
+
+    // Single-element and empty lazy lists also reject mutations.
+    expect(() => lazy.katakanaWords.sort()).toThrow(TypeError)
+    expect(() => lazy.katakanaWords.pop()).toThrow(TypeError)
+    expect(() => lazy.katakanaWords.push(replacement)).toThrow(TypeError)
+
+    const emptyLazy = decodeBinaryWordsetLazy(encodeBinaryWordset({
+      version: 1,
+      hiraganaWords: [],
+      katakanaWords: [],
+    }))
+    expect(() => emptyLazy.hiraganaWords.push(replacement)).toThrow(TypeError)
+    expect(() => emptyLazy.hiraganaWords.unshift(replacement)).toThrow(TypeError)
+    expect(() => emptyLazy.hiraganaWords.pop()).toThrow(TypeError)
+    expect(() => emptyLazy.hiraganaWords.shift()).toThrow(TypeError)
+    expect(() => emptyLazy.hiraganaWords.splice(0, 0, replacement)).toThrow(TypeError)
+    expect(() => { emptyLazy.hiraganaWords[0] = replacement }).toThrow(TypeError)
+    expect(() => { emptyLazy.hiraganaWords.length = 1 }).toThrow(TypeError)
+    expect(() => Object.defineProperty(emptyLazy.hiraganaWords, "0", { value: replacement })).toThrow(TypeError)
+    expect(() => Object.defineProperty(emptyLazy.hiraganaWords, "length", { value: 1 })).toThrow(TypeError)
+    expect(emptyLazy.hiraganaWords).toHaveLength(0)
+    expect(emptyLazy.hiraganaWords).toEqual([])
+
+    // None of the failed mutations altered length, elements, or memoized object identity.
+    expect(list).toHaveLength(3)
+    expect(list[0]).toBe(originalFirst)
+    expect(list[1]).toBe(originalSecond)
+    expect(list[2]).toBe(originalThird)
+
+    // Non-mutating copy, filter, and eager parity continue to work identically.
+    const spreadCopy = [...list]
+    const sliceCopy = list.slice()
+    const filtered = list.filter(word => word.kana !== "い")
+    expect(spreadCopy).toEqual(eager.hiraganaWords)
+    expect(sliceCopy).toEqual(eager.hiraganaWords)
+    expect(filtered.map(word => word.kana)).toEqual(["う", "あ"])
+
+    // Copies are normal mutable arrays.
+    spreadCopy.pop()
+    expect(spreadCopy).toHaveLength(2)
+    expect(list).toHaveLength(3)
+
+    expect(lazy).toEqual(eager)
+  })
 })

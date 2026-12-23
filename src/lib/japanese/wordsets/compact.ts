@@ -1898,13 +1898,29 @@ function parseLazyArrayIndex(prop: string | symbol, length: number): number {
   return n < length ? n : -1
 }
 
+const LAZY_WORD_LIST_MUTATORS = new Set<string | symbol>([
+  "copyWithin",
+  "fill",
+  "pop",
+  "push",
+  "reverse",
+  "shift",
+  "sort",
+  "splice",
+  "unshift",
+])
+
+function throwLazyWordListReadOnly(): never {
+  throw new TypeError("Lazy binary wordset lists are read-only")
+}
+
 function createLazyWordList(
   views: ParsedBinaryWordsetViews,
   accessors: LazyColumnAccessors,
   baseIndex: number,
   count: number,
 ): JapaneseWord[] {
-  if (count === 0) return []
+  if (count === 0) return Object.freeze([] as JapaneseWord[]) as JapaneseWord[]
   let sparseCache: Map<number, JapaneseWord> | null = new Map()
   let denseCache: (JapaneseWord | undefined)[] | null = null
   let bulkKana: string[] | null = null
@@ -1973,6 +1989,9 @@ function createLazyWordList(
       }
       const idx = parseLazyArrayIndex(prop, count)
       if (idx !== -1) return getAt(idx)
+      if (LAZY_WORD_LIST_MUTATORS.has(prop)) {
+        return throwLazyWordListReadOnly
+      }
       return Reflect.get(t, prop, receiver)
     },
     has(t, prop) {
@@ -1986,7 +2005,7 @@ function createLazyWordList(
       }
       const idx = parseLazyArrayIndex(prop, count)
       if (idx !== -1) {
-        return { value: getAt(idx), writable: true, enumerable: true, configurable: true }
+        return { value: getAt(idx), writable: false, enumerable: true, configurable: true }
       }
       return Reflect.getOwnPropertyDescriptor(t, prop)
     },
@@ -2002,17 +2021,20 @@ function createLazyWordList(
       }
       return keys
     },
-    set(t, prop, value, receiver) {
-      const idx = parseLazyArrayIndex(prop, count)
-      if (idx !== -1) {
-        if (denseCache !== null) {
-          denseCache[idx] = value as JapaneseWord
-        } else {
-          sparseCache!.set(idx, value as JapaneseWord)
-        }
-        return true
-      }
-      return Reflect.set(t, prop, value, receiver)
+    set() {
+      throwLazyWordListReadOnly()
+    },
+    defineProperty() {
+      throwLazyWordListReadOnly()
+    },
+    deleteProperty() {
+      throwLazyWordListReadOnly()
+    },
+    setPrototypeOf() {
+      throwLazyWordListReadOnly()
+    },
+    preventExtensions() {
+      throwLazyWordListReadOnly()
     },
   })
 }
