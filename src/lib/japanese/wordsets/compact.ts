@@ -1636,18 +1636,134 @@ function validateSparseOverrides(views: ParsedBinaryWordsetViews): void {
   }
 }
 
-function materializeBinaryWord(views: ParsedBinaryWordsetViews, idx: number): JapaneseWord {
+const BULK_KANA_SEQUENTIAL_THRESHOLD = 32
+
+function setLazyMeaning(this: JapaneseWord, value: string): void {
+  Object.defineProperty(this, "meaning", {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+function setLazyKanji(this: JapaneseWord, value: string): void {
+  Object.defineProperty(this, "kanji", {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+const lazyMeaningDescriptor: PropertyDescriptor = {
+  configurable: true,
+  enumerable: true,
+  get: undefined,
+  set: setLazyMeaning,
+}
+
+const lazyKanjiDescriptor: PropertyDescriptor = {
+  configurable: true,
+  enumerable: true,
+  get: undefined,
+  set: setLazyKanji,
+}
+
+function defineLazyColumnString(
+  word: JapaneseWord,
+  key: "meaning" | "kanji",
+  colBytes: Uint8Array,
+  offsets: Uint32Array,
+  idx: number,
+  totalWords: number,
+  nulSeparated: boolean,
+): void {
+  const descriptor = key === "meaning" ? lazyMeaningDescriptor : lazyKanjiDescriptor
+  descriptor.get = function (this: JapaneseWord) {
+    const value = readColumnString(colBytes, offsets, idx, totalWords, nulSeparated)
+    Object.defineProperty(this, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+    return value
+  }
+  Object.defineProperty(word, key, descriptor)
+  descriptor.get = undefined
+}
+
+function decodeColumnSlice(
+  colBytes: Uint8Array,
+  offsets: Uint32Array,
+  baseIndex: number,
+  count: number,
+  totalWords: number,
+  nulSeparated: boolean,
+): string[] {
+  if (count === 0) return []
+  if (nulSeparated) {
+    const firstStart = offsets[baseIndex]!
+    const lastIdx = baseIndex + count - 1
+    const lastRawEnd = offsets[baseIndex + count]!
+    let prev = firstStart
+    for (let i = 1; i < count; i += 1) {
+      const next = offsets[baseIndex + i]!
+      if (next <= prev || next > colBytes.byteLength || colBytes[next - 1] !== 0) {
+        throw new WordsetError("validation")
+      }
+      prev = next
+    }
+    let endByte: number
+    if (lastIdx + 1 < totalWords) {
+      if (lastRawEnd <= prev || lastRawEnd > colBytes.byteLength || colBytes[lastRawEnd - 1] !== 0) {
+        throw new WordsetError("validation")
+      }
+      endByte = lastRawEnd - 1
+    } else {
+      if (lastRawEnd < prev || lastRawEnd > colBytes.byteLength) {
+        throw new WordsetError("validation")
+      }
+      endByte = lastRawEnd
+    }
+    const parts = decodeUtf8(colBytes.subarray(firstStart, endByte)).split("\0")
+    if (parts.length !== count) {
+      throw new WordsetError("validation")
+    }
+    return parts
+  }
+  const out = new Array<string>(count)
+  let prev = offsets[baseIndex]!
+  for (let i = 0; i < count; i += 1) {
+    const next = offsets[baseIndex + i + 1]!
+    if (next < prev || next > colBytes.byteLength) {
+      throw new WordsetError("validation")
+    }
+    out[i] = decodeUtf8(colBytes.subarray(prev, next))
+    prev = next
+  }
+  return out
+}
+
+function materializeBinaryWord(
+  views: ParsedBinaryWordsetViews,
+  idx: number,
+  predecodedKana?: string,
+): JapaneseWord {
   const flag = views.flags[idx]!
   if ((flag & WORD_FLAG_RESERVED_MASK) !== 0) {
     throw new WordsetError("validation")
   }
-  const kana = readColumnString(
-    views.kanaBytes,
-    views.kanaOffsets,
-    idx,
-    views.totalWords,
-    views.kanaNulSeparated,
-  )
+  const kana = predecodedKana !== undefined
+    ? predecodedKana
+    : readColumnString(
+      views.kanaBytes,
+      views.kanaOffsets,
+      idx,
+      views.totalWords,
+      views.kanaNulSeparated,
+    )
   if (!kana || /^\s+$/.test(kana)) {
     throw new WordsetError("validation")
   }
@@ -1711,7 +1827,9 @@ function materializeBinaryWord(views: ParsedBinaryWordsetViews, idx: number): Ja
   }
 
   if ((flag & WORD_FLAG_HAS_MEANING) !== 0) {
-    word.meaning = readColumnString(
+    defineLazyColumnString(
+      word,
+      "meaning",
       views.meaningBytes,
       views.meaningOffsets,
       idx,
@@ -1720,7 +1838,9 @@ function materializeBinaryWord(views: ParsedBinaryWordsetViews, idx: number): Ja
     )
   }
   if ((flag & WORD_FLAG_HAS_KANJI) !== 0) {
-    word.kanji = readColumnString(
+    defineLazyColumnString(
+      word,
+      "kanji",
       views.kanjiBytes,
       views.kanjiOffsets,
       idx,
@@ -1739,11 +1859,19 @@ function materializeBinaryWord(views: ParsedBinaryWordsetViews, idx: number): Ja
 }
 
 function parseLazyArrayIndex(prop: string | symbol, length: number): number {
-  if (typeof prop !== "string" || prop.length === 0) return -1
-  const code = prop.charCodeAt(0)
-  if (code < 48 || code > 57) return -1
-  const n = Number(prop)
-  return Number.isInteger(n) && n >= 0 && n < length && String(n) === prop ? n : -1
+  if (typeof prop !== "string") return -1
+  const len = prop.length
+  if (len === 0) return -1
+  const first = prop.charCodeAt(0)
+  if (first === 48) return len === 1 && length > 0 ? 0 : -1
+  if (first < 49 || first > 57) return -1
+  let n = first - 48
+  for (let i = 1; i < len; i += 1) {
+    const c = prop.charCodeAt(i)
+    if (c < 48 || c > 57) return -1
+    n = n * 10 + (c - 48)
+  }
+  return n < length ? n : -1
 }
 
 function createLazyWordList(
@@ -1752,12 +1880,58 @@ function createLazyWordList(
   count: number,
 ): JapaneseWord[] {
   if (count === 0) return []
-  const cache = new Map<number, JapaneseWord>()
+  let sparseCache: Map<number, JapaneseWord> | null = new Map()
+  let denseCache: (JapaneseWord | undefined)[] | null = null
+  let bulkKana: string[] | null = null
+  let lastLocalIndex = -2
+  let sequentialHits = 0
+
+  const promoteToBulk = (): void => {
+    bulkKana = decodeColumnSlice(
+      views.kanaBytes,
+      views.kanaOffsets,
+      baseIndex,
+      count,
+      views.totalWords,
+      views.kanaNulSeparated,
+    )
+    const dense = new Array<JapaneseWord | undefined>(count)
+    if (sparseCache !== null) {
+      for (const [idx, existing] of sparseCache) {
+        dense[idx] = existing
+      }
+      sparseCache = null
+    }
+    denseCache = dense
+  }
+
   const getAt = (localIndex: number): JapaneseWord => {
-    let word = cache.get(localIndex)
+    if (denseCache !== null) {
+      let word = denseCache[localIndex]
+      if (word === undefined) {
+        word = materializeBinaryWord(views, baseIndex + localIndex, bulkKana![localIndex]!)
+        denseCache[localIndex] = word
+      }
+      return word
+    }
+
+    if (localIndex === lastLocalIndex + 1) {
+      sequentialHits += 1
+    } else {
+      sequentialHits = 0
+    }
+    lastLocalIndex = localIndex
+
+    let word = sparseCache!.get(localIndex)
     if (word === undefined) {
+      if (sequentialHits >= BULK_KANA_SEQUENTIAL_THRESHOLD && count >= BULK_KANA_SEQUENTIAL_THRESHOLD) {
+        promoteToBulk()
+        word = materializeBinaryWord(views, baseIndex + localIndex, bulkKana![localIndex]!)
+        denseCache![localIndex] = word
+        return word
+      }
       word = materializeBinaryWord(views, baseIndex + localIndex)
-      cache.set(localIndex, word)
+      sparseCache!.set(localIndex, word)
     }
     return word
   }
@@ -1806,7 +1980,11 @@ function createLazyWordList(
     set(t, prop, value, receiver) {
       const idx = parseLazyArrayIndex(prop, count)
       if (idx !== -1) {
-        cache.set(idx, value as JapaneseWord)
+        if (denseCache !== null) {
+          denseCache[idx] = value as JapaneseWord
+        } else {
+          sparseCache!.set(idx, value as JapaneseWord)
+        }
         return true
       }
       return Reflect.set(t, prop, value, receiver)

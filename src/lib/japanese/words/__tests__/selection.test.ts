@@ -512,4 +512,60 @@ describe("vocabulary selection contract", () => {
         const rare = await getRandomWord("custom", { selectedGroups: ["h15_a"], minLength: 3, maxLength: 3 }, "en")
         expect(rare?.kana).toBe("ぱぴぷ")
     })
+    test("regression: narrow Custom full-scan fallback bulk-decodes kana without decoding meaning or kanji of discarded words", async () => {
+        handleWordsetUpdate({ type: "updated", lang: "en" })
+        const hiraTotal = 2000
+        const kataTotal = 100
+        const hiraganaWords = Array.from({ length: hiraTotal }, (_, i) => ({
+            kana: i === hiraTotal - 1 ? "ぱぴぷ" : "あいう",
+            type: "hiragana" as const,
+            meaning: i === hiraTotal - 1 ? "rare-meaning" : `discarded-meaning-${i}`,
+            kanji: i === hiraTotal - 1 ? "稀" : `漢字${i}`,
+        }))
+        const katakanaWords = Array.from({ length: kataTotal }, (_, i) => ({
+            kana: "アイウ",
+            type: "katakana" as const,
+            meaning: `kata-discarded-${i}`,
+            kanji: `片${i}`,
+        }))
+        const binaryBytes = encodeBinaryWordset({
+            version: 1,
+            hiraganaWords,
+            katakanaWords,
+        })
+        const lazyWordSets = decodeBinaryWordsetLazy(binaryBytes)
+        const preMaterialized = lazyWordSets.hiraganaWords[500]!
+        const { random } = supply(lazyWordSets)
+        // Always probe index 0 ("あいう") so rejection sampling exhausts 128 attempts and falls back to full scan.
+        random.mockReturnValue(0)
+
+        const originalDecode = TextDecoder.prototype.decode
+        const decodedTexts: string[] = []
+        const decodeSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+            const text = originalDecode.call(this, input, options)
+            decodedTexts.push(text)
+            return text
+        })
+        restores.push(() => decodeSpy.mockRestore())
+
+        const picked = await getRandomWord("custom", { selectedGroups: ["h15_a"], minLength: 3, maxLength: 3 }, "en")
+        expect(picked).toBe(lazyWordSets.hiraganaWords[hiraTotal - 1]!)
+        expect(picked?.kana).toBe("ぱぴぷ")
+
+        // Bulk kana decode keeps total TextDecoder calls small (not 2,100+ per-word decodes).
+        expect(decodedTexts.length).toBeLessThan(100)
+        // Discarded words must NEVER have their meaning or kanji decoded.
+        expect(decodedTexts.some(t => t.includes("discarded-meaning-") || t.includes("kata-discarded-"))).toBe(false)
+        expect(decodedTexts.some(t => t.includes("漢字") || t.includes("片"))).toBe(false)
+        // Only the drawn word's meaning was decoded (by isWordPlayable); its kanji remains lazy until read.
+        expect(decodedTexts).toContain("rare-meaning")
+        expect(decodedTexts).not.toContain("稀")
+        expect(Object.getOwnPropertyDescriptor(picked!, "kanji")?.get).toBeTypeOf("function")
+        expect(Object.getOwnPropertyDescriptor(lazyWordSets.hiraganaWords[10]!, "meaning")?.get).toBeTypeOf("function")
+        expect(Object.getOwnPropertyDescriptor(lazyWordSets.hiraganaWords[10]!, "kanji")?.get).toBeTypeOf("function")
+
+        // Object identity is preserved across sparse -> dense promotion.
+        expect(lazyWordSets.hiraganaWords[500]).toBe(preMaterialized)
+        expect(picked?.kanji).toBe("稀")
+    })
 })

@@ -884,6 +884,110 @@ describe("binary columnar wordset codec and worker transfer", () => {
     }
   })
 
+  test("defers meaning and kanji until read, bulk-decodes kana on full scan, and preserves object identity and eager parity", () => {
+    const hiraCount = 500
+    const kataCount = 100
+    const hiraganaWords = Array.from({ length: hiraCount }, (_, i) => ({
+      kana: `あいう${i}`,
+      type: "hiragana" as const,
+      ...(i % 10 !== 0 ? { meaning: `hira-meaning-${i}` } : {}),
+      ...(i % 7 !== 0 ? { kanji: `漢字${i}` } : {}),
+      ...(i === 42 ? { romaji: "custom-romaji", groups: ["h1"], length: 5 } : {}),
+    }))
+    const katakanaWords = Array.from({ length: kataCount }, (_, i) => ({
+      kana: `アイウ${i}`,
+      type: "katakana" as const,
+      meaning: `kata-meaning-${i}`,
+      kanji: `片${i}`,
+    }))
+    const binaryBytes = encodeBinaryWordset({
+      version: 5,
+      assetChecksum: "e".repeat(64),
+      hiraganaWords,
+      katakanaWords,
+    })
+
+    const eager = decodeBinaryWordset(binaryBytes)
+    const lazy = decodeBinaryWordsetLazy(binaryBytes)
+
+    // Materialize one word before the scan to verify identity survives sparse -> dense cache promotion.
+    const preScanWord = lazy.hiraganaWords[251]!
+    expect(preScanWord.kana).toBe("あいう251")
+    expect(Object.getOwnPropertyDescriptor(preScanWord, "meaning")?.get).toBeTypeOf("function")
+    expect(Object.getOwnPropertyDescriptor(preScanWord, "kanji")?.get).toBeTypeOf("function")
+
+    const originalDecode = TextDecoder.prototype.decode
+    const decodedTexts: string[] = []
+    const decodeSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+      const result = originalDecode.call(this, input, options)
+      decodedTexts.push(result)
+      return result
+    })
+
+    try {
+      // Full sequential scan reading only kana and type (as filterWordPools does).
+      for (let i = 0; i < lazy.hiraganaWords.length; i += 1) {
+        const w = lazy.hiraganaWords[i]!
+        expect(w.kana).toBe(eager.hiraganaWords[i]!.kana)
+        expect(w.type).toBe(eager.hiraganaWords[i]!.type)
+      }
+      for (let i = 0; i < lazy.katakanaWords.length; i += 1) {
+        const w = lazy.katakanaWords[i]!
+        expect(w.kana).toBe(eager.katakanaWords[i]!.kana)
+        expect(w.type).toBe(eager.katakanaWords[i]!.type)
+      }
+
+      // Kana should be bulk-decoded (far fewer calls than 600 words), and no meaning/kanji decoded.
+      expect(decodedTexts.length).toBeLessThan(80)
+      expect(decodedTexts.some(t => t.includes("hira-meaning-") || t.includes("kata-meaning-"))).toBe(false)
+      expect(decodedTexts.some(t => t.includes("漢字") || t.includes("片"))).toBe(false)
+
+      // Object identity is preserved before, during, and after bulk promotion.
+      expect(lazy.hiraganaWords[251]).toBe(preScanWord)
+      const scannedWord = lazy.hiraganaWords[123]!
+      expect(lazy.hiraganaWords[123]).toBe(scannedWord)
+      expect(Object.getOwnPropertyDescriptor(scannedWord, "meaning")?.get).toBeTypeOf("function")
+      expect(Object.getOwnPropertyDescriptor(scannedWord, "kanji")?.get).toBeTypeOf("function")
+
+      // First read of meaning/kanji decodes once and memoizes as own data properties.
+      decodedTexts.length = 0
+      expect(scannedWord.meaning).toBe("hira-meaning-123")
+      expect(decodedTexts).toHaveLength(1)
+      expect(Object.getOwnPropertyDescriptor(scannedWord, "meaning")?.get).toBeUndefined()
+      expect(Object.getOwnPropertyDescriptor(scannedWord, "meaning")?.value).toBe("hira-meaning-123")
+      expect(scannedWord.meaning).toBe("hira-meaning-123")
+      expect(decodedTexts).toHaveLength(1)
+
+      expect(scannedWord.kanji).toBe("漢字123")
+      expect(decodedTexts).toHaveLength(2)
+      expect(Object.getOwnPropertyDescriptor(scannedWord, "kanji")?.get).toBeUndefined()
+      expect(scannedWord.kanji).toBe("漢字123")
+      expect(decodedTexts).toHaveLength(2)
+
+      // Writing before reading replaces the lazy accessor without decoding.
+      const writableWord = lazy.hiraganaWords[124]!
+      decodedTexts.length = 0
+      writableWord.meaning = "overridden"
+      expect(decodedTexts).toHaveLength(0)
+      expect(writableWord.meaning).toBe("overridden")
+      expect(Object.getOwnPropertyDescriptor(writableWord, "meaning")?.get).toBeUndefined()
+
+      // Words without meaning/kanji flags do not define those own properties.
+      const noMeaningWord = lazy.hiraganaWords[10]!
+      expect(Object.hasOwn(noMeaningWord, "meaning")).toBe(false)
+      expect(noMeaningWord.meaning).toBeUndefined()
+      const noKanjiWord = lazy.hiraganaWords[7]!
+      expect(Object.hasOwn(noKanjiWord, "kanji")).toBe(false)
+      expect(noKanjiWord.kanji).toBeUndefined()
+    } finally {
+      decodeSpy.mockRestore()
+    }
+
+    // Restore overridden test field and verify full parity with eager decodeBinaryWordset.
+    lazy.hiraganaWords[124]!.meaning = "hira-meaning-124"
+    expect(lazy).toEqual(eager)
+  })
+
   test("validates all binary entries upfront on open: every cache corruption returns null and evicts the record, and corrupt downloads are never persisted", async () => {
     const { createHash } = await import("node:crypto")
     const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
