@@ -1974,6 +1974,7 @@ describe("binary columnar wordset codec and worker transfer", () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       return seed
     }
+    const nextInt = (bound: number) => Math.floor((nextU32() / 0x100000000) * bound)
     const fuzzBases = [true, false].map(nulSeparated => {
       const nulEmbed = nulSeparated ? "" : "\0"
       return {
@@ -1989,26 +1990,54 @@ describe("binary columnar wordset codec and worker transfer", () => {
         }),
       }
     })
+    const fuzzCoverage = new Map<string, { offset: number; oneByte: number; twoBytes: number }>()
+    for (const baseEntry of fuzzBases) {
+      for (const col of columns) {
+        fuzzCoverage.set(`${baseEntry.tag}[${col}]`, { offset: 0, oneByte: 0, twoBytes: 0 })
+      }
+    }
+    const fuzzByteResiduesMod4 = new Set<number>()
     for (let i = 0; i < 120; i += 1) {
       const baseEntry = fuzzBases[i % fuzzBases.length]!
       const col = columns[i % columns.length]!
+      const coverage = fuzzCoverage.get(`${baseEntry.tag}[${col}]`)!
       const mutated = mutate(baseEntry.bytes, col, (b, offsets, info) => {
-        if ((nextU32() & 3) === 0) {
+        if (nextInt(4) === 0) {
           // Mutate an interior offset deterministically.
-          const idx = 1 + (nextU32() % (info.totalWords - 1))
-          const delta = (nextU32() % 7) - 3
+          const idx = 1 + nextInt(info.totalWords - 1)
+          const rawDelta = nextInt(6) - 3
+          const delta = rawDelta >= 0 ? rawDelta + 1 : rawDelta
           offsets[idx] = Math.max(0, offsets[idx]! + delta)
+          coverage.offset += 1
         } else {
           // Mutate 1 or 2 bytes in the column payload.
-          const count = 1 + (nextU32() & 1)
+          const count = 1 + nextInt(2)
+          if (count === 1) {
+            coverage.oneByte += 1
+          } else {
+            coverage.twoBytes += 1
+          }
           for (let k = 0; k < count; k += 1) {
-            const pos = info.bytesPos + (nextU32() % info.bytesLen)
-            b[pos] = nextU32() & 0xff
+            const pos = info.bytesPos + nextInt(info.bytesLen)
+            const value = nextInt(256)
+            b[pos] = value
+            fuzzByteResiduesMod4.add(value & 3)
           }
         }
       })
       assertParity(`${baseEntry.tag}[${col}]#${i}`, mutated)
     }
+
+    for (const baseEntry of fuzzBases) {
+      for (const col of columns) {
+        const key = `${baseEntry.tag}[${col}]`
+        const counts = fuzzCoverage.get(key)!
+        expect(counts.offset, `${key} should receive offset mutations`).toBeGreaterThan(0)
+        expect(counts.oneByte, `${key} should receive 1-byte mutations`).toBeGreaterThan(0)
+        expect(counts.twoBytes, `${key} should receive 2-byte mutations`).toBeGreaterThan(0)
+      }
+    }
+    expect(fuzzByteResiduesMod4.size, "fuzz byte values should span all mod-4 residues").toBe(4)
 
     expect(acceptedCases).toBeGreaterThan(50)
     expect(rejectedCases).toBeGreaterThan(200)
