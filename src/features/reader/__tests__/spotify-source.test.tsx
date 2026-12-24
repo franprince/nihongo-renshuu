@@ -472,7 +472,11 @@ describe('ReaderApp persistent Spotify track banner', () => {
         ? Promise.resolve({ title: '花鬘', artist: '植田真梨恵' })
         : new Promise<spotify.SpotifyInfo>(() => {})
     })
-    fetchSpotifyLyricsSpy.mockImplementation(() => new Promise<string>(() => {}))
+    let lyricsSignal: AbortSignal | undefined
+    fetchSpotifyLyricsSpy.mockImplementation((_link: unknown, signal?: AbortSignal) => {
+      lyricsSignal = signal
+      return new Promise<string>(() => {})
+    })
 
     const user = userEvent.setup()
     renderReader()
@@ -484,13 +488,216 @@ describe('ReaderApp persistent Spotify track banner', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
     expect(screen.getByText('Loading lyrics…', { selector: '.ink-card span' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(lyricsSignal).toBeDefined()
+    })
 
     fireEvent.change(textarea, { target: { value: `${link.url}?si=abc123` } })
-    fireEvent.change(textarea, { target: { value: '新しい日本語' } })
 
+    expect(lyricsSignal?.aborted).toBe(true)
     expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     expect(screen.queryByText('Loading lyrics…', { selector: '.ink-card span' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Load song lyrics' })).toBeEnabled()
+  })
+
+  it('unmounts the track banner when pasting unrelated text via clipboard or direct paste', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+    const user = userEvent.setup()
+    const readTextSpy = spyOn(navigator.clipboard, 'readText').mockResolvedValue('新しい日本語')
+
+    try {
+      renderReader()
+
+      const textarea = screen.getByLabelText('Text to read')
+      fireEvent.change(textarea, { target: { value: link.url } })
+      await waitFor(() => {
+        expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+      })
+
+      // Toolbar Paste button clears the Spotify banner.
+      await user.click(screen.getByRole('button', { name: 'Paste' }))
+      await waitFor(() => {
+        expect(textarea).toHaveValue('新しい日本語')
+      })
+      expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+
+      // Resolve the track again, then test direct paste into the textarea.
+      fireEvent.change(textarea, { target: { value: link.url } })
+      await waitFor(() => {
+        expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+      })
+
+      fireEvent.paste(textarea)
+      fireEvent.change(textarea, { target: { value: '図書館で本を読む' } })
+      expect(textarea).toHaveValue('図書館で本を読む')
+      expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+    } finally {
+      readTextSpy.mockRestore()
+    }
+  })
+
+  it('clears the track banner on malformed or shortened Spotify links so later normal text cannot revive it', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+
+    // Enter a malformed Spotify link.
+    fireEvent.change(textarea, { target: { value: 'https://open.spotify.com/track/not-a-valid-id' } })
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+
+    // Replacing the broken link with normal text (even matching the old title) does not revive the old banner.
+    fireEvent.change(textarea, { target: { value: '花鬘' } })
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+
+    // Repeat with a shortened Spotify link.
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+    fireEvent.change(textarea, { target: { value: 'https://spotify.link/abc123' } })
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+    fireEvent.change(textarea, { target: { value: '新しい日本語' } })
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+  })
+
+  it('clears the track banner when clicking the English empty-state example button', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: 'xyzzyq', artist: 'Test Artist' })
+    const searchEnglishSpy = spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([])
+
+    try {
+      const user = userEvent.setup()
+      renderReader()
+
+      const textarea = screen.getByLabelText('Text to read')
+      fireEvent.change(textarea, { target: { value: link.url } })
+      await waitFor(() => {
+        expect(screen.getByText('xyzzyq · Test Artist')).toBeInTheDocument()
+      })
+
+      const tryExampleButton = await screen.findByRole('button', { name: 'Try English example' })
+      await user.click(tryExampleButton)
+
+      expect(textarea).toHaveValue('to remember')
+      expect(screen.queryByText('xyzzyq · Test Artist')).toBeNull()
+    } finally {
+      searchEnglishSpy.mockRestore()
+    }
+  })
+
+  it('aborts an in-flight lyrics request and does not overwrite unrelated text when replacing a song', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+    let resolveLyrics!: (value: string) => void
+    let lyricsSignal: AbortSignal | undefined
+    fetchSpotifyLyricsSpy.mockImplementation((_link: unknown, signal?: AbortSignal) => {
+      lyricsSignal = signal
+      return new Promise<string>((resolve) => {
+        resolveLyrics = resolve
+      })
+    })
+
+    const user = userEvent.setup()
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await waitFor(() => {
+      expect(lyricsSignal).toBeDefined()
+    })
+
+    // Replace the song title with unrelated text while lyrics are still loading.
+    fireEvent.change(textarea, { target: { value: '新しい日本語' } })
+    expect(lyricsSignal?.aborted).toBe(true)
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+
+    // Even if the in-flight lyrics promise settles afterwards, it must not overwrite the unrelated text or revive the banner.
+    resolveLyrics('手放した 花びらが\n音も無く 流れてく')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(textarea).toHaveValue('新しい日本語')
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+  })
+
+  it('preserves the track banner for minor title or lyrics edits and clears it on unrelated typed text', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+    const fullLyrics = '手放した 花びらが\n音も無く 流れてく'
+    fetchSpotifyLyricsSpy.mockResolvedValue(fullLyrics)
+
+    const user = userEvent.setup()
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+
+    // Minor character fix on a short title keeps the banner mounted.
+    fireEvent.change(textarea, { target: { value: '花冠' } })
+    expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+
+    // Load lyrics, trim to one line and tweak a character: banner stays mounted.
+    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show song lyrics' })).toBeInTheDocument()
+    })
+    fireEvent.change(textarea, { target: { value: '手放した 花びらを' } })
+    expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+
+    // Replacing with unrelated typed text clears the banner.
+    fireEvent.change(textarea, { target: { value: '今日はいい天気ですね' } })
+    expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+  })
+
+  it('clears the track banner on unrelated text that incidentally contains a short title or lyric line while preserving minor edits', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '今日', artist: 'Test Artist' })
+    fetchSpotifyLyricsSpy.mockResolvedValue('今日\n手放した 花びらが')
+
+    const user = userEvent.setup()
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+    })
+
+    // Minor edit to the short title keeps the banner mounted.
+    fireEvent.change(textarea, { target: { value: '今日も' } })
+    expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+
+    // Unrelated sentence that incidentally contains the short title clears the banner.
+    fireEvent.change(textarea, { target: { value: '今日はいい天気ですね' } })
+    expect(screen.queryByText('今日 · Test Artist')).toBeNull()
+
+    // Re-resolve the track and load lyrics containing a short line.
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show song lyrics' })).toBeInTheDocument()
+    })
+
+    // Minor edit to a loaded lyric line keeps the banner mounted.
+    fireEvent.change(textarea, { target: { value: '手放した 花びらを' } })
+    expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+
+    // Unrelated sentence containing the short lyric line clears the banner.
+    fireEvent.change(textarea, { target: { value: '今日はいい天気ですね' } })
+    expect(screen.queryByText('今日 · Test Artist')).toBeNull()
   })
 
   it('unmounts the track banner cleanly when clearing the textarea to empty', async () => {
