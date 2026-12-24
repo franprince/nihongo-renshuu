@@ -575,4 +575,36 @@ describe("ReviewDeckManagerDialog", () => {
     expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
     expect(within(dialog).getByRole("button", { name: "Review now (1)" })).toBeTruthy()
   })
+
+  it("renders saved word kanji and saved kanji characters with font-hand and lang='ja'", () => {
+    saveReviewItem(
+      "words",
+      {
+        word: {
+          kana: "れんしゅう",
+          romaji: "renshuu",
+          type: "hiragana",
+          groups: [],
+          meaning: "practice",
+          kanji: "練習",
+        },
+        options: null,
+      },
+      "saved",
+      1,
+    )
+    saveReviewItem("kanji", kanji("水", "みず", "water", "agua"), "missed", 2)
+
+    renderDialog()
+    const dialog = screen.getByRole("dialog")
+
+    const wordKanji = within(dialog).getByText("練習")
+    expect(wordKanji).toHaveAttribute("lang", "ja")
+    expect(wordKanji).toHaveClass("font-hand")
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Kanji (1)" }))
+    const kanjiChar = within(dialog).getByText("水")
+    expect(kanjiChar).toHaveAttribute("lang", "ja")
+    expect(kanjiChar).toHaveClass("font-hand")
+  })
 })

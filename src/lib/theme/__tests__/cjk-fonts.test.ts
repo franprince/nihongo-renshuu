@@ -93,11 +93,11 @@ describe("publish-cjk-fonts", () => {
     expect(result.extendedCssHref).toMatch(/^\/fonts\/[a-f0-9]{12}\/notebook-cjk-extended\.css$/)
     expect(result.coreCssPath).toBe(path.join(publicDir, "fonts", result.fontsVersion, "notebook-cjk-core.css"))
     expect(result.extendedCssPath).toBe(path.join(publicDir, "fonts", result.fontsVersion, "notebook-cjk-extended.css"))
-    // 6 subsetted core rules (1 Shippori Mincho 800, 2 Klee One, 3 Zen Kaku Gothic New) + 242 Klee One extended rules
+    // 6 subsetted core rules (1 Shippori Mincho 800, 2 Klee One, 3 Zen Kaku Gothic New) + 596 extended rules
     expect(result.coreWoff2Count).toBe(6)
     expect(result.coreRuleCount).toBe(6)
-    expect(result.extendedRuleCount).toBe(242)
-    expect(result.ruleCount).toBe(248)
+    expect(result.extendedRuleCount).toBe(596)
+    expect(result.ruleCount).toBe(602)
 
     const coreCssText = await readFile(result.coreCssPath, "utf8")
     const extendedCssText = await readFile(result.extendedCssPath, "utf8")
@@ -106,8 +106,8 @@ describe("publish-cjk-fonts", () => {
     const allBlocks = [...coreBlocks, ...extendedBlocks]
 
     expect(coreBlocks).toHaveLength(6)
-    expect(extendedBlocks).toHaveLength(242)
-    expect(allBlocks).toHaveLength(248)
+    expect(extendedBlocks).toHaveLength(596)
+    expect(allBlocks).toHaveLength(602)
 
     // Core and extended must not overlap on any woff2 file.
     const coreUrls = extractWoff2Urls(coreBlocks)
@@ -135,18 +135,6 @@ describe("publish-cjk-fonts", () => {
     const extendedShippori = extendedBlocks.filter(block => /font-family:\s*['"]?Shippori Mincho['"]?/i.test(block))
     expect(extendedShippori).toHaveLength(0)
 
-    // Zen Kaku Gothic New (400, 500, 700) lives exclusively in the core stylesheet with zero extended slices.
-    const extendedZen = extendedBlocks.filter(block => /font-family:\s*['"]?Zen Kaku Gothic New['"]?/i.test(block))
-    expect(extendedZen).toHaveLength(0)
-
-    const zenDir = path.join(publicDir, "fonts", result.fontsVersion, "zen-kaku-gothic-new")
-    const zenWoff2Files = (await readdir(zenDir)).sort()
-    expect(zenWoff2Files).toEqual([
-      "zen-kaku-gothic-new-core-400-normal.woff2",
-      "zen-kaku-gothic-new-core-500-normal.woff2",
-      "zen-kaku-gothic-new-core-700-normal.woff2",
-    ])
-
     const shipporiDir = path.join(publicDir, "fonts", result.fontsVersion, "shippori-mincho")
     const shipporiWoff2Files = await readdir(shipporiDir)
     expect(shipporiWoff2Files).toEqual(["shippori-mincho-core-800-normal.woff2"])
@@ -173,18 +161,14 @@ describe("publish-cjk-fonts", () => {
     }
 
     // Verify 100% unicode-range coverage and actual WOFF2 cmap coverage for scanned core characters
-    // (including both src/locales/ja.json and src/locales/reader/ja.json)
     // in BOTH Klee One (400, 600) and Zen Kaku Gothic New (400, 500, 700) inside the core stylesheet.
     const jaLocaleRaw = await readFile(path.join(process.cwd(), "src", "locales", "ja.json"), "utf8")
     const jaLocaleChars = extractCjkCharsFromText(jaLocaleRaw, false).join("")
-    const readerJaLocaleRaw = await readFile(path.join(process.cwd(), "src", "locales", "reader", "ja.json"), "utf8")
-    const readerJaLocaleChars = extractCjkCharsFromText(readerJaLocaleRaw, false).join("")
     const allCoreAllowedChars = await collectCoreCjkAllowedChars(process.cwd())
     const baseKanaCodePoints = codePointsFromChars(buildBaseKanaAndPunctuationChars())
     const requiredCoreChars = new Set([
       ...baseKanaCodePoints,
       ...codePointsFromChars(jaLocaleChars),
-      ...codePointsFromChars(readerJaLocaleChars),
       ...codePointsFromChars(allCoreAllowedChars),
     ])
     const scannedCoreChars = new Set(Array.from(requiredCoreChars).filter(cp => !baseKanaCodePoints.has(cp)))
@@ -248,12 +232,18 @@ describe("publish-cjk-fonts", () => {
     const kleeExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Klee One")
     const zenExtended = extendedBlocks.map(parseRuleMeta).filter(r => r.family === "Zen Kaku Gothic New")
     expect(kleeExtended).toHaveLength(242)
-    expect(zenExtended).toHaveLength(0)
-    expect(extendedBlocks.map(parseRuleMeta).every(r => r.family === "Klee One")).toBe(true)
+    expect(zenExtended).toHaveLength(354)
     for (let i = 0; i < kleeExtended.length; i += 2) {
       expect(kleeExtended[i]?.weight).toBe(400)
       expect(kleeExtended[i + 1]?.weight).toBe(600)
       expect(kleeExtended[i]?.unicodeRange).toBe(kleeExtended[i + 1]?.unicodeRange)
+    }
+    for (let i = 0; i < zenExtended.length; i += 3) {
+      expect(zenExtended[i]?.weight).toBe(400)
+      expect(zenExtended[i + 1]?.weight).toBe(500)
+      expect(zenExtended[i + 2]?.weight).toBe(700)
+      expect(zenExtended[i]?.unicodeRange).toBe(zenExtended[i + 1]?.unicodeRange)
+      expect(zenExtended[i]?.unicodeRange).toBe(zenExtended[i + 2]?.unicodeRange)
     }
 
     const generatedModule = await readFile(metadataPath, "utf8")

@@ -40,7 +40,6 @@ export const CJK_FONT_SPECS: readonly CjkFontSpec[] = [
     family: "Zen Kaku Gothic New",
     weights: [400, 500, 700],
     stripShadowedLatinCyrillic: true,
-    coreOnly: true,
   },
   {
     packageName: "@fontsource/shippori-mincho",
@@ -77,7 +76,6 @@ export const CORE_CJK_SOURCE_TARGETS: readonly string[] = [
   "src/locales/ja.json",
   "src/locales/en.json",
   "src/locales/es.json",
-  "src/locales/reader/ja.json",
 ] as const
 
 const EXCLUDED_CORE_SCAN_SEGMENTS = new Set(["words", "kanji", "analyzer", "wordsets", "reader", "__tests__"])
