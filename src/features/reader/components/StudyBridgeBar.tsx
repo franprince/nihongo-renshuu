@@ -1,21 +1,18 @@
 "use client"
 
-import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { ArrowLeft } from "lucide-react"
+import {
+  LazyReviewDeckManagerDialog,
+  preloadReviewDeckManagerDialog,
+} from "@/components/game/lazy-review-deck-manager"
 import { ReviewDeckErrorNotice } from "@/components/game/review-deck-error-notice"
 import { Button } from "@/components/ui/button"
 import { resolveFirstFocusableTarget } from "@/lib/a11y/focus"
 import { useI18n } from "@/lib/i18n"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { buildReviewDeckUrl, type ReviewDeckKind, type ReviewItemSource } from "@/lib/review-deck"
-
-const ReviewDeckManagerDialog = dynamic(
-  () => import("@/components/game/review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
-  { ssr: false },
-)
-const preloadReviewDeckManagerDialog = () => { import("@/components/game/review-deck-manager-dialog").catch(() => {}) }
 
 export type StudyBridgeSource = "words" | "kanji"
 
@@ -321,7 +318,7 @@ export function StudyBridgeBar({ fromModule, onNavigate, onDockActiveChange }: S
       )}
 
       {managerMounted && (
-        <ReviewDeckManagerDialog
+        <LazyReviewDeckManagerDialog
           open={managerOpen}
           onOpenChange={setManagerOpen}
           onStartReview={handleStartReview}

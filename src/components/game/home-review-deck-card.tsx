@@ -1,20 +1,17 @@
 "use client"
 
-import dynamic from "next/dynamic"
 import { useState } from "react"
 import Link from "next/link"
 import { Bookmark } from "lucide-react"
+import {
+  LazyReviewDeckManagerDialog,
+  preloadReviewDeckManagerDialog,
+} from "@/components/game/lazy-review-deck-manager"
 import { Button } from "@/components/ui/button"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { useI18n } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
-
-const ReviewDeckManagerDialog = dynamic(
-  () => import("./review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
-  { ssr: false },
-)
-const preloadReviewDeckManagerDialog = () => { import("./review-deck-manager-dialog").catch(() => {}) }
 
 export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void }) {
   const { t } = useI18n()
@@ -98,7 +95,7 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
       )}
 
       {managerOpen && (
-        <ReviewDeckManagerDialog
+        <LazyReviewDeckManagerDialog
           open={managerOpen}
           onOpenChange={setManagerOpen}
           onStartReview={onStartReview}
