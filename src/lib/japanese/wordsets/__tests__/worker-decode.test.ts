@@ -2042,4 +2042,18 @@ describe("binary columnar wordset codec and worker transfer", () => {
     expect(acceptedCases).toBeGreaterThan(50)
     expect(rejectedCases).toBeGreaterThan(200)
   })
+
+  test("regression: string column validator shares a single UTF-8 validation implementation with SWAR ASCII fast path", async () => {
+    const source = await Bun.file("src/lib/japanese/wordsets/compact.ts").text()
+    const countMatches = (pattern: RegExp) => [...source.matchAll(pattern)].length
+
+    // Multi-byte UTF-8 and whitespace checks must live in one shared helper rather than
+    // being duplicated across the NUL-separated and non-NUL-separated branches.
+    expect(countMatches(/!isThreeByteWhitespace\(/g)).toBe(1)
+    expect(countMatches(/b0 === 0xe0/g)).toBe(1)
+    expect(countMatches(/b0 === 0xed/g)).toBe(1)
+    expect(countMatches(/b0 >= 0xf0 && b0 <= 0xf4/g)).toBe(1)
+    // Preserve the 4-byte SWAR ASCII fast path.
+    expect(countMatches(/0x80808080/g)).toBeGreaterThanOrEqual(1)
+  })
 })

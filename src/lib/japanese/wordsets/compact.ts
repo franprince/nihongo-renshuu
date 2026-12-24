@@ -1408,6 +1408,102 @@ function isThreeByteWhitespace(b0: number, b1: number, b2: number): boolean {
   )
 }
 
+function validateUtf8Range(
+  colBytes: Uint8Array,
+  start: number,
+  end: number,
+  requireNonBlank: boolean,
+  splitOnNul: boolean,
+  u32: Uint32Array | null,
+  alignedStart: number,
+): number {
+  let nulCount = 0
+  let pos = start
+  let hasNonWhitespace = !requireNonBlank
+  const wEnd = u32 && end > alignedStart ? (end - alignedStart) >>> 2 : 0
+
+  while (pos < end) {
+    const b0 = colBytes[pos]!
+    if (b0 < 0x80) {
+      if (b0 === 0 && splitOnNul) {
+        if (!hasNonWhitespace) throw new WordsetError("validation")
+        hasNonWhitespace = !requireNonBlank
+        nulCount += 1
+        pos += 1
+        continue
+      }
+      if (!hasNonWhitespace && b0 !== 0x20 && (b0 < 0x09 || b0 > 0x0d)) {
+        hasNonWhitespace = true
+      }
+      if (hasNonWhitespace && u32 && pos >= alignedStart && ((pos - alignedStart) & 3) === 0) {
+        let wi = (pos - alignedStart) >>> 2
+        while (wi < wEnd) {
+          const w = u32[wi]!
+          if (((w | (w - 0x01010101)) & 0x80808080) !== 0) break
+          wi += 1
+        }
+        const newPos = alignedStart + (wi << 2)
+        if (newPos > pos) {
+          pos = newPos
+          continue
+        }
+      }
+      pos += 1
+    } else if (b0 >= 0xe1 && b0 <= 0xef && b0 !== 0xed) {
+      if (pos + 2 >= end) throw new WordsetError("validation")
+      const b1 = colBytes[pos + 1]!
+      const b2 = colBytes[pos + 2]!
+      if ((((b1 ^ 0x80) | (b2 ^ 0x80)) & 0xc0) !== 0) throw new WordsetError("validation")
+      if (!hasNonWhitespace && !isThreeByteWhitespace(b0, b1, b2)) {
+        hasNonWhitespace = true
+      }
+      pos += 3
+    } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+      if (pos + 1 >= end) throw new WordsetError("validation")
+      const b1 = colBytes[pos + 1]!
+      if ((b1 & 0xc0) !== 0x80) throw new WordsetError("validation")
+      if (!hasNonWhitespace && !(b0 === 0xc2 && b1 === 0xa0)) {
+        hasNonWhitespace = true
+      }
+      pos += 2
+    } else if (b0 === 0xe0) {
+      if (pos + 2 >= end) throw new WordsetError("validation")
+      const b1 = colBytes[pos + 1]!
+      if (b1 < 0xa0 || b1 > 0xbf || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
+        throw new WordsetError("validation")
+      }
+      hasNonWhitespace = true
+      pos += 3
+    } else if (b0 === 0xed) {
+      if (pos + 2 >= end) throw new WordsetError("validation")
+      const b1 = colBytes[pos + 1]!
+      if (b1 < 0x80 || b1 > 0x9f || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
+        throw new WordsetError("validation")
+      }
+      hasNonWhitespace = true
+      pos += 3
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+      if (pos + 3 >= end) throw new WordsetError("validation")
+      const b1 = colBytes[pos + 1]!
+      if ((((colBytes[pos + 2]! ^ 0x80) | (colBytes[pos + 3]! ^ 0x80)) & 0xc0) !== 0) {
+        throw new WordsetError("validation")
+      }
+      if (b0 === 0xf0 ? (b1 < 0x90 || b1 > 0xbf) : b0 === 0xf4 ? (b1 < 0x80 || b1 > 0x8f) : (b1 & 0xc0) !== 0x80) {
+        throw new WordsetError("validation")
+      }
+      hasNonWhitespace = true
+      pos += 4
+    } else {
+      throw new WordsetError("validation")
+    }
+  }
+
+  if (!hasNonWhitespace) {
+    throw new WordsetError("validation")
+  }
+  return nulCount
+}
+
 function validateStringColumn(
   colBytes: Uint8Array,
   offsets: Uint32Array,
@@ -1417,6 +1513,10 @@ function validateStringColumn(
 ): void {
   if (totalWords === 0) return
   const byteLength = colBytes.byteLength
+  const alignedStart = (4 - (colBytes.byteOffset & 3)) & 3
+  const u32 = byteLength > alignedStart
+    ? new Uint32Array(colBytes.buffer, colBytes.byteOffset + alignedStart, (byteLength - alignedStart) >>> 2)
+    : null
 
   if (nulSeparated) {
     let prev = 0
@@ -1431,92 +1531,8 @@ function validateStringColumn(
       throw new WordsetError("validation")
     }
 
-    let nulCount = 0
-    let pos = 0
-    let hasNonWhitespace = !requireNonBlank
-    const alignedStart = (4 - (colBytes.byteOffset & 3)) & 3
-    const u32 = byteLength > alignedStart
-      ? new Uint32Array(colBytes.buffer, colBytes.byteOffset + alignedStart, (byteLength - alignedStart) >>> 2)
-      : null
-    const wEnd = u32 ? u32.length : 0
-
-    while (pos < byteLength) {
-      const b0 = colBytes[pos]!
-      if (b0 < 0x80) {
-        if (b0 === 0) {
-          if (!hasNonWhitespace) throw new WordsetError("validation")
-          hasNonWhitespace = !requireNonBlank
-          nulCount += 1
-          pos += 1
-          continue
-        }
-        if (!hasNonWhitespace && b0 !== 0x20 && (b0 < 0x09 || b0 > 0x0d)) {
-          hasNonWhitespace = true
-        }
-        if (hasNonWhitespace && u32 && pos >= alignedStart && ((pos - alignedStart) & 3) === 0) {
-          let wi = (pos - alignedStart) >>> 2
-          while (wi < wEnd) {
-            const w = u32[wi]!
-            if (((w | (w - 0x01010101)) & 0x80808080) !== 0) break
-            wi += 1
-          }
-          const newPos = alignedStart + (wi << 2)
-          if (newPos > pos) {
-            pos = newPos
-            continue
-          }
-        }
-        pos += 1
-      } else if (b0 >= 0xe1 && b0 <= 0xef && b0 !== 0xed) {
-        if (pos + 2 >= byteLength) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        const b2 = colBytes[pos + 2]!
-        if ((((b1 ^ 0x80) | (b2 ^ 0x80)) & 0xc0) !== 0) throw new WordsetError("validation")
-        if (!hasNonWhitespace && !isThreeByteWhitespace(b0, b1, b2)) {
-          hasNonWhitespace = true
-        }
-        pos += 3
-      } else if (b0 >= 0xc2 && b0 <= 0xdf) {
-        if (pos + 1 >= byteLength) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if ((b1 & 0xc0) !== 0x80) throw new WordsetError("validation")
-        if (!hasNonWhitespace && !(b0 === 0xc2 && b1 === 0xa0)) {
-          hasNonWhitespace = true
-        }
-        pos += 2
-      } else if (b0 === 0xe0) {
-        if (pos + 2 >= byteLength) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if (b1 < 0xa0 || b1 > 0xbf || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
-          throw new WordsetError("validation")
-        }
-        hasNonWhitespace = true
-        pos += 3
-      } else if (b0 === 0xed) {
-        if (pos + 2 >= byteLength) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if (b1 < 0x80 || b1 > 0x9f || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
-          throw new WordsetError("validation")
-        }
-        hasNonWhitespace = true
-        pos += 3
-      } else if (b0 >= 0xf0 && b0 <= 0xf4) {
-        if (pos + 3 >= byteLength) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if ((((colBytes[pos + 2]! ^ 0x80) | (colBytes[pos + 3]! ^ 0x80)) & 0xc0) !== 0) {
-          throw new WordsetError("validation")
-        }
-        if (b0 === 0xf0 ? (b1 < 0x90 || b1 > 0xbf) : b0 === 0xf4 ? (b1 < 0x80 || b1 > 0x8f) : (b1 & 0xc0) !== 0x80) {
-          throw new WordsetError("validation")
-        }
-        hasNonWhitespace = true
-        pos += 4
-      } else {
-        throw new WordsetError("validation")
-      }
-    }
-
-    if (!hasNonWhitespace || nulCount !== totalWords - 1) {
+    const nulCount = validateUtf8Range(colBytes, 0, byteLength, requireNonBlank, true, u32, alignedStart)
+    if (nulCount !== totalWords - 1) {
       throw new WordsetError("validation")
     }
     return
@@ -1528,68 +1544,7 @@ function validateStringColumn(
     if (sliceEnd < start || sliceEnd > byteLength) {
       throw new WordsetError("validation")
     }
-
-    let pos = start
-    let hasNonWhitespace = !requireNonBlank
-    while (pos < sliceEnd) {
-      const b0 = colBytes[pos]!
-      if (b0 < 0x80) {
-        if (!hasNonWhitespace && b0 !== 0x20 && (b0 < 0x09 || b0 > 0x0d)) {
-          hasNonWhitespace = true
-        }
-        pos += 1
-      } else if (b0 >= 0xe1 && b0 <= 0xef && b0 !== 0xed) {
-        if (pos + 2 >= sliceEnd) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        const b2 = colBytes[pos + 2]!
-        if ((((b1 ^ 0x80) | (b2 ^ 0x80)) & 0xc0) !== 0) throw new WordsetError("validation")
-        if (!hasNonWhitespace && !isThreeByteWhitespace(b0, b1, b2)) {
-          hasNonWhitespace = true
-        }
-        pos += 3
-      } else if (b0 >= 0xc2 && b0 <= 0xdf) {
-        if (pos + 1 >= sliceEnd) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if ((b1 & 0xc0) !== 0x80) throw new WordsetError("validation")
-        if (!hasNonWhitespace && !(b0 === 0xc2 && b1 === 0xa0)) {
-          hasNonWhitespace = true
-        }
-        pos += 2
-      } else if (b0 === 0xe0) {
-        if (pos + 2 >= sliceEnd) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if (b1 < 0xa0 || b1 > 0xbf || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
-          throw new WordsetError("validation")
-        }
-        hasNonWhitespace = true
-        pos += 3
-      } else if (b0 === 0xed) {
-        if (pos + 2 >= sliceEnd) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if (b1 < 0x80 || b1 > 0x9f || (colBytes[pos + 2]! & 0xc0) !== 0x80) {
-          throw new WordsetError("validation")
-        }
-        hasNonWhitespace = true
-        pos += 3
-      } else if (b0 >= 0xf0 && b0 <= 0xf4) {
-        if (pos + 3 >= sliceEnd) throw new WordsetError("validation")
-        const b1 = colBytes[pos + 1]!
-        if ((((colBytes[pos + 2]! ^ 0x80) | (colBytes[pos + 3]! ^ 0x80)) & 0xc0) !== 0) {
-          throw new WordsetError("validation")
-        }
-        if (b0 === 0xf0 ? (b1 < 0x90 || b1 > 0xbf) : b0 === 0xf4 ? (b1 < 0x80 || b1 > 0x8f) : (b1 & 0xc0) !== 0x80) {
-          throw new WordsetError("validation")
-        }
-        hasNonWhitespace = true
-        pos += 4
-      } else {
-        throw new WordsetError("validation")
-      }
-    }
-
-    if (!hasNonWhitespace) {
-      throw new WordsetError("validation")
-    }
+    validateUtf8Range(colBytes, start, sliceEnd, requireNonBlank, false, u32, alignedStart)
     start = sliceEnd
   }
 }
