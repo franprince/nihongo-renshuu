@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { NextRequest } from "next/server"
 import nextConfig from "../../../next.config.mjs"
 import { config, proxy } from "../../../proxy"
@@ -68,7 +69,7 @@ describe("next.config.mjs security headers", () => {
 })
 
 describe("per-request nonce-based CSP and proxy", () => {
-    it("covers HTML routes including 404 paths under asset/api prefixes and preserves concrete static exclusions", () => {
+    it("covers HTML routes and static-asset paths while excluding only exact API and Next internal endpoints", () => {
         expect(config.matcher).toHaveLength(1)
         const source = config.matcher[0]
         if (typeof source !== "string") throw new Error("Expected a path-only matcher")
@@ -80,10 +81,23 @@ describe("per-request nonce-based CSP and proxy", () => {
             "/words",
             "/api",
             "/api/nonexistent-csp-check",
+            "/favicon.ico",
             "/reader",
             "/reader/nonexistent-csp-check",
+            "/reader/dict/base.dat.gz",
+            "/reader/dict/nonexistent-security-check.dat.gz",
+            "/reader/data/kanji.json",
+            "/reader/data/strokes/0.json",
+            "/reader/data/nonexistent-security-check.json",
             "/fonts/nonexistent-csp-check",
+            "/fonts/v1/notebook-cjk-core.css",
+            "/fonts/v1/notebook-cjk-extended.css",
+            "/fonts/v1/klee-one/klee-one-japanese-400-normal.woff2",
+            "/kanji-n5.json",
             "/wordsets/nonexistent-csp-check",
+            "/wordsets/manifest.json",
+            `/wordsets/en-${"a".repeat(64)}.json`,
+            `/wordsets/es-mobile-${"0".repeat(64)}.json`,
         ]) {
             expect(route.test(path)).toBe(true)
         }
@@ -95,17 +109,7 @@ describe("per-request nonce-based CSP and proxy", () => {
             "/api/reader/translate",
             "/_next/static/site.js",
             "/_next/image",
-            "/favicon.ico",
-            "/fonts/v1/notebook-cjk-core.css",
-            "/fonts/v1/notebook-cjk-extended.css",
-            "/fonts/v1/klee-one/klee-one-japanese-400-normal.woff2",
-            "/kanji-n5.json",
-            "/wordsets/manifest.json",
-            `/wordsets/en-${"a".repeat(64)}.json`,
-            `/wordsets/es-mobile-${"0".repeat(64)}.json`,
-            "/reader/dict/base.dat.gz",
-            "/reader/data/kanji.json",
-            "/reader/data/strokes/0.json",
+            "/_next/image/test.png",
         ]) {
             expect(route.test(path)).toBe(false)
         }
@@ -193,37 +197,109 @@ describe("per-request nonce-based CSP and proxy", () => {
         }
     })
 
-    it("overwrites any client-supplied x-nonce header in proxy", () => {
+    it("strips and replaces spoofed client nonce and CSP headers on static-asset 404 paths in proxy", () => {
         const originalEnv = process.env.NODE_ENV
         setNodeEnv("production")
         try {
-            const clientNonce = "inert-client-nonce-probe"
-            const response = proxy(
-                new NextRequest("http://127.0.0.1/api/nonexistent-csp-check", {
-                    headers: { [NONCE_HEADER]: clientNonce },
-                }),
-            )
+            const clientNonce = "AAAAAAAAAAAAAAAAAAAAAA=="
+            const clientCsp = `script-src 'nonce-${clientNonce}'`
+            const static404Paths = [
+                "/reader/data/nonexistent-security-check.json",
+                "/reader/dict/nonexistent-security-check.dat.gz",
+                "/fonts/v1/klee-one/nonexistent-security-check.woff2",
+                `/wordsets/en-${"0".repeat(64)}.json`,
+                "/favicon.ico",
+            ]
 
+            for (const path of static404Paths) {
+                const response = proxy(
+                    new NextRequest(`http://127.0.0.1${path}`, {
+                        headers: {
+                            [NONCE_HEADER]: clientNonce,
+                            [CSP_HEADER]: clientCsp,
+                        },
+                    }),
+                )
+
+                const forwardedNonce = response.headers.get(`x-middleware-request-${NONCE_HEADER}`)
+                const forwardedCsp = response.headers.get(`x-middleware-request-${CSP_HEADER}`)
+                const responseCsp = response.headers.get("Content-Security-Policy") ?? ""
+
+                expect(forwardedNonce).toBeTruthy()
+                expect(forwardedCsp).toBeTruthy()
+                if (!forwardedNonce || !forwardedCsp) {
+                    throw new Error("Expected proxy to forward nonce and CSP request headers")
+                }
+                expect(forwardedNonce).not.toBe(clientNonce)
+                expect(forwardedCsp).toBe(responseCsp)
+                expect(responseCsp).toContain(`'nonce-${forwardedNonce}'`)
+                expect(responseCsp).not.toContain(clientNonce)
+
+                // Validates statelessly with only forwarded x-nonce + Content-Security-Policy
+                expect(
+                    getVerifiedCspNonce(
+                        new Headers({
+                            [NONCE_HEADER]: forwardedNonce,
+                            [CSP_HEADER]: forwardedCsp,
+                        }),
+                    ),
+                ).toBe(forwardedNonce)
+            }
+        } finally {
+            setNodeEnv(originalEnv)
+        }
+    })
+
+    it("validates a proxy-emitted nonce statelessly without shared process state", () => {
+        const originalEnv = process.env.NODE_ENV
+        setNodeEnv("production")
+        try {
+            const response = proxy(new NextRequest("http://127.0.0.1/"))
             const forwardedNonce = response.headers.get(`x-middleware-request-${NONCE_HEADER}`)
             const forwardedCsp = response.headers.get(`x-middleware-request-${CSP_HEADER}`)
-            const responseCsp = response.headers.get("Content-Security-Policy") ?? ""
 
             expect(forwardedNonce).toBeTruthy()
             expect(forwardedCsp).toBeTruthy()
             if (!forwardedNonce || !forwardedCsp) {
                 throw new Error("Expected proxy to forward nonce and CSP request headers")
             }
-            expect(forwardedNonce).not.toBe(clientNonce)
-            expect(responseCsp).toContain(`'nonce-${forwardedNonce}'`)
-            expect(responseCsp).not.toContain(clientNonce)
-            expect(
-                getVerifiedCspNonce(
-                    new Headers({
-                        [NONCE_HEADER]: forwardedNonce,
-                        [CSP_HEADER]: forwardedCsp,
-                    }),
-                ),
-            ).toBe(forwardedNonce)
+
+            // Simulate a separate render process receiving only the two forwarded headers
+            const isolatedRenderHeaders = {
+                get: (name: string) => {
+                    const lower = name.toLowerCase()
+                    if (lower === NONCE_HEADER) return forwardedNonce
+                    if (lower === CSP_HEADER) return forwardedCsp
+                    return null
+                },
+            }
+
+            expect(getVerifiedCspNonce(isolatedRenderHeaders)).toBe(forwardedNonce)
+
+            // Verify in a separate OS process with zero shared global state
+            const child = spawnSync(
+                process.execPath,
+                [
+                    "-e",
+                    `import { getVerifiedCspNonce, NONCE_HEADER, CSP_HEADER } from "./src/lib/csp.ts";
+                    const nonce = getVerifiedCspNonce(new Headers({
+                        [NONCE_HEADER]: process.env.TEST_CSP_NONCE ?? "",
+                        [CSP_HEADER]: process.env.TEST_CSP_HEADER ?? "",
+                    }));
+                    process.stdout.write(nonce ?? "");`,
+                ],
+                {
+                    cwd: process.cwd(),
+                    env: {
+                        ...process.env,
+                        TEST_CSP_NONCE: forwardedNonce,
+                        TEST_CSP_HEADER: forwardedCsp,
+                    },
+                    encoding: "utf8",
+                },
+            )
+            expect(child.status).toBe(0)
+            expect(child.stdout).toBe(forwardedNonce)
         } finally {
             setNodeEnv(originalEnv)
         }

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import {
   buildContentSecurityPolicy,
+  CSP_HEADER,
   generateCspNonce,
   NONCE_HEADER,
 } from "@/lib/csp"
@@ -13,6 +14,8 @@ export function proxy(request: NextRequest) {
   )
 
   const requestHeaders = new Headers(request.headers)
+  requestHeaders.delete(NONCE_HEADER)
+  requestHeaders.delete(CSP_HEADER)
   requestHeaders.set(NONCE_HEADER, nonce)
   requestHeaders.set("Content-Security-Policy", csp)
 
@@ -28,6 +31,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/(?:health|reader/(?:languages|locale|spotify|translate))$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|wordsets/(?:manifest|(?:en|es)(?:-mobile)?-[a-f0-9]{64})\\.json$|fonts/[^/]+/(?:notebook-cjk-(?:core|extended)\\.css|[^/]+/[^/]+\\.woff2)$|reader/(?:dict/.+\\.dat\\.gz|data/.+\\.json)$|kanji-n[1-5]\\.json$).*)",
+    "/((?!api/(?:health|reader/(?:languages|locale|spotify|translate))$|_next/static/|_next/image(?:/|$)).*)",
   ],
 }
