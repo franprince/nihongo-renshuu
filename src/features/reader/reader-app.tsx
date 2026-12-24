@@ -168,6 +168,65 @@ function normalizeForJapanese(
   return resolved === 'romaji' ? romajiToKana(normalized) : normalized
 }
 
+function normalizeTrackText(value: string): string {
+  return value.replace(/\r\n?/g, '\n').trim()
+}
+
+function hasCommonEdgeOverlap(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length)
+  if (maxLen === 0) return false
+  const minLen = Math.min(a.length, b.length)
+  let prefix = 0
+  while (prefix < minLen && a.charCodeAt(prefix) === b.charCodeAt(prefix)) {
+    prefix++
+  }
+  let suffix = 0
+  const maxSuffix = minLen - prefix
+  while (
+    suffix < maxSuffix &&
+    a.charCodeAt(a.length - 1 - suffix) === b.charCodeAt(b.length - 1 - suffix)
+  ) {
+    suffix++
+  }
+  return (prefix + suffix) / maxLen >= 0.5
+}
+
+function matchesReferenceText(input: string, reference: string): boolean {
+  const normalizedInput = normalizeTrackText(input)
+  const normalizedReference = normalizeTrackText(reference)
+  if (!normalizedInput || !normalizedReference) return false
+  if (normalizedInput === normalizedReference) return true
+  if (
+    normalizedInput.includes(normalizedReference) &&
+    (normalizedReference.length >= 2 || normalizedInput.startsWith(normalizedReference))
+  ) {
+    return true
+  }
+  if (
+    normalizedReference.includes(normalizedInput) &&
+    (normalizedInput.length >= 2 || normalizedReference.length <= 2)
+  ) {
+    return true
+  }
+  return hasCommonEdgeOverlap(normalizedInput, normalizedReference)
+}
+
+function isRelatedToSpotifyTrack(input: string, state: SpotifyState | undefined): boolean {
+  if (state?.status !== 'done') return false
+  if (matchesReferenceText(input, state.title)) return true
+  if (state.lyrics?.status !== 'done') return false
+  if (matchesReferenceText(input, state.lyrics.text)) return true
+  const lyricsLines = normalizeTrackText(state.lyrics.text)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const inputLines = normalizeTrackText(input)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return inputLines.some((inLine) => lyricsLines.some((line) => matchesReferenceText(inLine, line)))
+}
+
 function sameDetectedLanguages(a: DetectedLanguages | undefined, b: DetectedLanguages): boolean {
   if (!a) return false
   if (a === b) return true
@@ -449,6 +508,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   useEffect(() => {
     latestTextRef.current = text
   }, [text])
+  const spotifyRef = useRef(spotify)
+  useEffect(() => {
+    spotifyRef.current = spotify
+  }, [spotify])
 
   const lyricsRequest = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => lyricsRequest.current?.abort(), [])
@@ -459,19 +522,34 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     const trimmed = next.trim()
     if (!trimmed) {
       lyricsRequest.current?.abort()
+      spotifyRef.current = undefined
       setSpotify(undefined)
-    } else {
-      const next = classifySpotifyInput(trimmed)
-      if (next.status === 'valid') {
-        lyricsRequest.current?.abort()
-        setSpotify((current) =>
-          !current || current.link.url !== next.link.url
-            ? undefined
-            : current.status === 'done' && current.lyrics?.status === 'loading'
-              ? { ...current, lyrics: undefined }
-              : current,
-        )
+      return
+    }
+    const classification = classifySpotifyInput(trimmed)
+    if (classification.status === 'valid') {
+      lyricsRequest.current?.abort()
+      if (spotifyRef.current?.link.url !== classification.link.url) {
+        spotifyRef.current = undefined
       }
+      setSpotify((current) =>
+        !current || current.link.url !== classification.link.url
+          ? undefined
+          : current.status === 'done' && current.lyrics?.status === 'loading'
+            ? { ...current, lyrics: undefined }
+            : current,
+      )
+      return
+    }
+    if (
+      classification.status === 'shortened' ||
+      classification.status === 'malformed' ||
+      source === 'discrete' ||
+      !isRelatedToSpotifyTrack(trimmed, spotifyRef.current)
+    ) {
+      lyricsRequest.current?.abort()
+      spotifyRef.current = undefined
+      setSpotify(undefined)
     }
   }, [closeKanji])
   const handleChipSelect = useCallback((value: string) => {
@@ -480,6 +558,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }, [mode, handleModeChange, handleTextChange])
   const dismissSpotify = useCallback(() => {
     lyricsRequest.current?.abort()
+    spotifyRef.current = undefined
     setSpotify(undefined)
     if (spotifyLink) {
       closeKanji()
@@ -503,8 +582,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const text = await fetchSpotifyLyrics(link, controller.signal)
           if (controller.signal.aborted) return
           update(text ? { status: 'done', text } : { status: 'missing' })
-          // Swap the current text for the lyrics unless the visitor has edited it again meanwhile.
-          if (text && latestTextRef.current.trim() === requestedFrom) {
+          // Swap the current text for the lyrics unless the song changed or the visitor edited it meanwhile.
+          if (
+            text &&
+            spotifyRef.current?.status === 'done' &&
+            spotifyRef.current.link.url === link.url &&
+            latestTextRef.current.trim() === requestedFrom
+          ) {
             changeSource.current = 'discrete'
             closeKanji()
             setText(text)
@@ -1323,7 +1407,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                       <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
                         <button
                           type="button"
-                          onClick={() => selectDiscreteText(EXAMPLE_ENGLISH_QUERY)}
+                          onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
                           className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                         >
                           <span>{t('reader.englishEmpty.tryExample')}</span>
