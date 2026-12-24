@@ -2,13 +2,10 @@ import { describe, expect, spyOn, test } from "bun:test"
 import {
     buildFilterKey,
     clampWordsetForMobile,
-    filterWordPool,
     filterWordPools,
     getLengthBucketedPools,
     isMeaningBlacklisted,
     MOBILE_WORDSET_MAX,
-    sanitizeWordSets,
-    selectWordPool,
     selectWordPools,
 } from "../filtering"
 import { blacklist } from "../../shared/blacklist"
@@ -89,10 +86,10 @@ describe("candidate filtering boundaries", () => {
         const forbidden = { ...word("あ"), meaning: "SEXUAL content" }
         const words = [first, second, word("あいう"), forbidden]
         const original = structuredClone(words)
-        expect(filterWordPool(words)).toEqual([first, second, words[2]!])
-        expect(filterWordPool(words, { selectedGroups: ["a", "b"], minLength: 1, maxLength: 2 })).toEqual([first, second])
-        expect(filterWordPool(words, { selectedGroups: ["a"], minLength: 1, maxLength: 2 })).toEqual([first])
-        expect(filterWordPool(words, { selectedGroups: [], minLength: 1, maxLength: 2 })).toEqual([])
+        expect(filterWordPools([words])).toEqual([first, second, words[2]!])
+        expect(filterWordPools([words], { selectedGroups: ["a", "b"], minLength: 1, maxLength: 2 })).toEqual([first, second])
+        expect(filterWordPools([words], { selectedGroups: ["a"], minLength: 1, maxLength: 2 })).toEqual([first])
+        expect(filterWordPools([words], { selectedGroups: [], minLength: 1, maxLength: 2 })).toEqual([])
         expect(words).toEqual(original)
     })
     test("compiled blacklist regex matches all terms case-insensitively including accented terms", () => {
@@ -108,28 +105,18 @@ describe("candidate filtering boundaries", () => {
     test("combines optional dual-form words only for mixed/custom pools", () => {
         const h = word("あ"), k = word("ア"), both = word("あア")
         const data = { version: 1, hiraganaWords: [h], katakanaWords: [k], bothForms: [both] }
-        expect(selectWordPool(data, "hiragana")).toEqual([h])
-        expect(selectWordPool(data, "katakana")).toEqual([k])
-        expect(selectWordPool(data, "both")).toEqual([h, k, both])
-        expect(selectWordPool({ ...data, bothForms: undefined }, "custom")).toEqual([h, k])
+        expect(selectWordPools(data, "hiragana")).toEqual([[h]])
+        expect(selectWordPools(data, "katakana")).toEqual([[k]])
+        expect(selectWordPools(data, "both")).toEqual([[h], [k], [both]])
+        expect(selectWordPools({ ...data, bothForms: undefined }, "custom")).toEqual([[h], [k]])
     })
-    test("sanitizes wordsets without copying clean arrays and filters across source pools directly", () => {
+    test("selects source pools by reference without copying and filters across pools directly", () => {
         const cleanH = [word("あ")]
         const cleanK = [word("ア")]
         const cleanBoth = [word("あア")]
         const cleanData = { version: 1, hiraganaWords: cleanH, katakanaWords: cleanK, bothForms: cleanBoth }
-        const sanitizedClean = sanitizeWordSets(cleanData)
-        expect(sanitizedClean.hiraganaWords).toBe(cleanH)
-        expect(sanitizedClean.katakanaWords).toBe(cleanK)
-        expect(sanitizedClean.bothForms).toBe(cleanBoth)
 
-        const dirtyH = [word("あ"), { ...word("い"), meaning: "contains SEMEN" }]
-        const dirtyOriginal = structuredClone(dirtyH)
-        const sanitizedDirty = sanitizeWordSets({ version: 1, hiraganaWords: dirtyH, katakanaWords: cleanK })
-        expect(sanitizedDirty.hiraganaWords).toEqual([dirtyH[0]!])
-        expect(dirtyH).toEqual(dirtyOriginal)
-
-        const pools = selectWordPools(sanitizedClean, "both")
+        const pools = selectWordPools(cleanData, "both")
         expect(pools).toEqual([cleanH, cleanK, cleanBoth])
         expect(pools[0]).toBe(cleanH)
         expect(pools[1]).toBe(cleanK)
@@ -550,10 +537,4 @@ describe("candidate filtering boundaries", () => {
             }
         }
     })
-})
-
-test("excludes marks without a playable reading", () => {
-    const mark = { ...word("ー", []), romaji: "" }
-    const valid = word("あ")
-    expect(sanitizeWordSets({ version: 1, hiraganaWords: [mark, valid], katakanaWords: [] }).hiraganaWords).toEqual([valid])
 })

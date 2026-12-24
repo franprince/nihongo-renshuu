@@ -24,7 +24,7 @@ import { Card, CopyButton, IconButton, Skeleton, SpeakButton } from './ui'
 type LyricsRowData = {
   start: number
   source: ReadingLine[]
-  rowReadings: ReturnType<typeof transcriptions>[]
+  rowReadings?: ReturnType<typeof transcriptions>[]
   skeletonWidths: string[]
   rowTranslation?: Translation
   speakText: string
@@ -106,7 +106,7 @@ export const LyricsRow = memo(function LyricsRow({
                     onSelect={onSelect}
                     className="text-xl sm:text-2xl"
                   />
-                  {showRomaji && (
+                  {showRomaji && row.rowReadings && (
                     <p className="break-words text-sm leading-relaxed text-muted-foreground">
                       {row.rowReadings[offset]!.romaji}
                     </p>
@@ -165,13 +165,20 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   const announce = useAnnounce()
   const toolbarRef = useRef<HTMLDivElement>(null)
   const [transcriptionsOpen, setTranscriptionsOpen] = useState(false)
-  const readings = useMemo(() => lines.map((line) => transcriptions(line.segments)), [lines])
+  const needTranscriptions = options.romaji || transcriptionsOpen
+  const readings = useMemo(
+    () => (needTranscriptions ? lines.map((line) => transcriptions(line.segments)) : undefined),
+    [lines, needTranscriptions],
+  )
   const fullTranscriptions = useMemo(
-    () => ({
-      hiragana: readings.map((line) => line.hiragana).join('\n'),
-      romaji: readings.map((line) => line.romaji).join('\n'),
-    }),
-    [readings],
+    () =>
+      transcriptionsOpen && readings
+        ? {
+            hiragana: readings.map((line) => line.hiragana).join('\n'),
+            romaji: readings.map((line) => line.romaji).join('\n'),
+          }
+        : undefined,
+    [readings, transcriptionsOpen],
   )
 
   useEffect(() => {
@@ -205,6 +212,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     [translation, lines],
   )
 
+  const rowReadingsSource = options.romaji ? readings : undefined
   const rows = useMemo<LyricsRowData[]>(() => {
     const result: LyricsRowData[] = []
     for (const group of groups) {
@@ -220,7 +228,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
       result.push({
         start: group.start,
         source,
-        rowReadings: readings.slice(group.start, group.end + 1),
+        rowReadings: rowReadingsSource ? rowReadingsSource.slice(group.start, group.end + 1) : undefined,
         skeletonWidths: source.map((_, i) => ['90%', '65%', '78%'][i % 3]!),
         rowTranslation: translation?.status === 'done' ? { ...translation, value: group.text } : undefined,
         speakText: source.map((line) => line.text).join('\n'),
@@ -231,7 +239,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
       })
     }
     return result
-  }, [groups, lines, readings, translation, t])
+  }, [groups, lines, rowReadingsSource, translation, t])
 
   const pending = !translation || translation.status === 'loading'
   const showTranslationColumn = translation?.status === 'done' || pending
@@ -302,7 +310,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           <span><span lang="ja">かな</span> / {t('reader.display.romaji')}</span>
           <ChevronDown className="size-4 transition group-open:rotate-180" />
         </summary>
-        {transcriptionsOpen && (
+        {transcriptionsOpen && fullTranscriptions && (
           <div className="divide-y divide-border border-t border-border">
             <TranscriptionRows
               hiragana={fullTranscriptions.hiragana}

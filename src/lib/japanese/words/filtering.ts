@@ -86,27 +86,6 @@ export const isMeaningBlacklisted = (meaning?: string) => {
   return BLACKLIST_PATTERN.test(meaning)
 }
 
-function sanitizeWordArray(words: JapaneseWord[]): JapaneseWord[] {
-  let clean: JapaneseWord[] | null = null
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i]!
-    if (!word.romaji.trim() || isMeaningBlacklisted(word.meaning)) {
-      if (!clean) clean = words.slice(0, i)
-    } else if (clean) {
-      clean.push(word)
-    }
-  }
-  return clean ?? words
-}
-
-export function sanitizeWordSets(wordSets: WordSets): SanitizedWordSets {
-  return {
-    hiraganaWords: sanitizeWordArray(wordSets.hiraganaWords),
-    katakanaWords: sanitizeWordArray(wordSets.katakanaWords),
-    bothForms: wordSets.bothForms ? sanitizeWordArray(wordSets.bothForms) : undefined,
-  }
-}
-
 type LengthBuckets = (JapaneseWord[] | undefined)[]
 
 interface ScriptSpillCacheEntry {
@@ -291,13 +270,6 @@ export function selectWordPools(
   return wordSets.bothForms
     ? [wordSets.hiraganaWords, wordSets.katakanaWords, wordSets.bothForms]
     : [wordSets.hiraganaWords, wordSets.katakanaWords]
-}
-
-export function selectWordPool(wordSets: WordSets, type: GameMode): JapaneseWord[] {
-  const { hiraganaWords, katakanaWords, bothForms } = wordSets
-  if (type === "hiragana") return hiraganaWords
-  if (type === "katakana") return katakanaWords
-  return [...hiraganaWords, ...katakanaWords, ...(bothForms ?? [])]
 }
 
 export interface FilterWordPoolsOptions {
@@ -495,8 +467,4 @@ export function filterWordPools(
   }
 
   return filtered
-}
-
-export function filterWordPool(words: JapaneseWord[], filter?: WordFilter): JapaneseWord[] {
-  return filterWordPools([words], filter)
 }
