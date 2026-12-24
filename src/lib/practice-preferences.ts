@@ -1,5 +1,6 @@
 import type { GameMode, WordsGameType } from "@/types/game"
-import { BASIC_HIRAGANA_GROUP_IDS, type WordFilter } from "@/lib/japanese/words"
+import type { WordFilter } from "@/types/japanese"
+import { BASIC_HIRAGANA_GROUP_IDS } from "@/lib/japanese/shared"
 export type PracticeKind = "words" | "numbers" | "dates" | "kanji"
 export interface CommonPracticeSettings {
   version: 1

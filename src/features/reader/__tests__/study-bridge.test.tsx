@@ -910,4 +910,180 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       globalThis.IntersectionObserver = originalObserver
     }
   })
+
+  it("relies solely on IntersectionObserver without attaching window scroll/resize listeners or reading layout on scroll/resize", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin: string
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        this.cb = cb
+        this.rootMargin = options?.rootMargin ?? ""
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+    const addEventListenerSpy = vi.spyOn(window, "addEventListener")
+    const getBoundingClientRectSpy = vi.spyOn(Element.prototype, "getBoundingClientRect")
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const saveBtn = screen.getByRole("button", { name: "Save to review" })
+      fireEvent.click(saveBtn)
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const observed = observersByTarget.get(inlineBar)
+      expect(observed).toBeDefined()
+      expect(observed?.observer.rootMargin).toBe("0px 0px 100000px 0px")
+
+      const registeredScrollOrResize = addEventListenerSpy.mock.calls.filter(
+        ([type]) => type === "scroll" || type === "resize",
+      )
+      expect(registeredScrollOrResize).toHaveLength(0)
+
+      getBoundingClientRectSpy.mockClear()
+      act(() => {
+        window.dispatchEvent(new Event("scroll"))
+        window.dispatchEvent(new Event("scroll"))
+        window.dispatchEvent(new Event("resize"))
+      })
+      expect(getBoundingClientRectSpy).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+
+      // IntersectionObserver still toggles the floating dock on and off
+      const entry = observersByTarget.get(inlineBar)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: false,
+              intersectionRatio: 0,
+              boundingClientRect: {
+                top: -168,
+                bottom: -120,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: -168,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+      await screen.findByTestId("study-bridge-dock")
+
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: true,
+              intersectionRatio: 1,
+              boundingClientRect: {
+                top: 52,
+                bottom: 100,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: 52,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 52,
+                bottom: 100,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: 52,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+    } finally {
+      addEventListenerSpy.mockRestore()
+      getBoundingClientRectSpy.mockRestore()
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
 })
