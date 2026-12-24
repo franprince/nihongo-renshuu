@@ -6,8 +6,10 @@ export { loadWordSets, updateWordset, requestFullWordset, subscribeWordsetUpdate
 export {
   buildPoolGroupBitmasks,
   createWordGroupMatcher,
+  getOverriddenGroupWordCount,
   getWordGroupMatcherBitmask,
   hasLazyDerivedBothForms,
+  hasPoolOverriddenGroups,
   isLazyDerivedGroupPool,
   isPoolGroupBitmasksCurrent,
 } from "./compact"

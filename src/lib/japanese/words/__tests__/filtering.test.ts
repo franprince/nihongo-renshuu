@@ -202,7 +202,7 @@ describe("candidate filtering boundaries", () => {
         expect(createWordGroupMatcher(["h1"])(nullProtoWord)).toBe(true)
         expect(createWordGroupMatcher(kGroup)(nullProtoWord)).toBe(false)
     })
-    test("custom mode prunes disjoint script pools for single-script selections and retains both for mixed or unknown groups", () => {
+    test("custom mode prunes non-matching script entries while preserving cross-script words that match the selected script", () => {
         const h = [word("あ", ["h1"])]
         const k = [word("ア", ["k1"])]
         const data = { version: 1, hiraganaWords: h, katakanaWords: k }
@@ -211,6 +211,81 @@ describe("candidate filtering boundaries", () => {
         expect(selectWordPools(data, "custom", { selectedGroups: ["k1", "k2"], minLength: 1, maxLength: 4 })).toEqual([k])
         expect(selectWordPools(data, "custom", { selectedGroups: ["h1", "k1"], minLength: 1, maxLength: 4 })).toEqual([h, k])
         expect(selectWordPools(data, "custom", { selectedGroups: ["custom-group"], minLength: 1, maxLength: 4 })).toEqual([h, k])
+
+        // Compact-v2 katakanaWords containing hiragana+chōonpu words (only hiragana groups) are preserved without materializing groups.
+        const decoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 1,
+            deriveBothForms: true,
+            hiraganaWords: [
+                ["あい", "love"],
+                ["アイウ", "kata-in-hira"],
+            ],
+            katakanaWords: [
+                ["アイ", "eye"],
+                ["しーん", "dead silence"],
+                ["えいえいおー", "heave-ho"],
+            ],
+        })
+        const allHiraGroups = Object.keys(kanaDictionary.hiragana)
+        const hiraPools = selectWordPools(decoded, "custom", { selectedGroups: allHiraGroups, minLength: 1, maxLength: 6 })
+        const hiraMatched = filterWordPools(hiraPools, { selectedGroups: allHiraGroups, minLength: 1, maxLength: 6 })
+        expect(hiraMatched.map(w => w.kana)).toEqual(["あい", "しーん", "えいえいおー"])
+
+        const allKataGroups = Object.keys(kanaDictionary.katakana)
+        const kataPools = selectWordPools(decoded, "custom", { selectedGroups: allKataGroups, minLength: 1, maxLength: 6 })
+        const kataMatched = filterWordPools(kataPools, { selectedGroups: allKataGroups, minLength: 1, maxLength: 6 })
+        expect(kataMatched.map(w => w.kana)).toEqual(["アイ", "アイウ"])
+
+        for (const w of [...decoded.hiraganaWords, ...decoded.katakanaWords]) {
+            expect(Object.getOwnPropertyDescriptor(w, "groups")?.get).toBeDefined()
+        }
+        expect(Object.getOwnPropertyDescriptor(decoded, "bothForms")?.get).toBeDefined()
+    })
+    test("all-dictionary-groups shortcut respects explicit groups overrides in both unbounded and bounded modes", () => {
+        const allDictionaryGroups = [
+            ...Object.keys(kanaDictionary.hiragana),
+            ...Object.keys(kanaDictionary.katakana),
+        ]
+        const decoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 1,
+            hiraganaWords: [
+                ["あい", "love"],
+                ["かき", "persimmon"],
+                ["さし", "override-excluded", null, null, null, ["custom-override"]],
+                ["たち", "override-included", null, null, null, ["h1"]],
+            ],
+            katakanaWords: [],
+        })
+        const filter = { selectedGroups: allDictionaryGroups, minLength: 2, maxLength: 2 }
+
+        // Unbounded path excludes decoded custom-override word.
+        const unbounded = filterWordPools([decoded.hiraganaWords], filter, { skipBlacklist: true })
+        expect(unbounded.map(w => w.kana)).toEqual(["あい", "かき", "たち"])
+
+        // Bounded / mobile reservoir path also excludes decoded custom-override word.
+        const bounded = filterWordPools([decoded.hiraganaWords], filter, {
+            skipBlacklist: true,
+            maxResults: 10,
+            random: createSeededRandom(7),
+        })
+        expect(bounded.map(w => w.kana)).toEqual(["あい", "かき", "たち"])
+
+        // Mutating groups on a lazy word invalidates the all-groups shortcut as well.
+        decoded.hiraganaWords[1]!.groups = ["mutated-override"]
+        const afterMutationUnbounded = filterWordPools([decoded.hiraganaWords], filter, { skipBlacklist: true })
+        expect(afterMutationUnbounded.map(w => w.kana)).toEqual(["あい", "たち"])
+
+        const afterMutationBounded = filterWordPools([decoded.hiraganaWords], filter, {
+            skipBlacklist: true,
+            maxResults: 10,
+            random: createSeededRandom(7),
+        })
+        expect(afterMutationBounded.map(w => w.kana)).toEqual(["あい", "たち"])
+
+        // Unmodified lazy word still retains its lazy groups getter.
+        expect(Object.getOwnPropertyDescriptor(decoded.hiraganaWords[0]!, "groups")?.get).toBeDefined()
     })
     test("length-bucketed pools narrow candidates to [minLength, maxLength] without mutating source wordSets", () => {
         const decoded = decodeCompactWordset({

@@ -348,9 +348,32 @@ export interface PoolGroupBitmasks {
 }
 
 const matcherBitmasks = new WeakMap<WordGroupMatcher, WordGroupMatcherBitmask>()
+const poolOverrideCheckCache = new WeakMap<readonly JapaneseWord[], { epoch: number; hasOverrides: boolean }>()
 
 export function isLazyDerivedGroupPool(pool: readonly JapaneseWord[]): boolean {
   return lazyDerivedGroupPools.has(pool)
+}
+
+export function getOverriddenGroupWordCount(): number {
+  return overriddenGroupWordCount
+}
+
+export function hasPoolOverriddenGroups(pool: readonly JapaneseWord[]): boolean {
+  const epoch = overriddenGroupWordCount
+  if (epoch === 0) return false
+  const cached = poolOverrideCheckCache.get(pool)
+  if (cached !== undefined && cached.epoch === epoch) {
+    return cached.hasOverrides
+  }
+  let hasOverrides = false
+  for (let i = 0; i < pool.length; i += 1) {
+    if (overriddenGroupWords.has(pool[i]!)) {
+      hasOverrides = true
+      break
+    }
+  }
+  poolOverrideCheckCache.set(pool, { epoch, hasOverrides })
+  return hasOverrides
 }
 
 export function getWordGroupMatcherBitmask(matcher: WordGroupMatcher): WordGroupMatcherBitmask | undefined {
