@@ -24,7 +24,7 @@ import {
   SentenceViewSkeleton,
   TranscriptionsSkeleton,
 } from './components/ResultSkeletons'
-import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
+import { Card, IconButton, Skeleton, ToggleChip, useAnnounceStatus } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
@@ -1485,59 +1485,25 @@ export function SpotifySource({
   onDismiss?: () => void
 }) {
   const { t } = useReaderI18n()
-  const announce = useAnnounce()
-  const lastStateKeyRef = useRef<string | null>(null)
-  const lastLyricsKeyRef = useRef<string | null>(null)
   const lyrics = state.status === 'done' && state.link.kind === 'track' ? (state.lyrics ?? { status: 'idle' as const }) : undefined
-  const stateStatus = state.status
-  const stateErrorCode = state.status === 'error' ? state.code : undefined
-  const lyricsStatus = lyrics?.status
-  const lyricsErrorCode = lyrics?.status === 'error' ? lyrics.code : undefined
 
-  useEffect(() => {
-    if (stateStatus === 'loading') {
-      if (lastStateKeyRef.current !== 'loading') {
-        lastStateKeyRef.current = 'loading'
-        announce(t('reader.spotify.loadingTrack'), 'polite')
-      }
-      return
-    }
-    if (stateStatus === 'error' && stateErrorCode) {
-      const key = `error:${stateErrorCode}`
-      if (lastStateKeyRef.current !== key) {
-        lastStateKeyRef.current = key
-        announce(`Spotify: ${t(SPOTIFY_ERROR_KEYS[stateErrorCode])}`, 'assertive')
-      }
-      return
-    }
-    lastStateKeyRef.current = null
-  }, [announce, stateErrorCode, stateStatus, t])
+  useAnnounceStatus(
+    state.status === 'loading'
+      ? { key: 'loading', message: t('reader.spotify.loadingTrack'), politeness: 'polite' }
+      : state.status === 'error' && state.code
+        ? { key: `error:${state.code}`, message: `Spotify: ${t(SPOTIFY_ERROR_KEYS[state.code])}`, politeness: 'assertive' }
+        : null,
+  )
 
-  useEffect(() => {
-    if (lyricsStatus === 'loading') {
-      if (lastLyricsKeyRef.current !== 'loading') {
-        lastLyricsKeyRef.current = 'loading'
-        announce(t('reader.spotify.loadingLyrics'), 'polite')
-      }
-      return
-    }
-    if (lyricsStatus === 'missing') {
-      if (lastLyricsKeyRef.current !== 'missing') {
-        lastLyricsKeyRef.current = 'missing'
-        announce(t('reader.spotify.noLyrics'), 'polite')
-      }
-      return
-    }
-    if (lyricsStatus === 'error' && lyricsErrorCode) {
-      const key = `error:${lyricsErrorCode}`
-      if (lastLyricsKeyRef.current !== key) {
-        lastLyricsKeyRef.current = key
-        announce(t(SPOTIFY_ERROR_KEYS[lyricsErrorCode]), 'assertive')
-      }
-      return
-    }
-    lastLyricsKeyRef.current = null
-  }, [announce, lyricsErrorCode, lyricsStatus, t])
+  useAnnounceStatus(
+    lyrics?.status === 'loading'
+      ? { key: 'loading', message: t('reader.spotify.loadingLyrics'), politeness: 'polite' }
+      : lyrics?.status === 'missing'
+        ? { key: 'missing', message: t('reader.spotify.noLyrics'), politeness: 'polite' }
+        : lyrics?.status === 'error' && lyrics.code
+          ? { key: `error:${lyrics.code}`, message: t(SPOTIFY_ERROR_KEYS[lyrics.code]), politeness: 'assertive' }
+          : null,
+  )
 
   if (state.status === 'loading') {
     return (

@@ -234,21 +234,15 @@ export function StudyBridgeBar({
         const rootTop = entry.rootBounds?.top ?? 0
         setIsScrolledPastInline(!entry.isIntersecting && entry.boundingClientRect.bottom <= rootTop)
       },
-      { threshold: 0 },
+      // Extend the root below the viewport so the observer tracks crossings of
+      // the top edge (y = 0) even on single-frame jumps like window.scrollTo(0, 0)
+      // when the inline bar sits below the fold.
+      { threshold: 0, rootMargin: "0px 0px 100000px 0px" },
     )
 
-    const handleScrollOrResize = () => {
-      const rect = node.getBoundingClientRect()
-      setIsScrolledPastInline(rect.bottom <= 0)
-    }
-
     observer.observe(node)
-    window.addEventListener("scroll", handleScrollOrResize, { passive: true })
-    window.addEventListener("resize", handleScrollOrResize, { passive: true })
     return () => {
       observer.disconnect()
-      window.removeEventListener("scroll", handleScrollOrResize)
-      window.removeEventListener("resize", handleScrollOrResize)
     }
   }, [hasInlineBar])
 
