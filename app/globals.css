@@ -283,6 +283,8 @@
 [data-theme^="notebook"] .practice-settings button[aria-pressed="true"],
 [data-theme^="notebook"] .practice-settings button[aria-checked="true"] { border: 1.5px solid var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--card)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 [data-theme^="notebook"] .practice-settings button[aria-checked="true"] .radio-option-sublabel { color: var(--muted-foreground); }
+[data-theme^="notebook"] .practice-settings button[aria-pressed="true"] .kana-tile-cue,
+[data-theme^="notebook"] .practice-settings button[aria-pressed="true"] .kana-tile-check { color: var(--primary); }
 
 /* Header controls: bordered theme menu + segmented language switch (canvas design) */
 [data-theme^="notebook"] .theme-trigger { border: 1px solid var(--border); border-radius: 9999px; background: var(--card); padding: 0 10px; font-weight: 700; }
