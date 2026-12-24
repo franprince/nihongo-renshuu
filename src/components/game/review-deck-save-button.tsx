@@ -65,7 +65,6 @@ export function ReviewDeckSaveButton<Kind extends ReviewDeckKind>({
   return (
     <button
       type="button"
-      aria-pressed={saved}
       aria-label={isIcon ? label : undefined}
       title={isIcon ? label : undefined}
       onClick={() => {
