@@ -18,7 +18,13 @@ import {
     decodeCompactWordset,
     encodeBinaryWordset,
 } from "../../wordsets/build"
-import { createWordGroupMatcher } from "../../wordsets"
+import {
+    buildPoolGroupBitmasks,
+    createWordGroupMatcher,
+    getOverriddenGroupWordCount,
+    hasPoolOverriddenGroups,
+    isPoolGroupBitmasksCurrent,
+} from "../../wordsets"
 import kanaDictionary from "../../shared/kanaDictionary.json"
 import { createSeededRandom } from "@/lib/core/random"
 import type { JapaneseWord } from "@/types/japanese"
@@ -448,6 +454,100 @@ describe("candidate filtering boundaries", () => {
                 ? Object.getOwnPropertyDescriptor(decoded.hiraganaWords[0]!, "groups")?.get
                 : Object.getOwnPropertyDescriptor(Object.getPrototypeOf(decoded.hiraganaWords[0]!), "groups")?.get)
                 .toBeDefined()
+        }
+    })
+    test("reading derived groups without reassigning them reuses spill caches and group bitmasks", () => {
+        const compactDecoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 1,
+            hiraganaWords: [
+                ["あい", "love"],
+                ["かき", "persimmon"],
+                ["さし", "measure"],
+            ],
+            katakanaWords: [
+                ["アイ", "eye"],
+                ["カキ", "oyster"],
+            ],
+        })
+        const binaryDecoded = decodeBinaryWordset(encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [
+                { kana: "あい", type: "hiragana", meaning: "love" },
+                { kana: "かき", type: "hiragana", meaning: "persimmon" },
+                { kana: "さし", type: "hiragana", meaning: "measure" },
+            ],
+            katakanaWords: [
+                { kana: "アイ", type: "katakana", meaning: "eye" },
+                { kana: "カキ", type: "katakana", meaning: "oyster" },
+            ],
+        }))
+
+        const subsetFilter = { selectedGroups: ["h1"], minLength: 2, maxLength: 2 }
+
+        for (const decoded of [compactDecoded, binaryDecoded]) {
+            // Warm up spill cache and pool group bitmasks before reading groups.
+            expect(selectWordPools(decoded, "custom", subsetFilter)).toEqual([decoded.hiraganaWords])
+            expect(filterWordPools([decoded.hiraganaWords], subsetFilter, {
+                skipBlacklist: true,
+                skipLengthCheck: true,
+            }).map(w => w.kana)).toEqual(["あい"])
+
+            const countBefore = getOverriddenGroupWordCount()
+            const masksBefore = buildPoolGroupBitmasks(decoded.hiraganaWords)
+            expect(masksBefore).not.toBeNull()
+
+            // Instrument kana reads on cached pools to detect unnecessary rescans or bitmask rebuilds.
+            let katakanaKanaReads = 0
+            Object.defineProperty(decoded.katakanaWords[1]!, "kana", {
+                configurable: true,
+                enumerable: true,
+                get() {
+                    katakanaKanaReads += 1
+                    return "カキ"
+                },
+            })
+            let hiraganaKanaReads = 0
+            Object.defineProperty(decoded.hiraganaWords[1]!, "kana", {
+                configurable: true,
+                enumerable: true,
+                get() {
+                    hiraganaKanaReads += 1
+                    return "かき"
+                },
+            })
+
+            // Reading derived groups (as the game does on each round) must not count as an override.
+            expect(decoded.hiraganaWords[0]!.groups).toEqual(["h1"])
+            expect(decoded.katakanaWords[0]!.groups).toEqual(["k1"])
+
+            expect(getOverriddenGroupWordCount()).toBe(countBefore)
+            expect(hasPoolOverriddenGroups(decoded.hiraganaWords)).toBe(false)
+            expect(hasPoolOverriddenGroups(decoded.katakanaWords)).toBe(false)
+            expect(isPoolGroupBitmasksCurrent(masksBefore!)).toBe(true)
+
+            const protoSpy = spyOn(Object, "getPrototypeOf")
+            try {
+                // Custom filter selection must reuse the cached cross-script spill pool without rescanning katakanaWords.
+                expect(selectWordPools(decoded, "custom", subsetFilter)).toEqual([decoded.hiraganaWords])
+                expect(katakanaKanaReads).toBe(0)
+
+                // Filtering must reuse the cached group bitmasks without falling back to kana or prototype checks.
+                expect(filterWordPools([decoded.hiraganaWords], subsetFilter, {
+                    skipBlacklist: true,
+                    skipLengthCheck: true,
+                }).map(w => w.kana)).toEqual(["あい"])
+                expect(filterWordPools([decoded.hiraganaWords], subsetFilter, {
+                    skipBlacklist: true,
+                    skipLengthCheck: true,
+                    maxResults: 10,
+                    random: createSeededRandom(11),
+                }).map(w => w.kana)).toEqual(["あい"])
+                expect(hiraganaKanaReads).toBe(0)
+                expect(protoSpy).not.toHaveBeenCalled()
+            } finally {
+                protoSpy.mockRestore()
+            }
         }
     })
 })

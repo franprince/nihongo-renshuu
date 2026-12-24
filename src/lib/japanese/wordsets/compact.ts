@@ -300,33 +300,96 @@ function decodeV1WordList(
 // Share descriptors across the corpus so unaccessed entries do not allocate closures.
 const lazyDerivedGroupPools = new WeakSet<readonly JapaneseWord[]>()
 const overriddenGroupWords = new WeakSet<JapaneseWord>()
+interface MaterializedGroupEntry {
+  readonly ref: WeakRef<JapaneseWord>
+  readonly expected: string[]
+  readonly snapshot: string[]
+}
+const materializedDerivedGroups = new WeakMap<JapaneseWord, MaterializedGroupEntry>()
+const materializedGroupEntries: MaterializedGroupEntry[] = []
 let overriddenGroupWordCount = 0
+
+function markOverriddenGroupWord(word: JapaneseWord): void {
+  materializedDerivedGroups.delete(word)
+  if (!overriddenGroupWords.has(word)) {
+    overriddenGroupWords.add(word)
+    overriddenGroupWordCount += 1
+  }
+}
+
+function isWordGroupOverridden(word: JapaneseWord): boolean {
+  if (overriddenGroupWordCount > 0 && overriddenGroupWords.has(word)) {
+    return true
+  }
+  if (materializedGroupEntries.length === 0) {
+    return false
+  }
+  const entry = materializedDerivedGroups.get(word)
+  if (entry !== undefined && (word.groups !== entry.expected || !arraysEqual(word.groups, entry.snapshot))) {
+    markOverriddenGroupWord(word)
+    return true
+  }
+  return false
+}
+
+function syncMaterializedGroupOverrides(): void {
+  if (materializedGroupEntries.length === 0) return
+  let write = 0
+  for (let i = 0; i < materializedGroupEntries.length; i += 1) {
+    const entry = materializedGroupEntries[i]!
+    const word = entry.ref.deref()
+    if (word === undefined) continue
+    if (overriddenGroupWords.has(word)) continue
+    if (word.groups !== entry.expected || !arraysEqual(word.groups, entry.snapshot)) {
+      markOverriddenGroupWord(word)
+      continue
+    }
+    materializedGroupEntries[write] = entry
+    write += 1
+  }
+  materializedGroupEntries.length = write
+}
 
 function lazyField<T>(
   key: string,
   derive: (kana: string) => T,
-  onMaterialize?: (target: JapaneseWord) => void,
+  hooks?: {
+    onRead?: (target: JapaneseWord, value: T) => void
+    onSet?: (target: JapaneseWord, value: T) => void
+  },
 ): PropertyDescriptor {
   return {
     configurable: true,
     enumerable: true,
     get(this: JapaneseWord) {
       const value = derive(this.kana)
-      onMaterialize?.(this)
       Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true })
+      hooks?.onRead?.(this, value)
       return value
     },
     set(this: JapaneseWord, value: T) {
-      onMaterialize?.(this)
       Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true })
+      hooks?.onSet?.(this, value)
     },
   }
 }
 
 const lazyRomaji = lazyField("romaji", deriveWordRomaji)
-const lazyGroups = lazyField("groups", deriveWordGroups, target => {
-  overriddenGroupWords.add(target)
-  overriddenGroupWordCount += 1
+const lazyGroups = lazyField("groups", deriveWordGroups, {
+  onRead(target, value) {
+    if (!overriddenGroupWords.has(target)) {
+      const entry: MaterializedGroupEntry = {
+        ref: new WeakRef(target),
+        expected: value,
+        snapshot: value.slice(),
+      }
+      materializedDerivedGroups.set(target, entry)
+      materializedGroupEntries.push(entry)
+    }
+  },
+  onSet(target) {
+    markOverriddenGroupWord(target)
+  },
 })
 
 export const compactWordPrototype = Object.defineProperties(
@@ -360,10 +423,12 @@ export function isLazyDerivedGroupPool(pool: readonly JapaneseWord[]): boolean {
 }
 
 export function getOverriddenGroupWordCount(): number {
+  syncMaterializedGroupOverrides()
   return overriddenGroupWordCount
 }
 
 export function hasPoolOverriddenGroups(pool: readonly JapaneseWord[]): boolean {
+  syncMaterializedGroupOverrides()
   const epoch = overriddenGroupWordCount
   if (epoch === 0) return false
   const cached = poolOverrideCheckCache.get(pool)
@@ -386,10 +451,12 @@ export function getWordGroupMatcherBitmask(matcher: WordGroupMatcher): WordGroup
 }
 
 export function isPoolGroupBitmasksCurrent(masks: PoolGroupBitmasks): boolean {
+  syncMaterializedGroupOverrides()
   return masks.epoch === overriddenGroupWordCount
 }
 
 export function buildPoolGroupBitmasks(pool: readonly JapaneseWord[]): PoolGroupBitmasks | null {
+  syncMaterializedGroupOverrides()
   const epoch = overriddenGroupWordCount
   const count = pool.length
   const loArr = new Uint32Array(count)
@@ -507,7 +574,7 @@ export function createWordGroupMatcher(selectedGroups: readonly string[]): WordG
 
   const matcher: WordGroupMatcher = (word: JapaneseWord, assumeLazyGroups = false): boolean => {
     if (
-      (assumeLazyGroups && (overriddenGroupWordCount === 0 || !overriddenGroupWords.has(word))) ||
+      (assumeLazyGroups && !isWordGroupOverridden(word)) ||
       hasLazyDerivedGroups(word)
     ) {
       return matchByKana(word)
@@ -629,8 +696,7 @@ function decodeV2WordList(
       ? createTransferWord(kana, type, explicitRomaji, explicitGroups)
       : createCompactWord(kana, type, explicitRomaji, explicitGroups)
     if (!plainWords && explicitGroups !== undefined && !arraysEqual(explicitGroups, deriveWordGroups(kana))) {
-      overriddenGroupWords.add(word as JapaneseWord)
-      overriddenGroupWordCount += 1
+      markOverriddenGroupWord(word as JapaneseWord)
     }
 
     if (tuple.length === 7) {
@@ -1433,8 +1499,7 @@ export function decodeBinaryWordset(
           word = partial as JapaneseWord
         }
         if (hasGroups && !arraysEqual(groupsValue!, deriveWordGroups(kana))) {
-          overriddenGroupWords.add(word)
-          overriddenGroupWordCount += 1
+          markOverriddenGroupWord(word)
         }
       }
 
