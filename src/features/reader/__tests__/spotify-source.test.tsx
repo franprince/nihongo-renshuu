@@ -618,6 +618,46 @@ describe('ReaderApp persistent Spotify track banner', () => {
     expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
   })
 
+  it('clears the track banner on unrelated text that incidentally contains a short title or lyric line while preserving minor edits', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '今日', artist: 'Test Artist' })
+    fetchSpotifyLyricsSpy.mockResolvedValue('今日\n手放した 花びらが')
+
+    const user = userEvent.setup()
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+    })
+
+    // Minor edit to the short title keeps the banner mounted.
+    fireEvent.change(textarea, { target: { value: '今日も' } })
+    expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+
+    // Unrelated sentence that incidentally contains the short title clears the banner.
+    fireEvent.change(textarea, { target: { value: '今日はいい天気ですね' } })
+    expect(screen.queryByText('今日 · Test Artist')).toBeNull()
+
+    // Re-resolve the track and load lyrics containing a short line.
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show song lyrics' })).toBeInTheDocument()
+    })
+
+    // Minor edit to a loaded lyric line keeps the banner mounted.
+    fireEvent.change(textarea, { target: { value: '手放した 花びらを' } })
+    expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
+
+    // Unrelated sentence containing the short lyric line clears the banner.
+    fireEvent.change(textarea, { target: { value: '今日はいい天気ですね' } })
+    expect(screen.queryByText('今日 · Test Artist')).toBeNull()
+  })
+
   it('unmounts the track banner cleanly when clearing the textarea to empty', async () => {
     fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
 

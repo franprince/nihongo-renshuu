@@ -196,15 +196,11 @@ function matchesReferenceText(input: string, reference: string): boolean {
   const normalizedReference = normalizeTrackText(reference)
   if (!normalizedInput || !normalizedReference) return false
   if (normalizedInput === normalizedReference) return true
+  const minLen = Math.min(normalizedInput.length, normalizedReference.length)
+  const maxLen = Math.max(normalizedInput.length, normalizedReference.length)
   if (
-    normalizedInput.includes(normalizedReference) &&
-    (normalizedReference.length >= 2 || normalizedInput.startsWith(normalizedReference))
-  ) {
-    return true
-  }
-  if (
-    normalizedReference.includes(normalizedInput) &&
-    (normalizedInput.length >= 2 || normalizedReference.length <= 2)
+    minLen / maxLen >= 0.5 &&
+    (normalizedInput.includes(normalizedReference) || normalizedReference.includes(normalizedInput))
   ) {
     return true
   }
@@ -224,7 +220,11 @@ function isRelatedToSpotifyTrack(input: string, state: SpotifyState | undefined)
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-  return inputLines.some((inLine) => lyricsLines.some((line) => matchesReferenceText(inLine, line)))
+  if (inputLines.length === 0) return false
+  const matchingInputLines = inputLines.filter((inLine) =>
+    lyricsLines.some((line) => matchesReferenceText(inLine, line)),
+  ).length
+  return matchingInputLines / inputLines.length >= 0.5
 }
 
 function sameDetectedLanguages(a: DetectedLanguages | undefined, b: DetectedLanguages): boolean {
