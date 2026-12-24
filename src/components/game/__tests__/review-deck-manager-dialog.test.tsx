@@ -6,11 +6,23 @@ import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
 import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { WordQuestion } from "@/lib/japanese/words"
 import type { KanjiEntry } from "@/types/japanese"
+import {
+  NOTEBOOK_CJK_EXTENDED_FONTS_HREF,
+  NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID,
+} from "@/lib/theme"
 import { ReviewDeckManagerDialog } from "../review-deck-manager-dialog"
+
+function cleanupExtendedCjkStylesheet() {
+  document.documentElement.removeAttribute("data-theme")
+  document.head
+    .querySelectorAll(`#${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}, link[href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"]`)
+    .forEach((node) => node.remove())
+}
 
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  cleanupExtendedCjkStylesheet()
 })
 
 const word = (
@@ -32,6 +44,7 @@ const kanji = (char: string, reading: string, meaning_en?: string, meaning_es?: 
 })
 
 function renderDialog({
+  open = true,
   lang = "en",
   kind,
   initialFilter,
@@ -39,6 +52,7 @@ function renderDialog({
   onStartReview = mock(),
   onOpenChange = mock(),
 }: {
+  open?: boolean
   lang?: Language
   kind?: "words" | "kanji"
   initialFilter?: "all" | "saved" | "missed"
@@ -50,7 +64,7 @@ function renderDialog({
     <I18nProvider initialLang={lang}>
       <LiveAnnouncerProvider>
         <ReviewDeckManagerDialog
-          open
+          open={open}
           onOpenChange={onOpenChange}
           kind={kind}
           initialFilter={initialFilter}
@@ -574,5 +588,103 @@ describe("ReviewDeckManagerDialog", () => {
     )
     expect(within(dialog).queryByText("This ends your current session.")).toBeNull()
     expect(within(dialog).getByRole("button", { name: "Review now (1)" })).toBeTruthy()
+  })
+
+  it("renders saved word kanji and saved kanji characters with font-hand and lang='ja'", () => {
+    saveReviewItem(
+      "words",
+      {
+        word: {
+          kana: "れんしゅう",
+          romaji: "renshuu",
+          type: "hiragana",
+          groups: [],
+          meaning: "practice",
+          kanji: "練習",
+        },
+        options: null,
+      },
+      "saved",
+      1,
+    )
+    saveReviewItem("kanji", kanji("水", "みず", "water", "agua"), "missed", 2)
+
+    renderDialog()
+    const dialog = screen.getByRole("dialog")
+
+    const wordKanji = within(dialog).getByText("練習")
+    expect(wordKanji).toHaveAttribute("lang", "ja")
+    expect(wordKanji).toHaveClass("font-hand")
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Kanji (1)" }))
+    const kanjiChar = within(dialog).getByText("水")
+    expect(kanjiChar).toHaveAttribute("lang", "ja")
+    expect(kanjiChar).toHaveClass("font-hand")
+  })
+
+  it("loads the extended CJK stylesheet in Notebook themes when opened with saved kanji, and skips when closed, without kanji, or in other themes", () => {
+    const getExtendedLinks = () =>
+      document.head.querySelectorAll(
+        `#${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}, link[rel="stylesheet"][href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"]`,
+      )
+
+    const wordWithKanji: WordQuestion = {
+      word: {
+        kana: "れんしゅう",
+        romaji: "renshuu",
+        type: "hiragana",
+        groups: [],
+        meaning: "practice",
+        kanji: "練習",
+      },
+      options: null,
+    }
+
+    // 1. Closed dialog with saved kanji in Notebook theme -> does NOT load
+    document.documentElement.setAttribute("data-theme", "notebook")
+    saveReviewItem("kanji", kanji("鬱", "うつ", "depression"), "saved", 1)
+    const closed = renderDialog({ open: false })
+    expect(getExtendedLinks()).toHaveLength(0)
+    closed.unmount()
+
+    // 2. Open dialog in non-Notebook theme with saved kanji -> does NOT load
+    document.documentElement.setAttribute("data-theme", "daylight")
+    const nonNotebook = renderDialog({ open: true })
+    expect(getExtendedLinks()).toHaveLength(0)
+    nonNotebook.unmount()
+
+    // 3. Open dialog in Notebook theme without kanji (kana-only words, or kind="words" ignoring kanji deck) -> does NOT load
+    document.documentElement.setAttribute("data-theme", "notebook")
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 2)
+    const wordsOnlyNoKanji = renderDialog({ open: true, kind: "words" })
+    expect(getExtendedLinks()).toHaveLength(0)
+    wordsOnlyNoKanji.unmount()
+
+    localStorage.clear()
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 3)
+    const homeNoKanji = renderDialog({ open: true })
+    expect(getExtendedLinks()).toHaveLength(0)
+    homeNoKanji.unmount()
+
+    // 4. Open dialog from Home in Notebook theme with saved kanji -> loads extended CJK stylesheet
+    saveReviewItem("kanji", kanji("鬱", "うつ", "depression"), "saved", 4)
+    const homeWithKanji = renderDialog({ open: true })
+    expect(getExtendedLinks()).toHaveLength(1)
+    const linkFromKanji = document.getElementById(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID) as HTMLLinkElement | null
+    expect(linkFromKanji).not.toBeNull()
+    expect(linkFromKanji?.getAttribute("href")).toBe(NOTEBOOK_CJK_EXTENDED_FONTS_HREF)
+    homeWithKanji.unmount()
+
+    // 5. Open dialog in Notebook dark theme with saved word kanji -> loads extended CJK stylesheet
+    cleanupExtendedCjkStylesheet()
+    localStorage.clear()
+    document.documentElement.setAttribute("data-theme", "notebook-dark")
+    saveReviewItem("words", wordWithKanji, "saved", 5)
+    const withWordKanji = renderDialog({ open: true })
+    expect(getExtendedLinks()).toHaveLength(1)
+    const linkFromWordKanji = document.getElementById(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID) as HTMLLinkElement | null
+    expect(linkFromWordKanji).not.toBeNull()
+    expect(linkFromWordKanji?.getAttribute("href")).toBe(NOTEBOOK_CJK_EXTENDED_FONTS_HREF)
+    withWordKanji.unmount()
   })
 })

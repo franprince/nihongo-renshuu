@@ -156,10 +156,11 @@ test('settings cancel and unchanged Apply preserve the question; Custom has load
     await dialog.getByRole('button', { name: 'Select all', exact: true }).click()
     await expect(dialog.getByRole('button', { name: 'Save Settings', exact: true })).toBeEnabled()
     // Center the scaled button away from the scroll panel's clipped edge.
-    await dialog.getByRole('button', { name: 'あ', exact: true }).evaluate(button => {
+    const hiraganaAButton = dialog.getByRole('button', { name: 'Hiragana · a (あ / い / う / え / お)', exact: true })
+    await hiraganaAButton.evaluate(button => {
         button.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
     })
-    await expect(dialog.getByRole('button', { name: 'あ', exact: true })).toBeInViewport({ ratio: 0.99 })
+    await expect(hiraganaAButton).toBeInViewport({ ratio: 0.99 })
     await testInfo.attach('lifecycle-settings', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
     await dialog.getByRole('button', { name: 'Save Settings', exact: true }).click()
     await expect(input).toBeEditable()

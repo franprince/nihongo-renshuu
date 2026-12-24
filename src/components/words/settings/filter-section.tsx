@@ -20,10 +20,74 @@ interface FilterSectionProps {
   sectionRef: React.Ref<HTMLDivElement>
 }
 
-const KANA_SUBSECTIONS = [
-  { type: "hiragana", labelKey: "hiraganaLabel" },
-  { type: "katakana", labelKey: "katakanaLabel" },
-] as const
+type KanaSubgroupId = "basic" | "lookAlikes" | "dakuten" | "yoon" | "extended"
+
+type KanaSubgroupConfig = {
+  id: KanaSubgroupId
+  labelKey: "kanaGroups.basic" | "kanaGroups.lookAlikes" | "kanaGroups.dakuten" | "kanaGroups.yoon" | "kanaGroups.extended"
+}
+
+const HIRAGANA_DAKUTEN_IDS = new Set(["h11_a", "h12_a", "h13_a", "h14_a", "h15_a"])
+const HIRAGANA_YOON_IDS = new Set(["h16_a", "h17_a", "h18_a", "h19_a", "h20_a", "h21_a", "h22_a", "h23_a", "h24_a", "h25_a", "h26_a"])
+
+const KATAKANA_LOOKALIKE_IDS = new Set(["k11_s", "k12_s"])
+const KATAKANA_DAKUTEN_IDS = new Set(["k13_a", "k14_a", "k15_a", "k16_a", "k17_a"])
+const KATAKANA_YOON_IDS = new Set(["k18_a", "k19_a", "k20_a", "k21_a", "k22_a", "k23_a", "k24_a", "k25_a", "k26_a", "k27_a", "k28_a"])
+const KATAKANA_EXTENDED_IDS = new Set(["k29_a", "k30_a", "k31_a", "k32_a", "k33_a"])
+
+const KANA_SUBSECTIONS: ReadonlyArray<{
+  type: CharacterGroup["type"]
+  labelKey: "hiraganaLabel" | "katakanaLabel"
+  subgroups: readonly KanaSubgroupConfig[]
+}> = [
+  {
+    type: "hiragana",
+    labelKey: "hiraganaLabel",
+    subgroups: [
+      { id: "basic", labelKey: "kanaGroups.basic" },
+      { id: "dakuten", labelKey: "kanaGroups.dakuten" },
+      { id: "yoon", labelKey: "kanaGroups.yoon" },
+    ],
+  },
+  {
+    type: "katakana",
+    labelKey: "katakanaLabel",
+    subgroups: [
+      { id: "basic", labelKey: "kanaGroups.basic" },
+      { id: "lookAlikes", labelKey: "kanaGroups.lookAlikes" },
+      { id: "dakuten", labelKey: "kanaGroups.dakuten" },
+      { id: "yoon", labelKey: "kanaGroups.yoon" },
+      { id: "extended", labelKey: "kanaGroups.extended" },
+    ],
+  },
+]
+
+function resolveSubgroupId(group: CharacterGroup): KanaSubgroupId {
+  if (group.type === "hiragana") {
+    if (HIRAGANA_DAKUTEN_IDS.has(group.id)) return "dakuten"
+    if (HIRAGANA_YOON_IDS.has(group.id)) return "yoon"
+    return "basic"
+  }
+  if (KATAKANA_LOOKALIKE_IDS.has(group.id)) return "lookAlikes"
+  if (KATAKANA_DAKUTEN_IDS.has(group.id)) return "dakuten"
+  if (KATAKANA_YOON_IDS.has(group.id)) return "yoon"
+  if (KATAKANA_EXTENDED_IDS.has(group.id)) return "extended"
+  return "basic"
+}
+
+function extractRomajiCue(group: CharacterGroup): string {
+  const parts = group.label.split("·")
+  const cue = (parts.length > 1 ? parts[parts.length - 1] : group.label)?.trim()
+  return cue || group.id
+}
+
+function formatKanaPreview(group: CharacterGroup, subgroupId: KanaSubgroupId): string {
+  const chars = group.characters ?? []
+  if (subgroupId === "lookAlikes" && chars.length >= 2) {
+    return `${chars[0]}・${chars[1]}…`
+  }
+  return chars[0] || "?"
+}
 
 // Renders group and length controls from the shell-owned draft.
 export function FilterSection({ mode, gameType, filter, characterGroups, onFilterChange, sectionRef }: FilterSectionProps) {
@@ -128,38 +192,95 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
       )}
 
       <div className="space-y-6">
-        {KANA_SUBSECTIONS.map(subsection => (
-          <div key={subsection.type} className="space-y-3">
-            <h4 className="text-sm font-medium px-1">{t(subsection.labelKey)}</h4>
-            <div className="grid grid-cols-[repeat(4,1fr)] sm:grid-cols-[repeat(6,1fr)] gap-2 max-w-sm mx-auto w-full">
-              {characterGroups.filter(g => g.type === subsection.type).map(group => {
-                const isSelected = filter.selectedGroups.includes(group.id)
-                const char = group.characters?.[0] || "?"
+        {KANA_SUBSECTIONS.map(subsection => {
+          const scriptLabel = t(subsection.labelKey)
+          const scriptGroups = characterGroups.filter(g => g.type === subsection.type)
 
-                return (
-                  <button
-                    aria-pressed={isSelected}
-                    key={group.id}
-                    onClick={() => toggleGroup(group.id)}
-                    className={cn(
-                      "flex aspect-square w-full items-center justify-center p-0 rounded-2xl border transition-all relative overflow-hidden",
-                      isSelected
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-secondary border-border text-muted-foreground hover:bg-muted"
-                    )}
-                  >
-                    <LangText lang="ja" className="text-xl font-medium leading-none">{char}</LangText>
-                    {isSelected && (
-                      <div className="absolute top-1 right-1">
-                        <CheckCircle2 className="w-2.5 h-2.5" />
+          return (
+            <div key={subsection.type} className="space-y-4">
+              <h4 className="text-sm font-semibold px-1">{scriptLabel}</h4>
+              <div className="space-y-4">
+                {subsection.subgroups.map(subgroup => {
+                  const subgroupItems = scriptGroups.filter(g => resolveSubgroupId(g) === subgroup.id)
+                  if (subgroupItems.length === 0) return null
+
+                  const isLookAlikes = subgroup.id === "lookAlikes"
+                  const isExtended = subgroup.id === "extended"
+
+                  return (
+                    <div key={subgroup.id} className="space-y-2" data-kana-subgroup={`${subsection.type}-${subgroup.id}`}>
+                      <h5 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
+                        {t(subgroup.labelKey)} ({subgroupItems.length})
+                      </h5>
+                      <div
+                        className={cn(
+                          "grid w-full gap-2 sm:gap-2.5",
+                          isLookAlikes ? "grid-cols-2" : "grid-cols-4 sm:grid-cols-5"
+                        )}
+                      >
+                        {subgroupItems.map(group => {
+                          const isSelected = filter.selectedGroups.includes(group.id)
+                          const kanaPreview = formatKanaPreview(group, subgroup.id)
+                          const romajiCue = extractRomajiCue(group)
+                          const memberCount = group.characters?.length ?? 0
+                          const groupDescriptor = isLookAlikes
+                            ? `${scriptLabel} · ${t("kanaGroups.lookAlikeLabel")}`
+                            : `${scriptLabel} · ${romajiCue}`
+                          const fullLabel = group.labelJp ? `${groupDescriptor} (${group.labelJp})` : groupDescriptor
+                          const secondaryCue = isLookAlikes
+                            ? t("kanaGroups.count", { count: memberCount })
+                            : isExtended
+                              ? `${romajiCue} · ${memberCount}`
+                              : romajiCue
+
+                          return (
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={fullLabel}
+                              title={fullLabel}
+                              key={group.id}
+                              onClick={() => toggleGroup(group.id)}
+                              className={cn(
+                                "relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2.5 transition-all",
+                                isSelected
+                                  ? "bg-primary text-primary-foreground border-primary"
+                                  : "bg-secondary border-border text-foreground hover:bg-muted"
+                              )}
+                            >
+                              {isSelected && (
+                                <span className="kana-tile-check absolute top-1.5 right-1.5 flex items-center justify-center" aria-hidden="true">
+                                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                                </span>
+                              )}
+                              <LangText
+                                lang="ja"
+                                className={cn(
+                                  "font-medium leading-tight",
+                                  isLookAlikes ? "text-base sm:text-lg" : "text-lg"
+                                )}
+                              >
+                                {kanaPreview}
+                              </LangText>
+                              <span
+                                className={cn(
+                                  "kana-tile-cue text-xs font-medium leading-tight tabular-nums",
+                                  isSelected ? "text-primary-foreground" : "text-muted-foreground"
+                                )}
+                              >
+                                {secondaryCue}
+                              </span>
+                            </button>
+                          )
+                        })}
                       </div>
-                    )}
-                  </button>
-                )
-              })}
+                    </div>
+                  )
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </section>
   )

@@ -304,5 +304,12 @@
   "speech.noSpeech": "このブラウザは読み上げに対応していません",
   "speech.noJapaneseVoice": "日本語の音声がインストールされていません",
   "speech.errors.unavailable": "このブラウザでは音声再生を利用できません。",
-  "speech.errors.playback_failed": "音声を再生できませんでした。"
+  "speech.errors.playback_failed": "音声を再生できませんでした。",
+  "kanaGroups.basic": "基本",
+  "kanaGroups.dakuten": "濁音・半濁音",
+  "kanaGroups.yoon": "拗音",
+  "kanaGroups.lookAlikes": "似た文字セット",
+  "kanaGroups.extended": "拡張拗音",
+  "kanaGroups.lookAlikeLabel": "似た文字セット",
+  "kanaGroups.count": "{count}文字"
 }

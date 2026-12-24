@@ -1,9 +1,10 @@
 /** Dataset types shared by transport, storage and lifecycle consumers. */
 import type { WordSets } from "@/types/api"
+import type { DatasetLanguage } from "../shared/language"
 import type { WordsetError } from "./errors"
 
 export type { WordSets } from "@/types/api"
-export type DatasetLanguage = "en" | "es"
+export type { DatasetLanguage }
 export type WordsetFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 export type AcquisitionState = { lang: DatasetLanguage } & (
   | { status: "idle" | "checking-cache" | "awaiting-consent" | "persisting" }
