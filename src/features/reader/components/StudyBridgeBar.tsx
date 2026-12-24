@@ -49,6 +49,30 @@ function measureDockOffsetPx(dockEl: HTMLElement, wrapperEl?: HTMLElement | null
   return clearance + STUDY_DOCK_OFFSET_BUFFER_PX
 }
 
+function isControlVisibleInViewport(target: HTMLElement, fallbackContainer?: HTMLElement | null): boolean {
+  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 0
+  if (viewportHeight <= 0) {
+    return true
+  }
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 0
+
+  const targetRect = target.getBoundingClientRect()
+  if (targetRect.height > 0 || targetRect.width > 0) {
+    const isVerticallyVisible = targetRect.top >= 0 && targetRect.bottom <= viewportHeight
+    const isHorizontallyVisible =
+      viewportWidth <= 0 ||
+      targetRect.width <= 0 ||
+      (targetRect.left >= 0 && targetRect.right <= viewportWidth)
+    return isVerticallyVisible && isHorizontallyVisible
+  }
+
+  const containerRect = fallbackContainer?.getBoundingClientRect()
+  if (!containerRect || (containerRect.height <= 0 && containerRect.width <= 0)) {
+    return true
+  }
+  return containerRect.top >= 0 && containerRect.bottom <= viewportHeight
+}
+
 export type StudyBridgeSource = "words" | "kanji"
 
 export interface StudyBridgeBarProps {
@@ -372,15 +396,9 @@ export function StudyBridgeBar({
 
     if (target) {
       focusedInlineControlRef.current = target === backLinkRef.current ? "back" : dockControl
-      const inlineRect = inlineSectionRef.current?.getBoundingClientRect()
-      const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 0
-      const isInlineBarVisible =
-        !isScrolledPastInline &&
-        (!inlineRect ||
-          inlineRect.height <= 0 ||
-          viewportHeight <= 0 ||
-          (inlineRect.bottom > 0 && inlineRect.top < viewportHeight))
-      if (isInlineBarVisible) {
+      const isTargetVisible =
+        !isScrolledPastInline && isControlVisibleInViewport(target, inlineSectionRef.current)
+      if (isTargetVisible) {
         target.focus({ preventScroll: true })
       } else {
         target.focus()

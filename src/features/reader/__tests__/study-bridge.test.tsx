@@ -2062,4 +2062,223 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       document.documentElement.style.removeProperty("--study-dock-offset")
     }
   })
+
+  it("scrolls the target control into view when the dock disappears with a partially visible inline bar and an off-screen back link", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+    const originalInnerHeight = window.innerHeight
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 })
+
+    const triggerIntersection = (target: Element, isIntersecting: boolean, bottom: number, height = 100) => {
+      const entry = observersByTarget.get(target)
+      entry?.callback(
+        [
+          {
+            target,
+            isIntersecting,
+            intersectionRatio: isIntersecting ? 0.4 : 0,
+            boundingClientRect: {
+              top: bottom - height,
+              bottom,
+              left: 0,
+              right: 800,
+              width: 800,
+              height,
+              x: 0,
+              y: bottom - height,
+              toJSON: () => ({}),
+            },
+            rootBounds: {
+              top: 0,
+              bottom: 800,
+              left: 0,
+              right: 1280,
+              width: 1280,
+              height: 800,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            },
+            intersectionRect: {
+              top: 0,
+              bottom: isIntersecting ? Math.max(0, bottom) : 0,
+              left: 0,
+              right: isIntersecting ? 800 : 0,
+              width: isIntersecting ? 800 : 0,
+              height: isIntersecting ? Math.max(0, bottom) : 0,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            },
+            time: 0,
+          },
+        ],
+        entry.observer,
+      )
+    }
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar fromModule="words" />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const backLink = within(inlineBar).getByRole("link", { name: /Back to Words Practice/i })
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+
+      act(() => {
+        triggerIntersection(inlineBar, false, -120)
+      })
+      const dock = await screen.findByTestId("study-bridge-dock")
+      const dockDismissBtn = within(dock).getByRole("button", { name: "Dismiss storage warning" })
+
+      const originalBackFocus = backLink.focus.bind(backLink)
+      const backFocusCalls: Array<FocusOptions | undefined> = []
+      Object.defineProperty(backLink, "focus", {
+        configurable: true,
+        value: (options?: FocusOptions) => {
+          backFocusCalls.push(options)
+          originalBackFocus(options)
+        },
+      })
+
+      // Inline bar is partially visible at the top of the viewport, while the back link itself is still off-screen above
+      inlineBar.getBoundingClientRect = () => ({
+        top: -60,
+        bottom: 40,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 100,
+        x: 0,
+        y: -60,
+        toJSON: () => ({}),
+      })
+      backLink.getBoundingClientRect = () => ({
+        top: -50,
+        bottom: -18,
+        left: 20,
+        right: 200,
+        width: 180,
+        height: 32,
+        x: 20,
+        y: -50,
+        toJSON: () => ({}),
+      })
+
+      act(() => {
+        dockDismissBtn.focus()
+      })
+      expect(document.activeElement === dockDismissBtn).toBe(true)
+
+      // Dock disappears while the inline bar is partially intersecting the viewport, transferring focus to the off-screen back link
+      act(() => {
+        fireEvent.click(dockDismissBtn)
+        triggerIntersection(inlineBar, true, 40)
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+        expect(document.activeElement === backLink).toBe(true)
+      })
+      expect(backFocusCalls.length).toBeGreaterThan(0)
+      expect(backFocusCalls.at(-1)?.preventScroll).not.toBe(true)
+
+      // Contrast: when the inline bar is partially visible but the target control itself IS fully in the viewport,
+      // focus transfer still preserves preventScroll: true
+      setMock.restore()
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+
+      act(() => {
+        triggerIntersection(inlineBar, false, -120)
+      })
+      const dockWithItem = await screen.findByTestId("study-bridge-dock")
+      const dockManageBtn = within(dockWithItem).getByRole("button", { name: "Manage" })
+
+      const originalManageFocus = inlineManageBtn.focus.bind(inlineManageBtn)
+      const manageFocusCalls: Array<FocusOptions | undefined> = []
+      Object.defineProperty(inlineManageBtn, "focus", {
+        configurable: true,
+        value: (options?: FocusOptions) => {
+          manageFocusCalls.push(options)
+          originalManageFocus(options)
+        },
+      })
+
+      inlineManageBtn.getBoundingClientRect = () => ({
+        top: 4,
+        bottom: 36,
+        left: 680,
+        right: 780,
+        width: 100,
+        height: 32,
+        x: 680,
+        y: 4,
+        toJSON: () => ({}),
+      })
+
+      act(() => {
+        dockManageBtn.focus()
+      })
+      expect(document.activeElement === dockManageBtn).toBe(true)
+
+      act(() => {
+        triggerIntersection(inlineBar, true, 40)
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+        expect(document.activeElement === inlineManageBtn).toBe(true)
+      })
+      expect(manageFocusCalls.at(-1)).toEqual({ preventScroll: true })
+    } finally {
+      setMock.restore()
+      globalThis.IntersectionObserver = originalObserver
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight })
+      document.documentElement.style.removeProperty("--study-dock-offset")
+    }
+  })
 })
