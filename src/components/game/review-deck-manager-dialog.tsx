@@ -399,7 +399,7 @@ export function ReviewDeckManagerDialog({
                                 {word.kana}
                               </span>
                               {word.kanji && (
-                                <span lang="ja" className="text-sm font-medium text-foreground/85">
+                                <span lang="ja" className="font-hand text-sm font-medium text-foreground/85">
                                   {word.kanji}
                                 </span>
                               )}
@@ -440,7 +440,7 @@ export function ReviewDeckManagerDialog({
                         <li key={item.key} className="flex items-center justify-between gap-4 py-3.5">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                              <span lang="ja" className="text-lg font-bold text-foreground">
+                              <span lang="ja" className="font-hand text-lg font-bold text-foreground">
                                 {entry.char}
                               </span>
                               {entry.reading && (

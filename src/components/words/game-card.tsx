@@ -399,7 +399,7 @@ export function GameCard({
                       {currentWord.kanji && (
                         <div className={cn((hasErrors || currentWord.meaning) && "pt-2 border-t border-border/30")}>
                           <p className="text-xs text-muted-foreground mb-1">{t("word")}</p>
-                          <p lang="ja" className="text-lg font-medium text-foreground">{currentWord.kanji}</p>
+                          <p lang="ja" className="font-hand text-lg font-medium text-foreground">{currentWord.kanji}</p>
                         </div>
                       )}
                     </div>
