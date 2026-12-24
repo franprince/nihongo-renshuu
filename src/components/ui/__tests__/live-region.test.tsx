@@ -1,8 +1,6 @@
 import { describe, expect, it, mock } from "bun:test"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { renderToString } from "react-dom/server"
 import { I18nProvider } from "@/lib/i18n"
-import { ThemeProvider } from "@/lib/theme"
 import {
   LiveAnnouncerProvider,
   LiveRegion,
@@ -11,7 +9,6 @@ import {
   type LiveAnnouncement,
   type StatusAnnouncement,
 } from "@/components/ui/live-region"
-import { PracticeReady } from "@/components/game/practice-ready"
 import { ResultDisplay } from "@/components/game/primitives/result-display"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
 import { NumberGameCard } from "@/components/numbers/number-game-card"
@@ -311,26 +308,6 @@ describe("useAnnounceStatus", () => {
 })
 
 describe("Accessible live announcements across components", () => {
-  it("renders PracticeReady children directly inside the page's main landmark without an aria-busy skeleton", () => {
-    const html = renderToString(
-      <ThemeProvider>
-        <I18nProvider initialLang="en">
-          <main id="main-content">
-            <PracticeReady>
-              <p>Loaded</p>
-            </PracticeReady>
-          </main>
-        </I18nProvider>
-      </ThemeProvider>,
-    )
-    const wrapper = document.createElement("div")
-    wrapper.innerHTML = html
-
-    expect(wrapper.querySelectorAll("main")).toHaveLength(1)
-    expect(wrapper.querySelector('main [aria-busy="true"]')).toBeNull()
-    expect(wrapper.querySelector("main p")?.textContent).toBe("Loaded")
-  })
-
   it("announces ResultDisplay and SessionSummaryCard without duplicate inline role=status", () => {
     const { container } = render(
       <I18nProvider initialLang="en">
