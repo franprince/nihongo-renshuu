@@ -1,5 +1,6 @@
 /** Candidate composition, filtering and cache keys; never mutates source data. */
 import { blacklist } from "../shared/blacklist"
+import { BASIC_HIRAGANA_GROUP_IDS } from "../shared/hiragana-groups"
 import kanaDictionaryData from "../shared/kanaDictionary.json"
 import {
   buildPoolGroupBitmasks,
@@ -33,19 +34,7 @@ const BLACKLIST_PATTERN = NORMALIZED_BLACKLIST.length > 0
 
 export type SanitizedWordSets = Pick<WordSets, "hiraganaWords" | "katakanaWords" | "bothForms">
 
-/** The 10 foundational gojūon hiragana rows (46 basic characters, excluding dakuten and yōon). */
-export const BASIC_HIRAGANA_GROUP_IDS = [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "h7",
-  "h8",
-  "h9",
-  "h10",
-] as const
+export { BASIC_HIRAGANA_GROUP_IDS }
 
 const BASIC_HIRAGANA_GROUP_SET: ReadonlySet<string> = new Set(BASIC_HIRAGANA_GROUP_IDS)
 

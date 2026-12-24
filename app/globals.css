@@ -115,7 +115,7 @@
   body { @apply bg-background text-foreground antialiased min-h-screen; }
   button, a, input, summary { touch-action: manipulation; }
   button:not(:disabled), summary { cursor: pointer; }
-  progress { accent-color: var(--primary); background: var(--secondary); }
+  progress { appearance: none; accent-color: var(--primary); background: var(--secondary); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
   progress::-webkit-progress-bar { background: var(--secondary); border-radius: 999px; }
   progress::-webkit-progress-value { background: var(--primary); border-radius: 999px; }
   progress::-moz-progress-bar { background: var(--primary); border-radius: 999px; }

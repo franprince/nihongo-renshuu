@@ -1,7 +1,8 @@
 /** Public runtime dataset API. Internal modules import their direct dependencies. */
 export { WordsetAcquisition, wordsetAcquisition } from "./acquisition"
 export { ConsentRequired, WordsetError } from "./errors"
-export { normalizeLang, isMobileDevice, isSaveDataEnabled, getWordsetCacheKey } from "./policy"
+export { normalizeLang } from "../shared/language"
+export { isMobileDevice, isSaveDataEnabled, getWordsetCacheKey } from "./policy"
 export { loadWordSets, updateWordset, requestFullWordset, subscribeWordsetUpdates } from "./loader"
 export {
   buildPoolGroupBitmasks,

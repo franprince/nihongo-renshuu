@@ -359,11 +359,11 @@ describe("KanjiGameCard", () => {
       })
 
       const removeBtn = screen.getByRole("button", { name: "Remove from review" })
-      expect(removeBtn.getAttribute("aria-pressed")).toBe("true")
+      expect(removeBtn).not.toHaveAttribute("aria-pressed")
 
       fireEvent.click(removeBtn)
       expect(readReviewDeck("kanji")).toEqual([])
-      expect(screen.getByRole("button", { name: "Save to review" }).getAttribute("aria-pressed")).toBe("false")
+      expect(screen.getByRole("button", { name: "Save to review" })).not.toHaveAttribute("aria-pressed")
       expect(screen.getByText("Removed from review")).toBeTruthy()
     } finally {
       loadSpy.mockRestore()
@@ -673,7 +673,7 @@ describe("KanjiGameCard", () => {
       })
 
       const saveBtn = await screen.findByRole("button", { name: "Save to review" })
-      expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(saveBtn).not.toHaveAttribute("aria-pressed")
 
       const securityErr = new Error("blocked")
       securityErr.name = "SecurityError"
@@ -682,7 +682,8 @@ describe("KanjiGameCard", () => {
       })
       try {
         fireEvent.click(saveBtn)
-        expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+        expect(saveBtn).not.toHaveAttribute("aria-pressed")
+        expect(screen.getByRole("button", { name: "Save to review" })).toBe(saveBtn)
         expect(screen.queryByText("Saved to review")).toBeNull()
         const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
           .map((el) => el.textContent)
