@@ -401,6 +401,7 @@ const INTERACTIVE_CONTROL_TAGS = new Set([
   "select",
   "textarea",
   "a",
+  "progress",
   "Button",
   "Input",
   "Link",
@@ -409,10 +410,12 @@ const INTERACTIVE_CONTROL_TAGS = new Set([
   "IconButton",
   "CopyButton",
   "JapaneseTextarea",
+  "Slider",
+  "SliderPrimitive.Track",
 ])
 
 const INTERACTIVE_ROLE_OR_CLASS_REGEX =
-  /\b(?:role=["'](?:button|radio|radiogroup|combobox|checkbox|switch|tab|textbox)["']|aria-pressed=|aria-checked=|(?:lang-switch|notebook-answer-line|notebook-answer|choice-card|ink-button)\b)/
+  /\b(?:role=["'](?:button|radio|radiogroup|combobox|checkbox|switch|tab|textbox|progressbar)["']|aria-pressed=|aria-checked=|(?:lang-switch|notebook-answer-line|notebook-answer|choice-card|ink-button)\b)/
 
 const BORDER_ALPHA_REGEX =
   /(?:^|[\s"'`{])((?:[a-z0-9-[\]]+:)*border-(?:border|input|primary|destructive|ring)\/\d+)\b/g
@@ -541,15 +544,23 @@ describe("static interactive border alpha contrast guard", () => {
       <button type="button" className="border border-destructive/30">Retry</button>
       <input type="text" className="border border-input/60 focus:border-ring/50" />
       <button type="button" className="border border-border/40 disabled:opacity-50">Next</button>
+      <Slider className="border border-border/50" />
+      <SliderPrimitive.Track className="bg-muted border border-border/40" />
+      <progress className="border border-border/50" value={3} max={10} />
+      <div role="progressbar" className="bg-muted border border-border/40" />
     `
     const interactiveViolations = findInteractiveBorderAlphaViolations(interactiveSample, "sample.tsx")
-    expect(interactiveViolations).toHaveLength(6)
+    expect(interactiveViolations).toHaveLength(10)
     expect(interactiveViolations[0]).toContain('disallowed "border-border/50"')
     expect(interactiveViolations[1]).toContain('disallowed "border-primary/35"')
     expect(interactiveViolations[2]).toContain('disallowed "border-destructive/30"')
     expect(interactiveViolations[3]).toContain('disallowed "border-input/60"')
     expect(interactiveViolations[4]).toContain('disallowed "focus:border-ring/50"')
     expect(interactiveViolations[5]).toContain('disallowed "border-border/40"')
+    expect(interactiveViolations[6]).toContain('disallowed "border-border/50" on <Slider>')
+    expect(interactiveViolations[7]).toContain('disallowed "border-border/40" on <SliderPrimitive.Track>')
+    expect(interactiveViolations[8]).toContain('disallowed "border-border/50" on <progress>')
+    expect(interactiveViolations[9]).toContain('disallowed "border-border/40" on <div>')
 
     const exemptSample = `
       <div className="pt-2 border-t border-border/50">Divider</div>
@@ -609,5 +620,37 @@ describe("static opacity and attenuated text contrast guard", () => {
     expect(violations).toEqual([])
     expect(globalsCss).toMatch(/\.ime-candidate-number\s*\{[^}]*color:\s*var\(--muted-foreground\)/)
     expect(globalsCss).toMatch(/\.ime-candidate\[aria-selected="true"\]\s+\.ime-candidate-number\s*\{[^}]*color:\s*inherit/)
+  })
+})
+
+describe("slider and progress track boundary framing", () => {
+  it("declares solid --border track framing on Slider, global progress, and MobileWordsetModal", () => {
+    const sliderSource = readFileSync(resolve(repoRoot, "src/components/ui/slider.tsx"), "utf8")
+    const sliderTrackMatch = /<SliderPrimitive\.Track\b[\s\S]*?>/.exec(sliderSource)
+    expect(sliderTrackMatch).not.toBeNull()
+    const sliderTrackTag = sliderTrackMatch![0]
+    expect(sliderTrackTag).toMatch(/\bbg-muted\b/)
+    expect(sliderTrackTag).toMatch(/\bborder\b/)
+    expect(sliderTrackTag).toMatch(/\bborder-border\b/)
+    expect(sliderTrackTag).not.toMatch(/\bborder-border\/\d+/)
+    expect(sliderTrackTag).not.toMatch(/\bbg-muted\/\d+/)
+
+    const progressRuleMatch = /(?:^|[\s}])progress\s*\{([^}]+)\}/.exec(globalsCss)
+    expect(progressRuleMatch).not.toBeNull()
+    const progressRuleBody = progressRuleMatch![1]!
+    expect(progressRuleBody).toMatch(/\bappearance\s*:\s*none\b/)
+    expect(progressRuleBody).toMatch(/\bborder\s*:\s*1px\s+solid\s+var\(--border\)/)
+    expect(progressRuleBody).toMatch(/\bborder-radius\s*:\s*999px\b/)
+    expect(progressRuleBody).toMatch(/\boverflow\s*:\s*hidden\b/)
+
+    const modalSource = readFileSync(resolve(repoRoot, "src/components/words/mobile-wordset-modal.tsx"), "utf8")
+    const progressbarMatch = /<div\b[^>]*role=["']progressbar["'][^>]*>/.exec(modalSource)
+    expect(progressbarMatch).not.toBeNull()
+    const progressbarTag = progressbarMatch![0]
+    expect(progressbarTag).toMatch(/\bbg-muted\b/)
+    expect(progressbarTag).toMatch(/\bborder\b/)
+    expect(progressbarTag).toMatch(/\bborder-border\b/)
+    expect(progressbarTag).not.toMatch(/\bbg-muted\/\d+/)
+    expect(progressbarTag).not.toMatch(/\bborder-border\/\d+/)
   })
 })
