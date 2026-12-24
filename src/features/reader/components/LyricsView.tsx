@@ -41,6 +41,10 @@ type LyricsRowEntry = {
   translationProvider?: Provider
 }
 
+function getRowEndLine(row: LyricsRowData): number {
+  return row.start + row.source.length - 1
+}
+
 function buildLyricsRowData(
   start: number,
   source: ReadingLine[],
@@ -213,10 +217,6 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   const showMoreButtonRef = useRef<HTMLButtonElement>(null)
   const pendingFocusRowStartRef = useRef<number | undefined>(undefined)
   const [transcriptionsOpen, setTranscriptionsOpen] = useState(false)
-  const [rowWindow, setRowWindow] = useState(() => ({
-    songText: text,
-    count: LYRICS_ROW_BATCH_SIZE,
-  }))
   const readings = useMemo(() => lines.map((line) => transcriptions(line.segments)), [lines])
   const fullTranscriptions = useMemo(
     () => (transcriptionsOpen
@@ -307,15 +307,43 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     return result
   }, [baseRows, doneTranslation, groups, lines, readings, t])
 
-  const baseVisibleRowCount = rowWindow.songText === text ? rowWindow.count : LYRICS_ROW_BATCH_SIZE
   const selectedRowIndex = useMemo(() => {
     if (selected === undefined) return -1
     return rows.findIndex((entry) => entry.row.wordIndices.has(selected))
   }, [rows, selected])
+  const [rowWindow, setRowWindow] = useState(() => {
+    const initialCount = Math.min(
+      rows.length,
+      Math.max(LYRICS_ROW_BATCH_SIZE, selectedRowIndex >= 0 ? selectedRowIndex + 1 : 0),
+    )
+    const lastRow = initialCount > 0 ? rows[initialCount - 1]?.row : undefined
+    return {
+      songText: text,
+      lastLine: lastRow ? getRowEndLine(lastRow) : -1,
+    }
+  })
+  const persistedLastLine = rowWindow.songText === text ? rowWindow.lastLine : -1
+  const lineWindowCount = useMemo(() => {
+    if (persistedLastLine < 0) return 0
+    let count = 0
+    for (const entry of rows) {
+      if (entry.row.start <= persistedLastLine) count++
+      else break
+    }
+    return count
+  }, [persistedLastLine, rows])
   const visibleRowCount = Math.min(
     rows.length,
-    Math.max(baseVisibleRowCount, selectedRowIndex >= 0 ? selectedRowIndex + 1 : 0),
+    Math.max(LYRICS_ROW_BATCH_SIZE, lineWindowCount, selectedRowIndex >= 0 ? selectedRowIndex + 1 : 0),
   )
+  const lastVisibleRow = visibleRowCount > 0 ? rows[visibleRowCount - 1]?.row : undefined
+  const lastVisibleLine = lastVisibleRow ? getRowEndLine(lastVisibleRow) : -1
+  if (rowWindow.songText !== text || lastVisibleLine > rowWindow.lastLine) {
+    setRowWindow({
+      songText: text,
+      lastLine: Math.max(persistedLastLine, lastVisibleLine),
+    })
+  }
   const visibleRows = useMemo(() => rows.slice(0, visibleRowCount), [rows, visibleRowCount])
   const remainingRowCount = Math.max(0, rows.length - visibleRowCount)
 
@@ -329,9 +357,11 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     ) {
       pendingFocusRowStartRef.current = rows[visibleRowCount]?.row.start
     }
-    setRowWindow({ songText: text, count: nextVisible })
+    const nextLastRow = rows[nextVisible - 1]?.row
+    const nextLastLine = nextLastRow ? getRowEndLine(nextLastRow) : persistedLastLine
+    setRowWindow({ songText: text, lastLine: Math.max(persistedLastLine, nextLastLine) })
     announce(t('reader.lyrics.showingCount', { shown: nextVisible, total: rows.length }))
-  }, [announce, rows, t, text, visibleRowCount])
+  }, [announce, persistedLastLine, rows, t, text, visibleRowCount])
 
   const shouldObserveMoreRows = remainingRowCount > 0
   useEffect(() => {

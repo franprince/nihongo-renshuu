@@ -1031,6 +1031,87 @@ describe('Reader memoization and prop stability', () => {
     })
     expect(container.querySelectorAll('[role="listitem"]').length).toBe(46)
     expect(document.getElementById('word-90')).not.toBeNull()
+
+    // Deselecting keeps the expanded window mounted so closing a word never unmounts its row
+    await act(async () => {
+      rerender(
+        <LyricsView
+          text={songB.map((l) => l.text).join('\n')}
+          lines={songB}
+          options={options}
+          onOptions={onOptions}
+          language={language}
+          selected={undefined}
+          onSelect={onSelect}
+          onKanji={onKanji}
+        />,
+      )
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(46)
+    expect(container.querySelector('[data-lyrics-row-start="45"]')).not.toBeNull()
+  })
+
+  it('preserves visible lines across grouped-to-loading translation transitions and keeps closed word row mounted with focus restored', async () => {
+    const lines = makeLyricsLines(60)
+    const groups = Array.from({ length: 30 }, (_, i) => ({
+      start: i * 2,
+      end: i * 2 + 1,
+      text: `Grouped lines ${i * 2 + 1}-${i * 2 + 2}`,
+    }))
+    const groupedTranslation: Translation = {
+      status: 'done',
+      value: groups.map((g) => g.text).join('\n'),
+      provider: 'DeepL',
+      groups,
+    }
+
+    const { container, rerender } = render(
+      <StatefulLyricsHarness lines={lines} translation={groupedTranslation} detected="EN-US" target="EN-US" />,
+      { wrapper: I18nWrapper },
+    )
+
+    // Initially 20 grouped rows are mounted (lines 0..39); expand to show all 30 grouped rows (lines 0..59)
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show more lines (10 remaining)' }))
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
+
+    // Open a word on line 50 (word index 100)
+    const word100Btn = container.querySelector<HTMLButtonElement>('button[data-word-index="100"]')
+    expect(word100Btn).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(word100Btn!)
+    })
+    expect(document.getElementById('word-100')).not.toBeNull()
+
+    // Switch translation language -> enters loading state with 1 row per line (60 rows)
+    await act(async () => {
+      rerender(
+        <StatefulLyricsHarness lines={lines} translation={{ status: 'loading' }} detected="EN-US" target="ES" />,
+      )
+    })
+
+    // All 60 already-visible lines must stay mounted (lines 0..59, including the final line)
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(60)
+    expect(container.querySelector('[data-lyrics-row-start="59"]')).not.toBeNull()
+    expect(document.getElementById('word-100')).not.toBeNull()
+
+    // Close the open word details from inside the panel -> row 50 stays mounted and focus returns to word 100
+    const closeBtn = screen.getByRole('button', { name: 'Close word details' })
+    closeBtn.focus()
+    await act(async () => {
+      fireEvent.click(closeBtn)
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(60)
+    expect(container.querySelector('[data-lyrics-row-start="50"]')).not.toBeNull()
+    expect(document.getElementById('word-100')).toBeNull()
+    const restoredWord100Btn = container.querySelector<HTMLButtonElement>('button[data-word-index="100"]')
+    expect(restoredWord100Btn).not.toBeNull()
+    await waitFor(() => {
+      expect(document.activeElement === restoredWord100Btn).toBe(true)
+    })
   })
 
   it('applies .reader-lyrics-row to collapsed rows and omits it on any row showing an open SegmentCard', async () => {
