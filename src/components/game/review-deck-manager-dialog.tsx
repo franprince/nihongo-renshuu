@@ -24,7 +24,7 @@ import { useI18n } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
 import { resolveKanjiMeaning } from "@/lib/japanese/kanji"
 import type { WordQuestion } from "@/lib/japanese/words"
-import { normalizeLang } from "@/lib/japanese/wordsets"
+import { normalizeLang } from "@/lib/japanese/shared"
 import type { KanjiEntry } from "@/types/japanese"
 import { cn } from "@/lib/core"
 

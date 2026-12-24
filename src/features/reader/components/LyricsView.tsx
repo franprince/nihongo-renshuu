@@ -29,7 +29,7 @@ type LyricsRowData = {
   start: number
   source: ReadingLine[]
   lineCount: number
-  rowReadings: ReturnType<typeof transcriptions>[]
+  rowReadings?: ReturnType<typeof transcriptions>[]
   skeletonWidths: string[]
   speakText: string
   speakLabel: string
@@ -49,7 +49,7 @@ function getRowEndLine(row: LyricsRowData): number {
 function buildLyricsRowData(
   start: number,
   source: ReadingLine[],
-  rowReadings: ReturnType<typeof transcriptions>[],
+  rowReadings: ReturnType<typeof transcriptions>[] | undefined,
   speakLabel: string,
 ): LyricsRowData {
   const wordIndices = new Set<number>()
@@ -158,7 +158,7 @@ export const LyricsRow = memo(function LyricsRow({
                     onSelect={onSelect}
                     className="text-xl sm:text-2xl"
                   />
-                  {showRomaji && (
+                  {showRomaji && row.rowReadings && (
                     <p className="break-words text-sm leading-relaxed text-muted-foreground">
                       {row.rowReadings[offset]!.romaji}
                     </p>
@@ -221,14 +221,19 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   const showMoreButtonRef = useRef<HTMLButtonElement>(null)
   const pendingFocusRowStartRef = useRef<number | undefined>(undefined)
   const [transcriptionsOpen, setTranscriptionsOpen] = useState(false)
-  const readings = useMemo(() => lines.map((line) => transcriptions(line.segments)), [lines])
+  const needTranscriptions = options.romaji || transcriptionsOpen
+  const readings = useMemo(
+    () => (needTranscriptions ? lines.map((line) => transcriptions(line.segments)) : undefined),
+    [lines, needTranscriptions],
+  )
   const fullTranscriptions = useMemo(
-    () => (transcriptionsOpen
-      ? {
-          hiragana: readings.map((line) => line.hiragana).join('\n'),
-          romaji: readings.map((line) => line.romaji).join('\n'),
-        }
-      : null),
+    () =>
+      transcriptionsOpen && readings
+        ? {
+            hiragana: readings.map((line) => line.hiragana).join('\n'),
+            romaji: readings.map((line) => line.romaji).join('\n'),
+          }
+        : undefined,
     [readings, transcriptionsOpen],
   )
 
@@ -257,6 +262,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     () => ({ furigana: options.furigana, romaji: false }),
     [options.furigana],
   )
+  const rowReadingsSource = options.romaji ? readings : undefined
   const baseRows = useMemo<(LyricsRowData | null)[]>(
     () =>
       lines.map((line, i) => {
@@ -264,11 +270,11 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
         return buildLyricsRowData(
           i,
           [line],
-          [readings[i]!],
+          rowReadingsSource ? [rowReadingsSource[i]!] : undefined,
           t('reader.lyrics.listenLine', { line: i + 1 }),
         )
       }),
-    [lines, readings, t],
+    [lines, rowReadingsSource, t],
   )
 
   const doneTranslation = translation?.status === 'done' ? translation : undefined
@@ -299,7 +305,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
       const row = buildLyricsRowData(
         group.start,
         source,
-        readings.slice(group.start, group.end + 1),
+        rowReadingsSource ? rowReadingsSource.slice(group.start, group.end + 1) : undefined,
         t('reader.lyrics.listenLines', { start: group.start + 1, end: group.end + 1 }),
       )
       result.push({
@@ -309,7 +315,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
       })
     }
     return result
-  }, [baseRows, doneTranslation, groups, lines, readings, t])
+  }, [baseRows, doneTranslation, groups, lines, rowReadingsSource, t])
 
   const selectedRowIndex = useMemo(() => {
     if (selected === undefined) return -1

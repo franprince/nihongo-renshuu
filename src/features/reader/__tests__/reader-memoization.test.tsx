@@ -763,6 +763,66 @@ describe('Reader memoization and prop stability', () => {
     }
   })
 
+  it('defers transcriptions in LyricsView until romaji is toggled on or the transcription disclosure opens', async () => {
+    const lines = makeLyricsLines(4)
+    const transcriptionsSpy = vi.spyOn(analyzeLib, 'transcriptions')
+
+    function ClosedRomajiLyricsHarness() {
+      const [options, setOptions] = useState({ furigana: true, romaji: false })
+      const text = useMemo(() => lines.map((line) => line.text).join('\n'), [])
+      const language = useMemo(
+        () => ({ languages: [], choice: { mode: 'auto' as const }, onChoice: () => {} }),
+        [],
+      )
+      const handleSelect = useCallback(() => {}, [])
+      const handleKanji = useCallback(() => {}, [])
+      return (
+        <LyricsView
+          text={text}
+          lines={lines}
+          options={options}
+          onOptions={setOptions}
+          language={language}
+          onSelect={handleSelect}
+          onKanji={handleKanji}
+        />
+      )
+    }
+
+    // 1. Initial render with romaji off and disclosure closed: 0 calls to transcriptions()
+    const { container, unmount } = render(<ClosedRomajiLyricsHarness />, { wrapper: I18nWrapper })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(0)
+    expect(screen.queryByText('hon yomu')).toBeNull()
+
+    // 2. Toggling romaji on computes exact per-line romaji
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Romaji' }))
+    })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(lines.length)
+    expect(screen.getAllByText('hon yomu')).toHaveLength(lines.length)
+    unmount()
+
+    // 3. Separate mount with romaji off: opening the <details> disclosure computes exact transcriptions
+    transcriptionsSpy.mockClear()
+    const lyricsRowSpy = vi.spyOn(LyricsRow as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const rendered = render(<ClosedRomajiLyricsHarness />, { wrapper: I18nWrapper })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(0)
+
+    lyricsRowSpy.mockClear()
+    const details = rendered.container.querySelector('details') as HTMLDetailsElement
+    expect(details).not.toBeNull()
+    await act(async () => {
+      details.open = true
+      fireEvent(details, new Event('toggle'))
+    })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(lines.length)
+    // Opening the transcription panel with romaji off does not re-render LyricsRow items
+    expect(lyricsRowSpy).toHaveBeenCalledTimes(0)
+    expect(screen.getByRole('button', { name: 'Copy hiragana' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy romaji' })).toBeInTheDocument()
+    expect(container).toBeDefined()
+  })
+
   it('skips LyricsView and hiraToKata re-renders while typing when translation is unconfigured', async () => {
     stubReaderFetch(undefined, { configured: false })
     const lyricsViewSpy = vi.spyOn(LyricsView as unknown as { type: (...args: unknown[]) => unknown }, 'type')

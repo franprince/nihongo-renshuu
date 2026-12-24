@@ -1,5 +1,6 @@
 /** Candidate composition, filtering and cache keys; never mutates source data. */
 import { blacklist } from "../shared/blacklist"
+import { BASIC_HIRAGANA_GROUP_IDS } from "../shared/hiragana-groups"
 import { createWordGroupMatcher, hasLazyDerivedBothForms } from "../wordsets"
 import type { WordGroupMatcher } from "../wordsets"
 import type { GameMode } from "@/types/game"
@@ -17,19 +18,7 @@ const BLACKLIST_PATTERN = NORMALIZED_BLACKLIST.length > 0
 
 export type SanitizedWordSets = Pick<WordSets, "hiraganaWords" | "katakanaWords" | "bothForms">
 
-/** The 10 foundational gojūon hiragana rows (46 basic characters, excluding dakuten and yōon). */
-export const BASIC_HIRAGANA_GROUP_IDS = [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "h7",
-  "h8",
-  "h9",
-  "h10",
-] as const
+export { BASIC_HIRAGANA_GROUP_IDS }
 
 const BASIC_HIRAGANA_GROUP_SET: ReadonlySet<string> = new Set(BASIC_HIRAGANA_GROUP_IDS)
 
@@ -81,27 +70,6 @@ export const isMeaningBlacklisted = (meaning?: string) => {
   return BLACKLIST_PATTERN.test(meaning)
 }
 
-function sanitizeWordArray(words: JapaneseWord[]): JapaneseWord[] {
-  let clean: JapaneseWord[] | null = null
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i]!
-    if (!word.romaji.trim() || isMeaningBlacklisted(word.meaning)) {
-      if (!clean) clean = words.slice(0, i)
-    } else if (clean) {
-      clean.push(word)
-    }
-  }
-  return clean ?? words
-}
-
-export function sanitizeWordSets(wordSets: WordSets): SanitizedWordSets {
-  return {
-    hiraganaWords: sanitizeWordArray(wordSets.hiraganaWords),
-    katakanaWords: sanitizeWordArray(wordSets.katakanaWords),
-    bothForms: wordSets.bothForms ? sanitizeWordArray(wordSets.bothForms) : undefined,
-  }
-}
-
 export function selectWordPools(wordSets: SanitizedWordSets, type: GameMode): JapaneseWord[][] {
   if (type === "hiragana") return [wordSets.hiraganaWords]
   if (type === "katakana") return [wordSets.katakanaWords]
@@ -111,13 +79,6 @@ export function selectWordPools(wordSets: SanitizedWordSets, type: GameMode): Ja
   return wordSets.bothForms
     ? [wordSets.hiraganaWords, wordSets.katakanaWords, wordSets.bothForms]
     : [wordSets.hiraganaWords, wordSets.katakanaWords]
-}
-
-export function selectWordPool(wordSets: WordSets, type: GameMode): JapaneseWord[] {
-  const { hiraganaWords, katakanaWords, bothForms } = wordSets
-  if (type === "hiragana") return hiraganaWords
-  if (type === "katakana") return katakanaWords
-  return [...hiraganaWords, ...katakanaWords, ...(bothForms ?? [])]
 }
 
 export function filterWordPools(
@@ -152,8 +113,4 @@ export function filterWordPools(
   }
 
   return filtered
-}
-
-export function filterWordPool(words: JapaneseWord[], filter?: WordFilter): JapaneseWord[] {
-  return filterWordPools([words], filter)
 }
