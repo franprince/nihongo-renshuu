@@ -1,4 +1,4 @@
-import { useAnnounceStatus } from '@/components/ui/live-region'
+import { useAnnounce, useAnnounceStatus } from '@/components/ui/live-region'
 import { focusFirstAvailableTarget } from '@/lib/a11y/focus'
 import { ChevronDown, PanelRightOpen, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
@@ -214,6 +214,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   onRetryTranslation?: () => void
 }) {
   const { t } = useI18n()
+  const announce = useAnnounce()
   const toolbarRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null)

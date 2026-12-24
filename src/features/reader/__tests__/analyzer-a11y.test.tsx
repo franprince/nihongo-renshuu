@@ -8,7 +8,7 @@ import { useRef, useState } from 'react'
 import { JapaneseTextarea } from '../components/JapaneseTextarea'
 import { LanguagePicker, type LanguageChoice } from '../components/LanguagePicker'
 import { DisplayControls, type DisplayOptions } from '../components/SentenceView'
-import { LyricsView } from '../components/LyricsView'
+import { LYRICS_ROW_BATCH_SIZE, LyricsView } from '../components/LyricsView'
 import { ActiveKanji, KanjiChips, SegmentCard } from '../components/WordCard'
 import type { Segment } from '../lib/analyze'
 const render = (view: ReactElement) =>
@@ -377,5 +377,38 @@ describe('LyricsView live-region announcements', () => {
     await waitFor(() => {
       expect(politeSlots()).toEqual(['', 'Translating'])
     })
+  })
+
+  it('announces the updated line count when clicking "Show more lines"', async () => {
+    const totalLines = LYRICS_ROW_BATCH_SIZE + 5
+    const lines = Array.from({ length: totalLines }, (_, i) => ({
+      text: `行${i + 1}`,
+      segments: [],
+    }))
+    const language = { languages: [], choice: { mode: 'auto' as const }, onChoice: () => {} }
+
+    const translatedLines = lines.map((_, i) => `Line ${i + 1}`)
+
+    render(
+      <LyricsView
+        text={lines.map((line) => line.text).join('\n')}
+        lines={lines}
+        translation={{ status: 'done', value: translatedLines.join('\n'), lines: translatedLines, provider: 'DeepL' }}
+        options={{ furigana: true, romaji: false }}
+        onOptions={() => {}}
+        language={language}
+        onSelect={() => {}}
+        onKanji={() => {}}
+      />,
+    )
+
+    const showMoreButton = screen.getByRole('button', { name: 'Show more lines (5 remaining)' })
+    fireEvent.click(showMoreButton)
+
+    await waitFor(() => {
+      expect(politeSlots()).toEqual([`Showing ${totalLines} of ${totalLines} lines`, ''])
+    })
+    expect(screen.getAllByRole('listitem')).toHaveLength(totalLines)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
   })
 })
