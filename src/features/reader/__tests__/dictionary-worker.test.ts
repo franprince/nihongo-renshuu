@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, spyOn } from 'bun:test'
-import type {
-  DictionaryDecodeWorkerRequest,
-  DictionaryDecodeWorkerResponse,
-  RawWord,
+import {
+  getGlossBoundaryIndices,
+  type DictionaryDecodeWorkerRequest,
+  type DictionaryDecodeWorkerResponse,
+  type PreNormalizedWordGlosses,
+  type RawWord,
 } from '../lib/dictionary-protocol'
 import {
   createDictionaryWorkerDecoder,
@@ -23,6 +25,10 @@ const makeWord = (
   { common = true, jlpt = 'N5' } = {},
 ): RawWord => [[kanji], [kana], [[['noun'], glosses, []]], common ? 1 : 0, jlpt]
 
+type FakeStreamState =
+  | { kind: 'words'; words: RawWord[]; offset: number; batchSize: number }
+  | { kind: 'glosses'; glosses: PreNormalizedWordGlosses[]; offset: number; batchSize: number }
+
 class StreamingFakeWorker {
   static instances: StreamingFakeWorker[] = []
   onmessage: ((event: MessageEvent<DictionaryDecodeWorkerResponse>) => void) | null = null
@@ -30,14 +36,19 @@ class StreamingFakeWorker {
   onmessageerror: ((event: MessageEvent) => void) | null = null
   terminated = false
   sent: DictionaryDecodeWorkerRequest[] = []
-  private streams = new Map<number, { words: RawWord[]; offset: number; batchSize: number }>()
+  private streams = new Map<number, FakeStreamState>()
 
   constructor(
     private readonly payloads: Record<string, RawWord[]> = {},
     private readonly options: {
       autoReady?: boolean
       autoStream?: boolean
+      glossPayloads?: Record<string, { source?: unknown; glosses?: unknown }>
       onLoad?: (worker: StreamingFakeWorker, req: Extract<DictionaryDecodeWorkerRequest, { type: 'load' }>) => void
+      onLoadGlosses?: (
+        worker: StreamingFakeWorker,
+        req: Extract<DictionaryDecodeWorkerRequest, { type: 'loadGlosses' }>,
+      ) => void
     } = {},
   ) {
     StreamingFakeWorker.instances.push(this)
@@ -69,8 +80,63 @@ class StreamingFakeWorker {
         return
       }
       const batchSize = message.batchSize ?? DEFAULT_DICTIONARY_BATCH_SIZE
-      this.streams.set(message.id, { words, offset: 0, batchSize })
+      this.streams.set(message.id, { kind: 'words', words, offset: 0, batchSize })
       queueMicrotask(() => this.sendNextBatch(message.id))
+      return
+    }
+
+    if (message.type === 'loadGlosses') {
+      if (this.options.onLoadGlosses) {
+        this.options.onLoadGlosses(this, message)
+        return
+      }
+      if (this.options.autoStream === false) return
+      const filename = (message.url.split('?')[0] ?? message.url).split('/').pop() ?? message.url
+      const payload = this.options.glossPayloads?.[filename]
+      if (!payload) {
+        queueMicrotask(() => {
+          if (!this.terminated) {
+            this.emitMessage({ type: 'error', id: message.id, message: `Could not load ${filename} (404)` })
+          }
+        })
+        return
+      }
+      if (typeof payload.source !== 'string' || payload.source !== message.expectedSource) {
+        queueMicrotask(() => {
+          if (!this.terminated) {
+            this.emitMessage({
+              type: 'error',
+              id: message.id,
+              message: 'Invalid gloss payload: source digest mismatch',
+            })
+          }
+        })
+        return
+      }
+      if (!Array.isArray(payload.glosses) || payload.glosses.length !== message.expectedCount) {
+        queueMicrotask(() => {
+          if (!this.terminated) {
+            this.emitMessage({
+              type: 'error',
+              id: message.id,
+              message: 'Invalid gloss payload: gloss count mismatch',
+            })
+          }
+        })
+        return
+      }
+      const glosses = payload.glosses as PreNormalizedWordGlosses[]
+      const batchSize = message.batchSize ?? DEFAULT_DICTIONARY_BATCH_SIZE
+      this.streams.set(message.id, { kind: 'glosses', glosses, offset: 0, batchSize })
+      const samples = getGlossBoundaryIndices(glosses.length).map((index) => ({
+        index,
+        entry: glosses[index],
+      }))
+      queueMicrotask(() => {
+        if (!this.terminated && this.streams.has(message.id)) {
+          this.emitMessage({ type: 'glossMeta', id: message.id, total: glosses.length, samples })
+        }
+      })
       return
     }
 
@@ -88,14 +154,26 @@ class StreamingFakeWorker {
     if (this.terminated) return
     const stream = this.streams.get(id)
     if (!stream) return
-    if (stream.offset >= stream.words.length) {
-      this.streams.delete(id)
-      this.emitMessage({ type: 'done', id, total: stream.words.length })
+    if (stream.kind === 'words') {
+      if (stream.offset >= stream.words.length) {
+        this.streams.delete(id)
+        this.emitMessage({ type: 'done', id, total: stream.words.length })
+        return
+      }
+      const batch = stream.words.slice(stream.offset, stream.offset + stream.batchSize)
+      stream.offset += batch.length
+      this.emitMessage({ type: 'batch', id, words: batch })
       return
     }
-    const batch = stream.words.slice(stream.offset, stream.offset + stream.batchSize)
+    if (stream.offset >= stream.glosses.length) {
+      this.streams.delete(id)
+      this.emitMessage({ type: 'done', id, total: stream.glosses.length })
+      return
+    }
+    const offset = stream.offset
+    const batch = stream.glosses.slice(offset, offset + stream.batchSize)
     stream.offset += batch.length
-    this.emitMessage({ type: 'batch', id, words: batch })
+    this.emitMessage({ type: 'glossBatch', id, offset, glosses: batch })
   }
 
   terminate() {
@@ -120,20 +198,20 @@ class StreamingFakeWorker {
 describe('dictionary worker batched streaming', () => {
   const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
   const glossCommonJson = readFileSync('public/reader/data/gloss-common.json', 'utf8')
+  const glossCommonParsed = JSON.parse(glossCommonJson) as { source: string; glosses: PreNormalizedWordGlosses[] }
 
   afterEach(() => {
     StreamingFakeWorker.instances = []
   })
 
-  it('streams words-common.json in batches with exact Word.id, byForm, IME, kanji, and gloss-common.json SHA-256 parity', async () => {
+  it('streams words-common.json and gloss-common.json in batches with exact Word.id, byForm, IME, kanji, and English search parity', async () => {
     const workerDict = await loadFreshDictionary('worker-parity')
     const refDict = await loadFreshDictionary('worker-parity-ref')
     const prevFetch = globalThis.fetch
     const fetchedUrls: string[] = []
 
     const { glossDigests } = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8'))
-    expect(JSON.parse(glossCommonJson).source).toBe(glossDigests.common)
-    const glossUrl = 'gloss-common.json?v=' + glossDigests.common
+    expect(glossCommonParsed.source).toBe(glossDigests.common)
     refDict.addWords(commonRaw)
 
     globalThis.fetch = (async (input: string | URL | Request) => {
@@ -141,9 +219,6 @@ describe('dictionary worker batched streaming', () => {
       fetchedUrls.push(url)
       if (url.endsWith('kanji.json')) return Response.json([])
       if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: 0, glossDigests })
-      if (url.endsWith(glossUrl)) {
-        return new Response(glossCommonJson, { headers: { 'content-type': 'application/json' } })
-      }
       return new Response('not found', { status: 404 })
     }) as typeof fetch
 
@@ -152,15 +227,19 @@ describe('dictionary worker batched streaming', () => {
         batchSize: 1500,
         idleTimeoutMs: 0,
         createWorker: () =>
-          new StreamingFakeWorker({ 'words-common.json': commonRaw }) as unknown as Worker,
+          new StreamingFakeWorker(
+            { 'words-common.json': commonRaw },
+            { glossPayloads: { 'gloss-common.json': glossCommonParsed } },
+          ) as unknown as Worker,
       })
 
       const meta = await workerDict.loadCore()
       expect(meta).toEqual({ words: 'test', kanji: 'test', restCount: 0, glossDigests })
       expect(workerDict.wordCount()).toBe(commonRaw.length)
 
-      // words-common.json must NOT be fetched on the main thread.
+      // words-common.json and gloss-common.json must NOT be fetched on the main thread.
       expect(fetchedUrls.some((u) => u.endsWith('words-common.json'))).toBe(false)
+      expect(fetchedUrls.some((u) => u.includes('gloss-common.json'))).toBe(false)
       expect(fetchedUrls.some((u) => u.endsWith('kanji.json'))).toBe(true)
       expect(fetchedUrls.some((u) => u.endsWith('meta.json'))).toBe(true)
 
@@ -188,25 +267,26 @@ describe('dictionary worker batched streaming', () => {
         )
       }
 
-      // The decoder validates five boundary words before accepting pre-normalized glosses.
+      // The decoder validates five boundary words from glossMeta before accepting streamed pre-normalized glosses.
       const count = commonRaw.length
-      const sampledGlosses = [0, Math.floor(count / 4), Math.floor(count / 2), Math.floor(count * 3 / 4), count - 1]
-        .flatMap((index) => commonRaw[index]![2]).flatMap((sense) => sense[1]).length
+      const sampledGlosses = getGlossBoundaryIndices(count)
+        .flatMap((index) => commonRaw[index]![2])
+        .flatMap((sense) => sense[1]).length
       const replaceSpy = spyOn(String.prototype, 'replace')
       try {
         replaceSpy.mockClear()
         const results = await workerDict.searchEnglishAsync('remember')
-        expect(fetchedUrls.filter((u) => u.endsWith(glossUrl))).toHaveLength(1)
+        // gloss-common.json must be streamed via the worker, never fetched on the main thread.
+        expect(fetchedUrls.some((u) => u.includes('gloss-common.json'))).toBe(false)
+        expect(worker.sent.filter((m) => m.type === 'loadGlosses')).toHaveLength(1)
+        // 16 word batch acks + 1 glossMeta ack + 16 glossBatch acks
+        expect(worker.sent.filter((m) => m.type === 'ack')).toHaveLength(expectedBatches + 1 + expectedBatches)
         // Three replacements per boundary gloss and the search query, never the full dictionary.
         expect(replaceSpy.mock.calls.length).toBe(3 * (sampledGlosses + 1))
         expect(results.map((w) => w.id)).toEqual((await refDict.searchEnglishAsync('remember')).map((w) => w.id))
       } finally {
         replaceSpy.mockRestore()
       }
-
-      // Verify getImeCommonWords() works and returns non-empty tuples derived from coreWordCount.
-      const imeTuples = await workerDict.getImeCommonWords()
-      expect(imeTuples.length).toBeGreaterThan(1000)
     } finally {
       globalThis.fetch = prevFetch
       workerDict.resetDictionary()
@@ -215,7 +295,7 @@ describe('dictionary worker batched streaming', () => {
     }
   }, 15_000)
 
-  it('streams loadRest via the worker, isolates getImeCommonWords, and verifies gloss-rest.json SHA-256', async () => {
+  it('streams loadRest and gloss-rest.json via the worker without main-thread gloss fetches', async () => {
     const dict = await loadFreshDictionary('worker-load-rest')
     const prevFetch = globalThis.fetch
     const coreWords: RawWord[] = [
@@ -236,17 +316,12 @@ describe('dictionary worker batched streaming', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       fetchedUrls.push(url)
       if (url.endsWith('kanji.json')) return Response.json([])
-      if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: restWords.length, glossDigests: { common: hashOf(coreWords), rest: hashOf(restWords) } })
-      if (url.endsWith('gloss-common.json?v=' + hashOf(coreWords))) {
+      if (url.endsWith('meta.json')) {
         return Response.json({
-          source: hashOf(coreWords),
-          glosses: [[['memory', 'recollection']], [['record']]],
-        })
-      }
-      if (url.endsWith('gloss-rest.json?v=' + hashOf(restWords))) {
-        return Response.json({
-          source: hashOf(restWords),
-          glosses: [[['recollection', 'reminiscence']], [['retrospection']]],
+          words: 'test',
+          kanji: 'test',
+          restCount: restWords.length,
+          glossDigests: { common: hashOf(coreWords), rest: hashOf(restWords) },
         })
       }
       return new Response('not found', { status: 404 })
@@ -257,10 +332,24 @@ describe('dictionary worker batched streaming', () => {
         batchSize: 1,
         idleTimeoutMs: 0,
         createWorker: () =>
-          new StreamingFakeWorker({
-            'words-common.json': coreWords,
-            'words-rest.json': restWords,
-          }) as unknown as Worker,
+          new StreamingFakeWorker(
+            {
+              'words-common.json': coreWords,
+              'words-rest.json': restWords,
+            },
+            {
+              glossPayloads: {
+                'gloss-common.json': {
+                  source: hashOf(coreWords),
+                  glosses: [[['memory', 'recollection']], [['record']]],
+                },
+                'gloss-rest.json': {
+                  source: hashOf(restWords),
+                  glosses: [[['recollection', 'reminiscence']], [['retrospection']]],
+                },
+              },
+            },
+          ) as unknown as Worker,
       })
 
       await dict.loadCore()
@@ -275,14 +364,229 @@ describe('dictionary worker batched streaming', () => {
       expect(dict.lookup('回想')[0]?.id).toBe(2)
       expect(dict.lookup('追憶')[0]?.id).toBe(3)
 
-      // getImeCommonWords excludes rest words.
-      const imeTuples = await dict.getImeCommonWords()
-      expect(imeTuples.some((t) => t[0] === '記憶')).toBe(true)
-      expect(imeTuples.some((t) => t[0] === '回想')).toBe(false)
-
-      // Both gloss-common.json and gloss-rest.json verify and index cleanly.
+      // Both gloss-common.json and gloss-rest.json stream via worker and index cleanly.
       const results = await dict.searchEnglishAsync('recollection')
       expect(results.map((w) => w.kanji[0])).toEqual(['記憶', '回想'])
+      expect(fetchedUrls.some((u) => u.includes('gloss-common.json') || u.includes('gloss-rest.json'))).toBe(false)
+      expect(StreamingFakeWorker.instances[0]?.sent.filter((m) => m.type === 'loadGlosses')).toHaveLength(2)
+    } finally {
+      globalThis.fetch = prevFetch
+      dict.resetDictionary()
+      dict.setDictionaryDecoderForTests()
+    }
+  })
+
+  it('cancels gloss stream cleanly on digest mismatch or boundary skew without transferring batches', async () => {
+    const prevFetch = globalThis.fetch
+    const wordsA: RawWord[] = [
+      makeWord('記憶', 'きおく', ['memory', 'recollection']),
+      makeWord('図書館', 'としょかん', ['library']),
+    ]
+    const digestA = createHash('sha256')
+      .update(JSON.stringify(wordsA.map((w) => w[2].map((s) => s[1]))))
+      .digest('hex')
+    const wrongDigest = '0'.repeat(64)
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('kanji.json')) return Response.json([])
+      if (url.endsWith('meta.json')) {
+        return Response.json({ words: 'test', kanji: 'test', restCount: 0, glossDigests: { common: digestA } })
+      }
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      // Case 1: Worker rejects mismatched source digest -> falls back to runtime normalization.
+      const dict1 = await loadFreshDictionary('worker-gloss-digest-mismatch')
+      dict1.setDictionaryDecoderForTests({
+        batchSize: 1,
+        idleTimeoutMs: 0,
+        createWorker: () =>
+          new StreamingFakeWorker(
+            { 'words-common.json': wordsA },
+            {
+              glossPayloads: {
+                'gloss-common.json': { source: wrongDigest, glosses: [[['dog']], [['cat']]] },
+              },
+            },
+          ) as unknown as Worker,
+      })
+      await dict1.loadCore()
+      expect((await dict1.searchEnglishAsync('recollection')).map((w) => w.kanji[0])).toEqual(['記憶'])
+      expect(await dict1.searchEnglishAsync('dog')).toEqual([])
+      dict1.resetDictionary()
+      dict1.setDictionaryDecoderForTests()
+
+      // Case 2: Cross-deployment cache skew (digest matches meta, boundary samples mismatch words) ->
+      // onMeta rejects and sends cancel before any glossBatch is transferred.
+      const dict2 = await loadFreshDictionary('worker-gloss-boundary-skew')
+      let glossBatchesSent = 0
+      dict2.setDictionaryDecoderForTests({
+        batchSize: 1,
+        idleTimeoutMs: 0,
+        createWorker: () =>
+          new StreamingFakeWorker(
+            { 'words-common.json': wordsA },
+            {
+              onLoadGlosses: (w, req) => {
+                queueMicrotask(() => {
+                  w.emitMessage({
+                    type: 'glossMeta',
+                    id: req.id,
+                    total: 2,
+                    samples: [
+                      { index: 0, entry: [['dog', 'hound']] },
+                      { index: 1, entry: [['cat']] },
+                    ],
+                  })
+                })
+                const origPost = w.postMessage.bind(w)
+                w.postMessage = (msg) => {
+                  if (msg.type === 'ack' && msg.id === req.id) {
+                    glossBatchesSent++
+                  }
+                  origPost(msg)
+                }
+              },
+            },
+          ) as unknown as Worker,
+      })
+      await dict2.loadCore()
+      expect((await dict2.searchEnglishAsync('recollection')).map((w) => w.kanji[0])).toEqual(['記憶'])
+      expect((await dict2.searchEnglishAsync('library')).map((w) => w.kanji[0])).toEqual(['図書館'])
+      expect(await dict2.searchEnglishAsync('dog')).toEqual([])
+      expect(glossBatchesSent).toBe(0)
+      const worker2 = StreamingFakeWorker.instances[StreamingFakeWorker.instances.length - 1]!
+      expect(worker2.sent.some((m) => m.type === 'cancel')).toBe(true)
+      dict2.resetDictionary()
+      dict2.setDictionaryDecoderForTests()
+    } finally {
+      globalThis.fetch = prevFetch
+    }
+  })
+
+  it('falls back to main-thread getJSON for glosses when Worker is unavailable', async () => {
+    const dict = await loadFreshDictionary('worker-gloss-fallback')
+    const prevFetch = globalThis.fetch
+    const sample: RawWord[] = [makeWord('フォールバック', 'ふぉーるばっく', ['(note) fallback'])]
+    const digest = createHash('sha256')
+      .update(JSON.stringify(sample.map((w) => w[2].map((s) => s[1]))))
+      .digest('hex')
+    const fetchedUrls: string[] = []
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      fetchedUrls.push(url)
+      if (url.endsWith('words-common.json')) return Response.json(sample)
+      if (url.endsWith(`gloss-common.json?v=${digest}`)) {
+        return Response.json({ source: digest, glosses: [[['fallback']]] })
+      }
+      if (url.endsWith('kanji.json')) return Response.json([])
+      if (url.endsWith('meta.json')) {
+        return Response.json({ words: 'test', kanji: 'test', restCount: 0, glossDigests: { common: digest } })
+      }
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      dict.setDictionaryDecoderForTests({
+        createWorker: () => {
+          throw new Error('Workers unavailable')
+        },
+      })
+      await dict.loadCore()
+      const results = await dict.searchEnglishAsync('fallback')
+      expect(results.map((w) => w.kanji[0])).toEqual(['フォールバック'])
+      expect(fetchedUrls.some((u) => u.endsWith(`gloss-common.json?v=${digest}`))).toBe(true)
+    } finally {
+      globalThis.fetch = prevFetch
+      dict.resetDictionary()
+      dict.setDictionaryDecoderForTests()
+    }
+  })
+
+  it('cancels mid-gloss-stream cleanly on resetDictionary() and ignores stale gloss batches', async () => {
+    const dict = await loadFreshDictionary('worker-reset-mid-gloss-stream')
+    const prevFetch = globalThis.fetch
+    const oldWords: RawWord[] = [makeWord('古い', 'ふるい', ['ancient']), makeWord('旧い', 'ふるい', ['aged'])]
+    const freshWords: RawWord[] = [makeWord('新しい', 'あたらしい', ['fresh'])]
+    const hashOf = (raw: RawWord[]) =>
+      createHash('sha256')
+        .update(JSON.stringify(raw.map((w) => w[2].map((s) => s[1]))))
+        .digest('hex')
+
+    let phase = 1
+    let firstWorker: StreamingFakeWorker | undefined
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('kanji.json')) return Response.json([])
+      if (url.endsWith('meta.json')) {
+        const words = phase === 1 ? oldWords : freshWords
+        return Response.json({ words: 'test', kanji: 'test', restCount: 0, glossDigests: { common: hashOf(words) } })
+      }
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      dict.setDictionaryDecoderForTests({
+        batchSize: 1,
+        idleTimeoutMs: 0,
+        createWorker: () => {
+          if (phase === 1) {
+            firstWorker = new StreamingFakeWorker(
+              { 'words-common.json': oldWords },
+              {
+                onLoadGlosses: (w, req) => {
+                  queueMicrotask(() => {
+                    w.emitMessage({
+                      type: 'glossMeta',
+                      id: req.id,
+                      total: 2,
+                      samples: [
+                        { index: 0, entry: [['ancient']] },
+                        { index: 1, entry: [['aged']] },
+                      ],
+                    })
+                  })
+                },
+              },
+            )
+            return firstWorker as unknown as Worker
+          }
+          return new StreamingFakeWorker(
+            { 'words-common.json': freshWords },
+            {
+              glossPayloads: {
+                'gloss-common.json': { source: hashOf(freshWords), glosses: [[['fresh']]] },
+              },
+            },
+          ) as unknown as Worker
+        },
+      })
+
+      await dict.loadCore()
+      const pendingSearch = dict.searchEnglishAsync('ancient')
+      // Wait for glossMeta to be accepted and acked while worker pauses before sending glossBatch.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(firstWorker?.sent.some((m) => m.type === 'loadGlosses')).toBe(true)
+
+      // Reset dictionary mid-gloss-stream.
+      dict.resetDictionary()
+      expect(firstWorker?.sent.some((m) => m.type === 'cancel')).toBe(true)
+      expect(firstWorker?.terminated).toBe(true)
+
+      // Stale glossBatch emitted after reset has no effect; pending search settles cleanly.
+      firstWorker?.emitMessage({ type: 'glossBatch', id: 2, offset: 0, glosses: [[['ancient']]] })
+      await pendingSearch
+
+      // Subsequent loadCore + searchEnglishAsync uses a fresh worker cleanly.
+      phase = 2
+      await dict.loadCore()
+      const freshResults = await dict.searchEnglishAsync('fresh')
+      expect(freshResults.map((w) => w.kanji[0])).toEqual(['新しい'])
+      expect(await dict.searchEnglishAsync('ancient')).toEqual([])
     } finally {
       globalThis.fetch = prevFetch
       dict.resetDictionary()
@@ -515,13 +819,19 @@ describe('dictionary worker batched streaming', () => {
     }
   })
 
-  it('real dictionary-decode.worker.ts fetches, parses, and streams words-common.json in batches and surfaces HTTP/JSON errors', async () => {
+  it('real dictionary-decode.worker.ts fetches, parses, and streams words-common.json and gloss-common.json in batches and surfaces HTTP/JSON/digest errors', async () => {
     const wordsCommonBytes = readFileSync('public/reader/data/words-common.json')
+    const glossCommonBytes = readFileSync('public/reader/data/gloss-common.json')
     const server = createServer((req, res) => {
       const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
       if (pathname === '/reader/data/words-common.json') {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(wordsCommonBytes)
+        return
+      }
+      if (pathname === '/reader/data/gloss-common.json') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(glossCommonBytes)
         return
       }
       if (pathname === '/reader/data/bad-json.json') {
@@ -568,6 +878,56 @@ describe('dictionary worker batched streaming', () => {
       expect(batchSizes.length).toBe(Math.ceil(commonRaw.length / 2000))
       expect(Math.max(...batchSizes)).toBeLessThanOrEqual(2000)
 
+      // Stream gloss-common.json via the real worker and verify meta samples and batch contents.
+      const glossBatchSizes: number[] = []
+      const reconstructed: PreNormalizedWordGlosses[] = new Array(glossCommonParsed.glosses.length)
+      let metaSampleCount = 0
+      const glossResult = await decoder.streamGlosses(
+        `gloss-common.json?v=${encodeURIComponent(glossCommonParsed.source)}`,
+        {
+          expectedSource: glossCommonParsed.source,
+          expectedCount: glossCommonParsed.glosses.length,
+          onMeta: ({ total, samples }) => {
+            expect(total).toBe(glossCommonParsed.glosses.length)
+            metaSampleCount = samples.length
+            return true
+          },
+          onBatch: (batch, offset) => {
+            glossBatchSizes.push(batch.length)
+            for (let i = 0; i < batch.length; i++) {
+              reconstructed[offset + i] = batch[i]!
+            }
+            return true
+          },
+        },
+      )
+
+      expect(glossResult).toEqual({
+        usedWorker: true,
+        count: glossCommonParsed.glosses.length,
+        cancelled: false,
+      })
+      expect(metaSampleCount).toBe(5)
+      expect(glossBatchSizes.length).toBe(Math.ceil(glossCommonParsed.glosses.length / 2000))
+      expect(reconstructed[0]).toEqual(glossCommonParsed.glosses[0])
+      expect(reconstructed[reconstructed.length - 1]).toEqual(
+        glossCommonParsed.glosses[glossCommonParsed.glosses.length - 1],
+      )
+
+      // Returning false from onMeta cancels before any glossBatch is sent.
+      let cancelledBatches = 0
+      const cancelResult = await decoder.streamGlosses('gloss-common.json', {
+        expectedSource: glossCommonParsed.source,
+        expectedCount: glossCommonParsed.glosses.length,
+        onMeta: () => false,
+        onBatch: () => {
+          cancelledBatches++
+          return true
+        },
+      })
+      expect(cancelResult).toEqual({ usedWorker: true, count: 0, cancelled: true })
+      expect(cancelledBatches).toBe(0)
+
       // Await worker I/O before invoking the matcher so the test server can reply.
       const failure = async (file: string) => {
         const error: unknown = await decoder.streamWords(file, { onBatch: async () => true })
@@ -578,6 +938,22 @@ describe('dictionary worker batched streaming', () => {
       expect(await failure('missing.json')).toContain('Could not load missing.json (500)')
       expect(await failure('bad-json.json')).toBeTruthy()
       expect(await failure('not-array.json')).toContain('Invalid dictionary payload')
+
+      const glossFailure = async (file: string, expectedSource: string, expectedCount: number) => {
+        const error: unknown = await decoder
+          .streamGlosses(file, { expectedSource, expectedCount, onBatch: () => true })
+          .then(() => undefined, (reason: unknown) => reason)
+        expect(error).toBeInstanceOf(Error)
+        return (error as Error).message
+      }
+      expect(await glossFailure('gloss-common.json', 'wrong-digest', glossCommonParsed.glosses.length)).toContain(
+        'source digest mismatch',
+      )
+      expect(await glossFailure('gloss-common.json', glossCommonParsed.source, 1)).toContain('gloss count mismatch')
+      expect(await glossFailure('missing.json', glossCommonParsed.source, 1)).toContain(
+        'Could not load missing.json (500)',
+      )
+      expect(await glossFailure('bad-json.json', glossCommonParsed.source, 1)).toBeTruthy()
     } finally {
       decoder.terminate()
       server.closeAllConnections()

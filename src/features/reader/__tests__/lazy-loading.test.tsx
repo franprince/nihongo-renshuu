@@ -603,8 +603,6 @@ describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
     const fetchMock = vi.fn(() => Promise.reject(new Error('Main thread should not fetch IME data')))
     vi.stubGlobal('fetch', fetchMock)
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
-    const getImeSpy = spyOn(dictionary, 'getImeCommonWords')
-    const tuplesSpy = spyOn(lexicon, 'commonWordTuplesFromWords')
 
     // First IME call sends imeCommonUrl directly without extracting tuples on the main thread.
     const prep = tokenizer.prepareConversion()
@@ -618,8 +616,6 @@ describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
     expect(firstMsg.commonWords).toBeUndefined()
     expect(firstMsg.lexicon).toBe(true)
     expect(firstMsg.imeCommonUrl).toBe(EXPECTED_IME_URL)
-    expect(getImeSpy).not.toHaveBeenCalled()
-    expect(tuplesSpy).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
     firstWorker.onmessage?.({ data: { id: firstMsg.id, phrases: [] } } as MessageEvent)
     await prep
@@ -683,15 +679,11 @@ describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
     } as MessageEvent)
     await expect(afterTimeout).resolves.toEqual([{ reading: 'かんじ', candidates: ['漢字', 'かんじ'] }])
 
-    expect(getImeSpy).not.toHaveBeenCalled()
-    expect(tuplesSpy).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('toggling IME on in JapaneseTextarea sends imeCommonUrl without calling commonWordTuplesFromWords or cloning commonWords', async () => {
+  it('toggling IME on in JapaneseTextarea sends imeCommonUrl without cloning commonWords', async () => {
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
-    const getImeSpy = spyOn(dictionary, 'getImeCommonWords')
-    const tuplesSpy = spyOn(lexicon, 'commonWordTuplesFromWords')
     const textareaRef = { current: null }
 
     const { rerender } = render(
@@ -719,8 +711,6 @@ describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
     expect(msg.lexicon).toBe(true)
     expect(msg.imeCommonUrl).toBe(EXPECTED_IME_URL)
     expect(msg.commonWords).toBeUndefined()
-    expect(getImeSpy).not.toHaveBeenCalled()
-    expect(tuplesSpy).not.toHaveBeenCalled()
   })
 
   it('retries cleanly with imeCommonUrl after the worker reports a failed conversion', async () => {

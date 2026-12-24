@@ -51,11 +51,11 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     expect(screen.queryByText("Review Deck · 0")).toBeNull()
 
     const saveBtn = screen.getByRole("button", { name: "Save to review" })
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(saveBtn.getAttribute("title")).toBe("Save to review")
     fireEvent.click(saveBtn)
 
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("true")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveBtn)
     expect(saveBtn.getAttribute("title")).toBe("Remove from review")
     expect(screen.getByText("Review Deck · 1")).toBeTruthy()
@@ -91,11 +91,11 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     const saveBtn = screen.getByRole("button", { name: "Save to review" })
     const closeBtn = screen.getByRole("button", { name: "Close" })
     expect(saveBtn.parentElement).not.toBe(closeBtn.parentElement)
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
 
     fireEvent.click(saveBtn)
 
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("true")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveBtn)
     expect(screen.getByRole("link", { name: /Practice saved kanji/i }).getAttribute("href")).toBe("/kanji?review=1")
     expect(screen.getByRole("link", { name: "Practice kanji (1)" }).getAttribute("href")).toBe("/kanji?review=1")
@@ -103,7 +103,7 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
 
     fireEvent.click(saveBtn)
 
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(screen.getByRole("button", { name: "Save to review" })).toBe(saveBtn)
     expect(screen.queryByText("Review Deck · 0")).toBeNull()
     expect(readReviewDeck("kanji")).toHaveLength(0)
@@ -128,26 +128,26 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       const buttons = await screen.findAllByRole("button", { name: save })
       expect(buttons).toHaveLength(2)
       const [wordSaveBtn, kanjiSaveBtn] = buttons as [HTMLElement, HTMLElement]
-      expect(wordSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(wordSaveBtn).not.toHaveAttribute("aria-pressed")
       expect(wordSaveBtn.getAttribute("title")).toBe(save)
-      expect(kanjiSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(kanjiSaveBtn).not.toHaveAttribute("aria-pressed")
 
       fireEvent.click(wordSaveBtn)
       fireEvent.click(kanjiSaveBtn)
 
       const removeButtons = screen.getAllByRole("button", { name: remove })
       expect(removeButtons).toHaveLength(2)
-      expect(wordSaveBtn.getAttribute("aria-pressed")).toBe("true")
+      expect(wordSaveBtn).not.toHaveAttribute("aria-pressed")
       expect(wordSaveBtn.getAttribute("title")).toBe(remove)
-      expect(kanjiSaveBtn.getAttribute("aria-pressed")).toBe("true")
+      expect(kanjiSaveBtn).not.toHaveAttribute("aria-pressed")
 
       fireEvent.click(wordSaveBtn)
       fireEvent.click(kanjiSaveBtn)
 
       expect(screen.getAllByRole("button", { name: save })).toHaveLength(2)
-      expect(wordSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(wordSaveBtn).not.toHaveAttribute("aria-pressed")
       expect(wordSaveBtn.getAttribute("title")).toBe(save)
-      expect(kanjiSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(kanjiSaveBtn).not.toHaveAttribute("aria-pressed")
     }
   })
 
@@ -350,8 +350,10 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       }
     }
 
-    expect(saveButtons[0]!.getAttribute("aria-pressed")).toBe("true")
-    expect(saveButtons[1]!.getAttribute("aria-pressed")).toBe("false")
+    expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveButtons[0]!)
+    expect(saveButtons[0]!).not.toHaveAttribute("aria-pressed")
+    expect(saveButtons[1]!.getAttribute("aria-label")).toBe("Save to review")
+    expect(saveButtons[1]!).not.toHaveAttribute("aria-pressed")
     expect(Array.from(updatesByCard.entries())).toEqual([["card-100", 1]])
     expect(keySetRebuilds).toBe(1)
     // 2 reads inside toggleReviewItem/saveReviewItem + 1 read inside the shared hub handler
@@ -371,7 +373,7 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
         <EntryCard word={words[0]!} onKanji={onKanji} />
       </I18nProvider>,
     )
-    expect(screen.getByRole("button", { name: "Save to review" }).getAttribute("aria-pressed")).toBe("false")
+    expect(screen.getByRole("button", { name: "Save to review" })).not.toHaveAttribute("aria-pressed")
   })
 
   it("keeps bookmark unselected, announces assertively, and renders a dismissible notice in StudyBridgeBar when EntryCard or KanjiDetails write fails", () => {
@@ -398,7 +400,8 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
 
       // WordCard save fails
       fireEvent.click(saveButtons[0]!)
-      expect(saveButtons[0]!.getAttribute("aria-pressed")).toBe("false")
+      expect(saveButtons[0]!).not.toHaveAttribute("aria-pressed")
+      expect(screen.getAllByRole("button", { name: "Save to review" })).toContain(saveButtons[0]!)
       expect(screen.queryByText("Saved to review")).toBeNull()
       const notice = screen.getByTestId("review-deck-storage-error")
       expect(notice.textContent).toContain("Could not save your review deck because browser storage is full.")
@@ -416,7 +419,8 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       securityErr.name = "SecurityError"
       currentError = securityErr
       fireEvent.click(saveButtons[1]!)
-      expect(saveButtons[1]!.getAttribute("aria-pressed")).toBe("false")
+      expect(saveButtons[1]!).not.toHaveAttribute("aria-pressed")
+      expect(screen.getAllByRole("button", { name: "Save to review" })).toContain(saveButtons[1]!)
       expect(screen.queryByText("Saved to review")).toBeNull()
       expect(screen.getByTestId("review-deck-storage-error").textContent).toContain(
         "Could not save your review deck because browser storage is unavailable.",
@@ -751,6 +755,334 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       })
       expect(onDockActiveChange).toHaveBeenLastCalledWith(false)
     } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
+
+  it("applies kanji-only primary emphasis styling and restores Manage focus identically in inline and docked variants", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+              <KanjiDetails char="私" onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const saveButtons = screen.getAllByRole("button", { name: "Save to review" })
+      // Save only kanji (wordsCount === 0, kanjiCount === 1)
+      fireEvent.click(saveButtons[1]!)
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const entry = observersByTarget.get(inlineBar)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: false,
+              intersectionRatio: 0,
+              boundingClientRect: {
+                top: -168,
+                bottom: -120,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: -168,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+
+      const dock = await screen.findByTestId("study-bridge-dock")
+
+      // Both inline and dock kanji links use primary emphasis when wordsCount === 0
+      const inlineKanjiLink = within(inlineBar).getByRole("link", { name: "Practice kanji (1)" })
+      const dockKanjiLink = within(dock).getByRole("link", { name: "Practice kanji (1)" })
+      for (const link of [inlineKanjiLink, dockKanjiLink]) {
+        expect(link.className).toContain("border-primary")
+        expect(link.className).toContain("bg-primary-soft")
+        expect(link.className).toContain("font-semibold")
+        expect(link.className).not.toContain("border-border")
+      }
+      expect(inlineKanjiLink.className).toContain("rounded-lg")
+      expect(dockKanjiLink.className).toContain("rounded-full")
+
+      // Inline Manage button opens dialog and restores focus to inline Manage button
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      inlineManageBtn.focus()
+      fireEvent.click(inlineManageBtn)
+      const inlineDialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(inlineDialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === inlineManageBtn).toBe(true)
+      })
+
+      // Dock Manage button opens dialog and restores focus to dock Manage button
+      const dockManageBtn = within(dock).getByRole("button", { name: "Manage" })
+      dockManageBtn.focus()
+      fireEvent.click(dockManageBtn)
+      const dockDialog = await screen.findByRole("dialog")
+      fireEvent.keyDown(dockDialog, { key: "Escape" })
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull()
+      })
+      await waitFor(() => {
+        expect(document.activeElement === dockManageBtn).toBe(true)
+      })
+
+      // Saving a word switches both inline and dock kanji links back to secondary styling
+      fireEvent.click(saveButtons[0]!)
+      for (const link of [inlineKanjiLink, dockKanjiLink]) {
+        expect(link.className).toContain("border-border")
+        expect(link.className).toContain("bg-card")
+        expect(link.className).toContain("font-medium")
+        expect(link.className).not.toContain("border-primary")
+      }
+    } finally {
+      globalThis.IntersectionObserver = originalObserver
+    }
+  })
+
+  it("relies solely on IntersectionObserver without attaching window scroll/resize listeners or reading layout on scroll/resize", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin: string
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        this.cb = cb
+        this.rootMargin = options?.rootMargin ?? ""
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+    const addEventListenerSpy = vi.spyOn(window, "addEventListener")
+    const getBoundingClientRectSpy = vi.spyOn(Element.prototype, "getBoundingClientRect")
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const saveBtn = screen.getByRole("button", { name: "Save to review" })
+      fireEvent.click(saveBtn)
+
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const observed = observersByTarget.get(inlineBar)
+      expect(observed).toBeDefined()
+      expect(observed?.observer.rootMargin).toBe("0px 0px 100000px 0px")
+
+      const registeredScrollOrResize = addEventListenerSpy.mock.calls.filter(
+        ([type]) => type === "scroll" || type === "resize",
+      )
+      expect(registeredScrollOrResize).toHaveLength(0)
+
+      getBoundingClientRectSpy.mockClear()
+      act(() => {
+        window.dispatchEvent(new Event("scroll"))
+        window.dispatchEvent(new Event("scroll"))
+        window.dispatchEvent(new Event("resize"))
+      })
+      expect(getBoundingClientRectSpy).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+
+      // IntersectionObserver still toggles the floating dock on and off
+      const entry = observersByTarget.get(inlineBar)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: false,
+              intersectionRatio: 0,
+              boundingClientRect: {
+                top: -168,
+                bottom: -120,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: -168,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+      await screen.findByTestId("study-bridge-dock")
+
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target: inlineBar,
+              isIntersecting: true,
+              intersectionRatio: 1,
+              boundingClientRect: {
+                top: 52,
+                bottom: 100,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: 52,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 52,
+                bottom: 100,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: 52,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+      })
+    } finally {
+      addEventListenerSpy.mockRestore()
+      getBoundingClientRectSpy.mockRestore()
       globalThis.IntersectionObserver = originalObserver
     }
   })

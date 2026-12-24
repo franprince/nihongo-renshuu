@@ -457,7 +457,7 @@ describe("Words GameCard", () => {
     })
 
     const saveBtn = await screen.findByRole("button", { name: "Save to review" })
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
 
     const quotaErr = new Error("quota")
     quotaErr.name = "QuotaExceededError"
@@ -466,7 +466,8 @@ describe("Words GameCard", () => {
     })
     try {
       fireEvent.click(saveBtn)
-      expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(saveBtn).not.toHaveAttribute("aria-pressed")
+      expect(screen.getByRole("button", { name: "Save to review" })).toBe(saveBtn)
       expect(screen.queryByText("Saved to review")).toBeNull()
       const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
         .map((el) => el.textContent)
@@ -475,5 +476,32 @@ describe("Words GameCard", () => {
     } finally {
       setMock.restore()
     }
+  })
+
+  it("renders revealed word kanji with font-hand and lang='ja'", async () => {
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <GameCard
+            mode="hiragana"
+            gameType="words"
+            filter={defaultFilter}
+            sessionId={21}
+            onSessionEvent={mock()}
+            reviewQuestions={[reviewQuestion]}
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId("question-display")).toBeTruthy())
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check" }))
+    })
+
+    const kanjiEl = await screen.findByText("愛")
+    expect(kanjiEl).toHaveAttribute("lang", "ja")
+    expect(kanjiEl).toHaveClass("font-hand")
   })
 })

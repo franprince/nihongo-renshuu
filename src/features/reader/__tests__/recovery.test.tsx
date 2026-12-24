@@ -9,7 +9,6 @@ import { JapaneseTextarea } from '../components/JapaneseTextarea'
 import { LyricsView } from '../components/LyricsView'
 import { Transcriptions, TranslationContent } from '../components/SentenceView'
 import { CopyButton, SpeakButton } from '../components/ui'
-import * as dictionary from '../lib/dictionary'
 import { FALLBACK_LANGUAGES } from '../lib/languages'
 import { resetTokenizerForTests, setTokenizerTimeoutForTests, tokenize, warmUp } from '../lib/tokenizer'
 import { vi } from './vi'
@@ -228,7 +227,74 @@ describe('translation unavailable and retryable error views', () => {
     expect(politeText()).toEqual(['', 'Translating'])
   })
 
-  it('updates visible translation error copy immediately when switching UI language', async () => {
+  it('resets announcement state on done so retries and unavailable transitions re-announce', () => {
+    const { container, rerender } = renderWithAnnouncer(
+      <TranslationContent translation={{ status: 'loading' }} />,
+    )
+
+    const politeText = () =>
+      Array.from(container.querySelectorAll('[data-live-announcer] [role="status"]')).map((el) => el.textContent)
+
+    expect(politeText()).toEqual(['Translating', ''])
+
+    // Transitioning to done resets the deduplication ref without announcing.
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <TranslationContent translation={{ status: 'done', value: 'Hello', provider: 'DeepL' }} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(politeText()).toEqual(['Translating', ''])
+
+    // Retrying back to loading re-announces politely.
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <TranslationContent translation={{ status: 'loading' }} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(politeText()).toEqual(['', 'Translating'])
+
+    // Transitioning to unavailable announces politely and deduplicates on re-render.
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <TranslationContent translation={{ status: 'unavailable' }} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(politeText()).toEqual(['Automatic translation is unavailable here.', 'Translating'])
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <TranslationContent translation={{ status: 'unavailable' }} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(politeText()).toEqual(['Automatic translation is unavailable here.', 'Translating'])
+
+    // Leaving unavailable via done resets the ref so unavailable announces again later.
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <TranslationContent translation={{ status: 'done', value: 'Hello', provider: 'DeepL' }} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    rerender(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <TranslationContent translation={{ status: 'unavailable' }} />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+    expect(politeText()).toEqual(['', 'Automatic translation is unavailable here.'])
+  })
+
+  it('updates visible translation error copy immediately when switching UI language without re-announcing the same error key', async () => {
     function SwitchableTranslationError() {
       const { setLang } = useI18n()
       return (
@@ -244,13 +310,16 @@ describe('translation unavailable and retryable error views', () => {
     }
 
     const user = userEvent.setup()
-    renderWithAnnouncer(<SwitchableTranslationError />)
+    const { container } = renderWithAnnouncer(<SwitchableTranslationError />)
+    const assertiveText = () =>
+      Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]')).map((el) => el.textContent)
 
     expect(
       screen.getByText('Too many translation requests right now. Please try again in a moment.', {
         selector: '.text-destructive > span',
       }),
     ).toBeInTheDocument()
+    expect(assertiveText()).toEqual(['Too many translation requests right now. Please try again in a moment.', ''])
 
     await user.click(screen.getByRole('button', { name: 'ES' }))
     await waitFor(() => {
@@ -260,6 +329,7 @@ describe('translation unavailable and retryable error views', () => {
         }),
       ).toBeInTheDocument()
     })
+    expect(assertiveText()).toEqual(['Too many translation requests right now. Please try again in a moment.', ''])
 
     await user.click(screen.getByRole('button', { name: 'JA' }))
     await waitFor(() => {
@@ -269,6 +339,7 @@ describe('translation unavailable and retryable error views', () => {
         }),
       ).toBeInTheDocument()
     })
+    expect(assertiveText()).toEqual(['Too many translation requests right now. Please try again in a moment.', ''])
   })
 
   it('renders the neutral unavailability bar in LyricsView', () => {
@@ -530,7 +601,6 @@ describe('JapaneseTextarea IME recovery', () => {
   it('clears converting state when the worker fails during conversion', async () => {
     FakeWorker.instances = []
     vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
-    vi.spyOn(dictionary, 'getImeCommonWords').mockResolvedValue([])
     const user = userEvent.setup({ delay: null })
 
     render(<ImeHarness />)
