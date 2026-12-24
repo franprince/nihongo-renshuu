@@ -457,7 +457,7 @@ describe("Words GameCard", () => {
     })
 
     const saveBtn = await screen.findByRole("button", { name: "Save to review" })
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
 
     const quotaErr = new Error("quota")
     quotaErr.name = "QuotaExceededError"
@@ -466,7 +466,8 @@ describe("Words GameCard", () => {
     })
     try {
       fireEvent.click(saveBtn)
-      expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(saveBtn).not.toHaveAttribute("aria-pressed")
+      expect(screen.getByRole("button", { name: "Save to review" })).toBe(saveBtn)
       expect(screen.queryByText("Saved to review")).toBeNull()
       const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
         .map((el) => el.textContent)
