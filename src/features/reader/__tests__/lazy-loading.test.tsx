@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
+import { resetReaderDataHashForTests, setReaderDataHash } from '../lib/data-url'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
 import * as lexicon from '../lib/lexicon'
@@ -597,7 +600,12 @@ describe('ReaderApp lazy dictionary & Kuromoji bootstrap and restCount gating', 
 })
 
 describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
-  const EXPECTED_IME_URL = 'http://localhost/reader/data/ime-common.json'
+  const SAMPLE_DATA_HASH = 'd5c9ddf26297121a'
+  const EXPECTED_IME_URL = `http://localhost/reader/data/${SAMPLE_DATA_HASH}/ime-common.json`
+
+  beforeEach(() => {
+    setReaderDataHash(SAMPLE_DATA_HASH)
+  })
 
   it('sends imeCommonUrl without main-thread extraction or commonWords payload, and recovers after crash or timeout', async () => {
     const fetchMock = vi.fn(() => Promise.reject(new Error('Main thread should not fetch IME data')))
@@ -744,9 +752,48 @@ describe('prebuilt IME lexicon URL handoff and worker recovery', () => {
     await expect(retried).resolves.toEqual([])
   })
 
+  it('falls back to /reader/data/manifest.json when dataHash is not hydrated before sending imeCommonUrl', async () => {
+    resetReaderDataHashForTests()
+    const manifestHash = 'abcdef0123456789'
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('/reader/data/manifest.json')) {
+        return new Response(
+          JSON.stringify({ schemaVersion: 1, hash: manifestHash, basePath: `/reader/data/${manifestHash}/` }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response('not found', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
+
+    const prep = tokenizer.prepareConversion()
+    await waitFor(() => {
+      expect(FakeWorker.instances).toHaveLength(1)
+      expect(FakeWorker.instances[0]!.messages).toHaveLength(1)
+    })
+    const worker = FakeWorker.instances[0]!
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(worker.messages[0]!.imeCommonUrl).toBe(`http://localhost/reader/data/${manifestHash}/ime-common.json`)
+    worker.onmessage?.({ data: { id: worker.messages[0]!.id, phrases: [] } } as MessageEvent)
+    await prep
+
+    // Subsequent conversion reuses cached manifest hash without re-fetching manifest.json.
+    const conv = tokenizer.convertKana('かんじ')
+    await waitFor(() => {
+      expect(worker.messages).toHaveLength(2)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(worker.messages[1]!.imeCommonUrl).toBe(`http://localhost/reader/data/${manifestHash}/ime-common.json`)
+    worker.onmessage?.({ data: { id: worker.messages[1]!.id, phrases: [] } } as MessageEvent)
+    await expect(conv).resolves.toEqual([])
+  })
+
   it('prebuilt ime-common.json matches commonWordTuples across words-common.json', () => {
-    const rawCommon = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as dictionary.RawWord[]
-    const prebuilt = JSON.parse(readFileSync('public/reader/data/ime-common.json', 'utf8')) as lexicon.CommonWordTuple[]
+    const readerDataDir = resolveReaderDataDir()
+    const rawCommon = JSON.parse(readFileSync(join(readerDataDir, 'words-common.json'), 'utf8')) as dictionary.RawWord[]
+    const prebuilt = JSON.parse(readFileSync(join(readerDataDir, 'ime-common.json'), 'utf8')) as lexicon.CommonWordTuple[]
     const expected = lexicon.commonWordTuples(rawCommon)
     expect(prebuilt).toEqual(expected)
     expect(prebuilt).toHaveLength(18_477)
@@ -1471,9 +1518,10 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
   })
 
   it('reduces gzipped payload required before first kanji render from ~810 KB to ~71 KB', async () => {
-    const kanjiBytes = readFileSync('public/reader/data/kanji.json')
-    const metaBytes = readFileSync('public/reader/data/meta.json')
-    const wordsBytes = readFileSync('public/reader/data/words-common.json')
+    const readerDataDir = resolveReaderDataDir()
+    const kanjiBytes = readFileSync(join(readerDataDir, 'kanji.json'))
+    const metaBytes = readFileSync(join(readerDataDir, 'meta.json'))
+    const wordsBytes = readFileSync(join(readerDataDir, 'words-common.json'))
 
     const kanjiGzip = gzipSync(kanjiBytes).byteLength
     const metaGzip = gzipSync(metaBytes).byteLength

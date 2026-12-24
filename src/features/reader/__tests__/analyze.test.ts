@@ -2,8 +2,10 @@
 // `npm test` does first) on sample sentences.
 import kuromoji, { type IpadicFeatures, type Tokenizer } from 'kuromoji'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { analyze, readingLines, transcriptions, type Segment } from '../lib/analyze'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
 import { addWords, classesOf, lookup, rankEntries, resetDictionary, type RawWord, type Word } from '../lib/dictionary'
 import { japaneseGlyphs } from '../lib/glyph-normalize'
 import * as japaneseLib from '../lib/japanese'
@@ -12,9 +14,11 @@ let tokenizer: Tokenizer<IpadicFeatures>
 const run = (text: string) => analyze(tokenizer.tokenize(text))
 const words = (text: string) => run(text).filter((s) => s.type === 'word')
 
+const READER_DATA_DIR = resolveReaderDataDir()
+
 beforeAll(async () => {
   resetDictionary()
-  addWords(JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[])
+  addWords(JSON.parse(readFileSync(join(READER_DATA_DIR, 'words-common.json'), 'utf8')) as RawWord[])
   tokenizer = await new Promise((resolve, reject) =>
     kuromoji.builder({ dicPath: 'node_modules/kuromoji/dict' }).build((err, t) => (err ? reject(err) : resolve(t))),
   )
@@ -220,6 +224,6 @@ describe('analyze', () => {
     expect([...afterReset]).toEqual([...beforeReset])
 
     // Restore dictionary for any subsequent tests.
-    addWords(JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[])
+    addWords(JSON.parse(readFileSync(join(READER_DATA_DIR, 'words-common.json'), 'utf8')) as RawWord[])
   })
 })

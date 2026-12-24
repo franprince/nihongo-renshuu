@@ -9,6 +9,7 @@ import { JapaneseTextarea } from '../components/JapaneseTextarea'
 import { LyricsView } from '../components/LyricsView'
 import { Transcriptions, TranslationContent } from '../components/SentenceView'
 import { CopyButton, SpeakButton } from '../components/ui'
+import { resetReaderDataHashForTests, setReaderDataHash } from '../lib/data-url'
 import { FALLBACK_LANGUAGES } from '../lib/languages'
 import { resetTokenizerForTests, setTokenizerTimeoutForTests, tokenize, warmUp } from '../lib/tokenizer'
 import { vi } from './vi'
@@ -112,15 +113,20 @@ describe('tokenizer worker recovery', () => {
 
 describe('dictionary getStrokes recovery', () => {
   it('clears the cached strokes promise on rejection so the next call succeeds', async () => {
+    setReaderDataHash('d5c9ddf26297121a')
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('oops', { status: 500 }))
       .mockResolvedValueOnce(Response.json({ 本: ['M10 10 L90 90'] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const dict = await import(`../lib/dictionary.ts?strokes=${Date.now()}`)
-    await expect(dict.getStrokes('本')).rejects.toThrow(/strokes\/\d+\.json/)
-    await expect(dict.getStrokes('本')).resolves.toEqual(['M10 10 L90 90'])
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    try {
+      const dict = await import(`../lib/dictionary.ts?strokes=${Date.now()}`)
+      await expect(dict.getStrokes('本')).rejects.toThrow(/strokes\/\d+\.json/)
+      await expect(dict.getStrokes('本')).resolves.toEqual(['M10 10 L90 90'])
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      resetReaderDataHashForTests()
+    }
   })
 })
 

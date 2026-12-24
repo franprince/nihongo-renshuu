@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { readReaderDataHash, resolveReaderDataDir } from '../lib/data-manifest.server'
+import { resetReaderDataHashForTests, setReaderDataHash } from '../lib/data-url'
 import { clearStrokeCache, getStrokes, strokeBucketFor } from '../lib/dictionary'
 
+const SAMPLE_DATA_HASH = 'd5c9ddf26297121a'
 const originalFetch = globalThis.fetch
 
 const mockFetch = (fn: (input: string | URL | Request) => Promise<Response>) => {
@@ -13,10 +16,12 @@ const mockFetch = (fn: (input: string | URL | Request) => Promise<Response>) => 
 afterEach(() => {
   globalThis.fetch = originalFetch
   clearStrokeCache()
+  resetReaderDataHashForTests()
 })
 
 describe('getStrokes', () => {
   it('routes characters to deterministic codePointAt(0) % 64 bucket URLs', async () => {
+    setReaderDataHash(SAMPLE_DATA_HASH)
     const requested: string[] = []
     mockFetch(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -36,12 +41,37 @@ describe('getStrokes', () => {
     expect(await getStrokes('私')).toEqual(['M1 1'])
     expect(await getStrokes('日')).toEqual(['M2 2'])
     expect(requested).toEqual([
-      `/reader/data/strokes/${watashiBucket}.json`,
-      `/reader/data/strokes/${hiBucket}.json`,
+      `/reader/data/${SAMPLE_DATA_HASH}/strokes/${watashiBucket}.json`,
+      `/reader/data/${SAMPLE_DATA_HASH}/strokes/${hiBucket}.json`,
     ])
   })
 
+  it('falls back to /reader/data/manifest.json when dataHash is not hydrated', async () => {
+    const requested: string[] = []
+    mockFetch(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      requested.push(url)
+      if (url.endsWith('/reader/data/manifest.json')) {
+        return new Response(JSON.stringify({ schemaVersion: 1, hash: SAMPLE_DATA_HASH }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ 私: ['M1 1'] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    const watashiBucket = '私'.codePointAt(0)! % 64
+    expect(await getStrokes('私')).toEqual(['M1 1'])
+    expect(requested).toHaveLength(2)
+    expect(requested[0]).toMatch(/\/reader\/data\/manifest\.json$/)
+    expect(requested[1]).toBe(`/reader/data/${SAMPLE_DATA_HASH}/strokes/${watashiBucket}.json`)
+  })
+
   it('deduplicates concurrent in-flight and repeated lookups for the same bucket', async () => {
+    setReaderDataHash(SAMPLE_DATA_HASH)
     // '一' (U+4E00, 19968 % 64 === 0) and '互' (U+4E92) — construct two chars guaranteed in the same bucket:
     const charA = '私'
     const charB = String.fromCodePoint(charA.codePointAt(0)! + 64)
@@ -75,6 +105,7 @@ describe('getStrokes', () => {
   })
 
   it('clears failed bucket promises from cache so a later lookup can retry', async () => {
+    setReaderDataHash(SAMPLE_DATA_HASH)
     let attempt = 0
     mockFetch(async () => {
       attempt += 1
@@ -100,6 +131,7 @@ describe('getStrokes', () => {
   })
 
   it('returns undefined for unknown characters, empty strings, and prototype keys', async () => {
+    setReaderDataHash(SAMPLE_DATA_HASH)
     let fetchCalls = 0
     mockFetch(async () => {
       fetchCalls += 1
@@ -118,7 +150,10 @@ describe('getStrokes', () => {
   })
 
   it('resolves every joyo kanji in kanji.json to the exact source stroke paths across 64 generated buckets', async () => {
-    const dataDir = join(process.cwd(), 'public', 'reader', 'data')
+    const dataDir = resolveReaderDataDir()
+    const dataHash = readReaderDataHash()
+    expect(dataHash).toMatch(/^[a-f0-9]{16}$/)
+    setReaderDataHash(dataHash)
     const strokesDir = join(dataDir, 'strokes')
 
     expect(existsSync(join(dataDir, 'strokes.json'))).toBe(false)
@@ -138,7 +173,7 @@ describe('getStrokes', () => {
 
     mockFetch(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-      const rel = url.replace(/^\/reader\/data\//, '')
+      const rel = url.replace(new RegExp(`^/reader/data/${dataHash}/`), '')
       const content = readFileSync(join(dataDir, rel), 'utf8')
       return new Response(content, { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
