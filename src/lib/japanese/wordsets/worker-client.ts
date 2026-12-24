@@ -1,5 +1,5 @@
 /** Worker client for off-thread wordset decoding with transferable binary buffers and synchronous fallback. */
-import { COMPACT_WORDSET_BINARY_FORMAT, decodeBinaryWordset } from "./compact"
+import { COMPACT_WORDSET_BINARY_FORMAT, decodeBinaryWordsetLazy } from "./compact"
 import type { StoredWordsetEnvelope, WordsetAssetFormat, WordSets } from "./contracts"
 import type { WorkerRequest, WorkerResponse } from "./decode.worker"
 import { WordsetError } from "./errors"
@@ -128,7 +128,7 @@ export function createWorkerWordsetDecoder(options: WorkerWordsetDecoderOptions 
         }
         try {
           if ("binaryBuffer" in message) {
-            const data = decodeBinaryWordset(new Uint8Array(message.binaryBuffer))
+            const data = decodeBinaryWordsetLazy(new Uint8Array(message.binaryBuffer))
             if (message.envelope) {
               entry.resolve({ data, envelope: message.envelope })
             } else {
@@ -149,7 +149,7 @@ export function createWorkerWordsetDecoder(options: WorkerWordsetDecoderOptions 
             return
           }
           if (message.envelope) {
-            const data = decodeBinaryWordset(message.envelope.bytes, {
+            const data = decodeBinaryWordsetLazy(message.envelope.bytes, {
               version: message.envelope.version,
               assetChecksum: message.envelope.assetChecksum,
             })
