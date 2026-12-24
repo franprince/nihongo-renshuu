@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { japaneseGlyphs } from '../lib/glyph-normalize'
 import {
   baseReading,
+  clearRomajiCache,
   furigana,
   hepburn,
   hiraToKata,
@@ -27,6 +28,24 @@ describe('furigana', () => {
   it('leaves kana and missing readings alone', () => {
     expect(furigana('ねこ', 'ねこ')).toEqual([{ text: 'ねこ' }])
     expect(furigana('猫', '')).toEqual([{ text: '猫' }])
+  })
+  it('aligns multi-run kanji and okurigana words without compiling RegExp per call', () => {
+    expect(furigana('食べ物', 'たべもの')).toEqual([{ text: '食', rt: 'た' }, { text: 'べ' }, { text: '物', rt: 'もの' }])
+    expect(furigana('取り戻す', 'とりもどす')).toEqual([
+      { text: '取', rt: 'と' },
+      { text: 'り' },
+      { text: '戻', rt: 'もど' },
+      { text: 'す' },
+    ])
+    expect(furigana('お父さん', 'おとうさん')).toEqual([{ text: 'お' }, { text: '父', rt: 'とう' }, { text: 'さん' }])
+    expect(furigana('お気に入り', 'おきにいり')).toEqual([
+      { text: 'お' },
+      { text: '気', rt: 'き' },
+      { text: 'に' },
+      { text: '入', rt: 'い' },
+      { text: 'り' },
+    ])
+    expect(furigana('取り戻す', 'あわない')).toEqual([{ text: '取り戻す', rt: 'あわない' }])
   })
 })
 
@@ -109,6 +128,14 @@ describe('kana and romaji', () => {
   })
   it('romanizes Japanese punctuation', () => {
     expect(romanizePunctuation('はい、そうです。')).toBe('はい,そうです.')
+  })
+  it('caches toRomaji results and clears cleanly with clearRomajiCache', () => {
+    clearRomajiCache()
+    expect(toRomaji('とーきょー')).toBe('tōkyō')
+    expect(toRomaji('とーきょー')).toBe('tōkyō')
+    expect(toRomaji('')).toBe('')
+    clearRomajiCache()
+    expect(toRomaji('とーきょー')).toBe('tōkyō')
   })
 })
 
