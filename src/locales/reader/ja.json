@@ -59,6 +59,8 @@
   "reader.lyrics.closeWordDetails": "単語の詳細を閉じる",
   "reader.lyrics.listenLine": "{line}行目を聴く",
   "reader.lyrics.listenLines": "{start}〜{end}行目を聴く",
+  "reader.lyrics.showMore": "さらに表示（残り{remaining}行）",
+  "reader.lyrics.showingCount": "{total}行中{shown}行を表示中",
   "reader.word.fewerMeanings": "意味を折りたたむ",
   "reader.word.moreMeanings": "他{count}件の意味",
   "reader.word.otherSpellings": "その他の表記",
