@@ -583,28 +583,35 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       fetchedUrls.push(url)
       if (url.endsWith('words-common.json')) return Response.json(coreSample)
-      if (url.endsWith('gloss-common.json')) return Response.json(coreGloss)
+      if (url.includes('gloss-common.json')) return Response.json(coreGloss)
       if (url.endsWith('words-rest.json')) return Response.json(restSample)
-      if (url.endsWith('gloss-rest.json')) return Response.json(restGloss)
+      if (url.includes('gloss-rest.json')) return Response.json(restGloss)
       if (url.endsWith('kanji.json')) return Response.json([])
-      if (url.endsWith('meta.json')) return Response.json({ words: 'test', kanji: 'test', restCount: 1 })
+      if (url.endsWith('meta.json')) {
+        return Response.json({
+          words: 'test',
+          kanji: 'test',
+          restCount: 1,
+          glossDigests: { common: source(coreSample), rest: source(restSample) },
+        })
+      }
       return new Response('not found', { status: 404 })
     }) as typeof fetch
 
     try {
       await dict.loadCore()
-      expect(fetchedUrls.some((u) => u.endsWith('gloss-common.json'))).toBe(false)
+      expect(fetchedUrls.some((u) => u.includes('gloss-common.json'))).toBe(false)
 
       const first = await dict.searchEnglishAsync('recall')
-      expect(fetchedUrls.filter((u) => u.endsWith('gloss-common.json'))).toHaveLength(1)
+      expect(fetchedUrls.filter((u) => u.includes('gloss-common.json'))).toHaveLength(1)
       expect(first.map((w) => w.kanji[0])).toEqual(['記憶'])
       expect(await dict.searchEnglishAsync('dog')).toEqual([])
 
       await dict.loadRest()
-      expect(fetchedUrls.some((u) => u.endsWith('gloss-rest.json'))).toBe(false)
+      expect(fetchedUrls.some((u) => u.includes('gloss-rest.json'))).toBe(false)
 
       const second = await dict.searchEnglishAsync('recall')
-      expect(fetchedUrls.filter((u) => u.endsWith('gloss-rest.json'))).toHaveLength(1)
+      expect(fetchedUrls.filter((u) => u.includes('gloss-rest.json'))).toHaveLength(1)
       expect(second.map((w) => w.kanji[0])).toEqual(['記憶', '回想'])
     } finally {
       globalThis.fetch = prevFetch
