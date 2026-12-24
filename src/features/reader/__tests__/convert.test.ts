@@ -609,6 +609,166 @@ describe('kuromojiLexicon', () => {
       expect(rebuilt.lexicon.lookup(reading)).toEqual(baselineLex.lookup(reading))
     }
   })
+
+  it('rejects malformed NRLX v2 indexes even when the payload checksum is recalculated', async () => {
+    const { bytes, offsets } = encodePos([
+      '犬,名詞,一般,*,*,*,*,犬,イヌ,イヌ',
+      '猫,名詞,一般,*,*,*,*,猫,ネコ,ネコ',
+      '箸,名詞,一般,*,*,*,*,箸,ハシ,ハシ',
+      '橋,名詞,一般,*,*,*,*,橋,ハシ,ハシ',
+      '日本,名詞,固有名詞,地域,一般,*,*,日本,ニホン,ニホン',
+    ])
+    const tokenizer = mockTokenizer(
+      [
+        { left: 1285, right: 1285, cost: 4000, offset: offsets[0]! },
+        { left: 1285, right: 1285, cost: 5000, offset: offsets[1]! },
+        { left: 1285, right: 1285, cost: 4000, offset: offsets[2]! },
+        { left: 1285, right: 1285, cost: 4500, offset: offsets[3]! },
+        { left: 1293, right: 1293, cost: 3000, offset: offsets[4]! },
+      ],
+      bytes,
+      10,
+    )
+    const common = new Map([
+      ['猫\tねこ', { bonus: 4000, noun: true }],
+      ['日本\tにほん', { bonus: 4000, noun: true }],
+    ])
+
+    const { serializeIndex } = await kuromojiLexiconWithIndexAsync(tokenizer, common, { chunkSize: 2 })
+    const validBuf = serializeIndex()
+    const header = new DataView(validBuf, 0, 32)
+    const readingCount = header.getUint32(8, true)
+    const postingCount = header.getUint32(12, true)
+    const readingsByteLength = header.getUint32(20, true)
+
+    const readingOffsetsStart = 32
+    const postingOffsetsStart = readingOffsetsStart + (readingCount + 1) * 4
+    const postingsStart = postingOffsetsStart + (readingCount + 1) * 4
+    const readingsStart = postingsStart + postingCount * 4
+
+    const recomputeChecksum = (buffer: ArrayBuffer): number => {
+      const payloadLength = buffer.byteLength - 32
+      const wordCount = payloadLength >>> 2
+      const words = new Uint32Array(buffer, 32, wordCount)
+      let h = 0x9e3779b1
+      for (let i = 0; i < wordCount; i++) {
+        let k = Math.imul(words[i]!, 0xcc9e2d51)
+        k = (k << 15) | (k >>> 17)
+        k = Math.imul(k, 0x1b873593)
+        h ^= k
+        h = (h << 13) | (h >>> 19)
+        h = (Math.imul(h, 5) + 0xe6546b64) | 0
+      }
+      const tailLen = payloadLength & 3
+      if (tailLen > 0) {
+        const tail = new Uint8Array(buffer, 32 + wordCount * 4, tailLen)
+        let k = 0
+        if (tailLen === 3) k ^= tail[2]! << 16
+        if (tailLen >= 2) k ^= tail[1]! << 8
+        k ^= tail[0]!
+        k = Math.imul(k, 0xcc9e2d51)
+        k = (k << 15) | (k >>> 17)
+        k = Math.imul(k, 0x1b873593)
+        h ^= k
+      }
+      h ^= payloadLength
+      h ^= h >>> 16
+      h = Math.imul(h, 0x85ebca6b)
+      h ^= h >>> 13
+      h = Math.imul(h, 0xc2b2ae35)
+      h ^= h >>> 16
+      return h >>> 0
+    }
+
+    // Confirm test helper matches the exact NRLX v2 checksum written by serializeIndex.
+    expect(recomputeChecksum(validBuf)).toBe(header.getUint32(24, true))
+
+    const cloneMutateAndReseal = (mutate: (buf: ArrayBuffer) => void) => {
+      const copy = validBuf.slice(0)
+      mutate(copy)
+      new DataView(copy, 0, 32).setUint32(24, recomputeChecksum(copy), true)
+      return copy
+    }
+
+    // Structural defects with recalculated checksum must be rejected by isValidLexiconIndexBuffer.
+    const unorderedReadingOffsets = cloneMutateAndReseal((buf) => {
+      const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+      const tmp = ro[1]!
+      ro[1] = ro[2]!
+      ro[2] = tmp
+    })
+    expect(isValidLexiconIndexBuffer(unorderedReadingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, unorderedReadingOffsets, common)).toThrow()
+
+    const oobReadingOffsets = cloneMutateAndReseal((buf) => {
+      const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+      ro[1] = readingsByteLength + 10
+    })
+    expect(isValidLexiconIndexBuffer(oobReadingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, oobReadingOffsets, common)).toThrow()
+
+    const emptyReadingSlice = cloneMutateAndReseal((buf) => {
+      const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+      ro[1] = ro[2]!
+    })
+    expect(isValidLexiconIndexBuffer(emptyReadingSlice)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, emptyReadingSlice, common)).toThrow()
+
+    const unsortedReadings = cloneMutateAndReseal((buf) => {
+      const rb = new Uint8Array(buf, readingsStart, readingsByteLength)
+      rb[0] = 0xff
+    })
+    expect(isValidLexiconIndexBuffer(unsortedReadings)).toBe(false)
+
+    const unorderedPostingOffsets = cloneMutateAndReseal((buf) => {
+      const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+      const tmp = po[1]!
+      po[1] = po[2]!
+      po[2] = tmp
+    })
+    expect(isValidLexiconIndexBuffer(unorderedPostingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, unorderedPostingOffsets, common)).toThrow()
+
+    const oobPostingOffsets = cloneMutateAndReseal((buf) => {
+      const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+      po[2] = postingCount + 5
+    })
+    expect(isValidLexiconIndexBuffer(oobPostingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, oobPostingOffsets, common)).toThrow()
+
+    const emptyPostingSlice = cloneMutateAndReseal((buf) => {
+      const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+      po[1] = po[2]!
+    })
+    expect(isValidLexiconIndexBuffer(emptyPostingSlice)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, emptyPostingSlice, common)).toThrow()
+
+    // Invalid posting references with recalculated checksum must throw on hydration (never silently omitted).
+    const misalignedPosting = cloneMutateAndReseal((buf) => {
+      const p = new Uint32Array(buf, postingsStart, postingCount)
+      p[0] = 3
+    })
+    expect(isValidLexiconIndexBuffer(misalignedPosting)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, misalignedPosting, common)).toThrow(
+      'Lexicon index posting record offset is out of range',
+    )
+
+    const oobPosting = cloneMutateAndReseal((buf) => {
+      const p = new Uint32Array(buf, postingsStart, postingCount)
+      p[0] = (5 + 10) * 10
+    })
+    expect(() => kuromojiLexiconFromIndex(tokenizer, oobPosting, common)).toThrow(
+      'Lexicon index posting record offset is out of range',
+    )
+
+    const zeroPaddedPosting = cloneMutateAndReseal((buf) => {
+      const p = new Uint32Array(buf, postingsStart, postingCount)
+      p[1] = 5 * 10
+    })
+    expect(() => kuromojiLexiconFromIndex(tokenizer, zeroPaddedPosting, common)).toThrow(
+      'Lexicon index posting record offset is out of range',
+    )
+  })
 })
 
 // The real dictionary is generated by `bun run reader:data`, which CI runs before the unit tests.

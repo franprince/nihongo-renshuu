@@ -2,7 +2,7 @@ import * as fflate from 'fflate'
 import type { IpadicFeatures, Tokenizer as KuromojiTokenizer } from 'kuromoji'
 import Tokenizer from 'kuromoji/src/Tokenizer'
 import DictionaryLoader from 'kuromoji/src/loader/DictionaryLoader'
-import { isValidLexiconIndexHeader } from './lexicon'
+import { isValidLexiconIndexBuffer, isValidLexiconIndexHeader } from './lexicon'
 
 const GZIP_MAGIC_0 = 0x1f
 const GZIP_MAGIC_1 = 0x8b
@@ -771,7 +771,7 @@ export function writeCachedLexiconIndex(
   buffer: ArrayBuffer,
   options: LexiconIndexCacheOptions = {},
 ): Promise<void> {
-  if (!dictHash || !HASH_VALUE_RE.test(dictHash) || !isValidLexiconIndexHeader(buffer)) {
+  if (!dictHash || !HASH_VALUE_RE.test(dictHash) || !isValidLexiconIndexBuffer(buffer)) {
     return Promise.resolve()
   }
   const idbFactory = resolveIndexedDbFactory(options)

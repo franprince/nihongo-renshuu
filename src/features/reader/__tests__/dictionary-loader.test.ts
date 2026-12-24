@@ -16,7 +16,7 @@ import {
   writeCachedLexiconIndex,
 } from '../lib/dictionary-loader'
 import { convert } from '../lib/convert'
-import { kuromojiLexiconFromIndex, kuromojiLexiconWithIndexAsync } from '../lib/lexicon'
+import { isValidLexiconIndexBuffer, kuromojiLexiconFromIndex, kuromojiLexiconWithIndexAsync } from '../lib/lexicon'
 import { resetTokenizerForTests, warmUp } from '../lib/tokenizer'
 import { vi } from './vi'
 
@@ -35,6 +35,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
   const stores = new Map<string, Map<unknown, unknown>>()
   const transactions: Array<{ storeNames: string[]; mode: IDBTransactionMode; getKeys: unknown[] }> = []
   const putKeys: unknown[] = []
+  const deletedKeys: unknown[] = []
 
   const makeFactory = (override: FakeIdbOptions = {}): IDBFactory => {
     const cfg = { ...options, ...override }
@@ -143,6 +144,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
                   pendingOps++
                   queueMicrotask(() => {
                     map.delete(key)
+                    deletedKeys.push(key)
                     ;(r.onsuccess as (() => void) | undefined)?.()
                     pendingOps--
                     scheduleComplete()
@@ -192,6 +194,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
     stores,
     transactions,
     putKeys,
+    deletedKeys,
     getTransactionCounts: () => ({
       total: transactions.length,
       readonly: transactions.filter((t) => t.mode === 'readonly').length,
@@ -200,6 +203,7 @@ function createFakeIndexedDB(options: FakeIdbOptions = {}) {
     resetTransactions: () => {
       transactions.length = 0
       putKeys.length = 0
+      deletedKeys.length = 0
     },
     factory: makeFactory(),
     makeFactory,
@@ -1248,5 +1252,292 @@ describe('dictionary-loader', () => {
         convert('わたしはにほんごがすきです', built.lexicon),
       )
     }, 30_000)
+
+    it('refuses to persist structurally malformed NRLX v2 indexes even when their checksum is recalculated', async () => {
+      const idb = createFakeIndexedDB()
+      const { tokenizer } = await buildBrowserTokenizerWithHash(DICT_URL, {
+        fetchImpl: serveFile() as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+        dictHash: DICT_HASH,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      const { serializeIndex } = await kuromojiLexiconWithIndexAsync(tokenizer)
+      const validIndex = serializeIndex()
+      const header = new DataView(validIndex, 0, 32)
+      const readingCount = header.getUint32(8, true)
+      const postingCount = header.getUint32(12, true)
+      const readingsByteLength = header.getUint32(20, true)
+      const readingOffsetsStart = 32
+      const postingOffsetsStart = readingOffsetsStart + (readingCount + 1) * 4
+      const postingsStart = postingOffsetsStart + (readingCount + 1) * 4
+      const readingsStart = postingsStart + postingCount * 4
+
+      const recomputeChecksum = (buffer: ArrayBuffer): number => {
+        const payloadLength = buffer.byteLength - 32
+        const wordCount = payloadLength >>> 2
+        const words = new Uint32Array(buffer, 32, wordCount)
+        let h = 0x9e3779b1
+        for (let i = 0; i < wordCount; i++) {
+          let k = Math.imul(words[i]!, 0xcc9e2d51)
+          k = (k << 15) | (k >>> 17)
+          k = Math.imul(k, 0x1b873593)
+          h ^= k
+          h = (h << 13) | (h >>> 19)
+          h = (Math.imul(h, 5) + 0xe6546b64) | 0
+        }
+        const tailLen = payloadLength & 3
+        if (tailLen > 0) {
+          const tail = new Uint8Array(buffer, 32 + wordCount * 4, tailLen)
+          let k = 0
+          if (tailLen === 3) k ^= tail[2]! << 16
+          if (tailLen >= 2) k ^= tail[1]! << 8
+          k ^= tail[0]!
+          k = Math.imul(k, 0xcc9e2d51)
+          k = (k << 15) | (k >>> 17)
+          k = Math.imul(k, 0x1b873593)
+          h ^= k
+        }
+        h ^= payloadLength
+        h ^= h >>> 16
+        h = Math.imul(h, 0x85ebca6b)
+        h ^= h >>> 13
+        h = Math.imul(h, 0xc2b2ae35)
+        h ^= h >>> 16
+        return h >>> 0
+      }
+
+      const indexKey = `${DICT_HASH}/${LEXICON_INDEX_CACHE_FILENAME}`
+      const cases: Array<{ name: string; mutate: (buf: ArrayBuffer) => void }> = [
+        {
+          name: 'unordered readingOffsets',
+          mutate: (buf) => {
+            const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+            const tmp = ro[10]!
+            ro[10] = ro[11]!
+            ro[11] = tmp
+          },
+        },
+        {
+          name: 'unsorted readingsBytes',
+          mutate: (buf) => {
+            const rb = new Uint8Array(buf, readingsStart, readingsByteLength)
+            rb[0] = 0xff
+          },
+        },
+        {
+          name: 'unordered postingOffsets',
+          mutate: (buf) => {
+            const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+            const tmp = po[10]!
+            po[10] = po[11]!
+            po[11] = tmp
+          },
+        },
+        {
+          name: 'misaligned posting record offset',
+          mutate: (buf) => {
+            const postings = new Uint32Array(buf, postingsStart, postingCount)
+            postings[0] = postings[0]! + 1
+          },
+        },
+      ]
+
+      for (const testCase of cases) {
+        const malformed = validIndex.slice(0)
+        testCase.mutate(malformed)
+        new DataView(malformed, 0, 32).setUint32(24, recomputeChecksum(malformed), true)
+
+        expect(isValidLexiconIndexBuffer(malformed), `${testCase.name} must fail full validation`).toBe(false)
+        await writeCachedLexiconIndex(DICT_HASH, malformed, { indexedDB: idb.factory })
+        await flushPendingDictionaryCacheWrites()
+        expect(idb.stores.get('buffers')?.has(indexKey), `${testCase.name} must not be persisted`).toBe(false)
+      }
+    }, 30_000)
+
+    it('exercises tokenizer.worker.ts with simulated IndexedDB cache for warm preload, corrupt eviction, and rebuild', async () => {
+      const idb = createFakeIndexedDB()
+      const imeCommonText = readFileSync('public/reader/data/ime-common.json', 'utf8')
+      const imeCommonUrl = 'http://localhost/reader/data/ime-common.json'
+      const indexKey = `${DICT_HASH}/${LEXICON_INDEX_CACHE_FILENAME}`
+      const fetchedDictFiles: string[] = []
+
+      const workerFetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url === imeCommonUrl) {
+          return new Response(imeCommonText, { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        const file = fileOf(url)
+        fetchedDictFiles.push(file)
+        return new Response(new Uint8Array(readFileSync(`${DICT_DIR}${file}`)), { status: 200 })
+      })
+
+      const recomputeChecksum = (buffer: ArrayBuffer): number => {
+        const payloadLength = buffer.byteLength - 32
+        const wordCount = payloadLength >>> 2
+        const words = new Uint32Array(buffer, 32, wordCount)
+        let h = 0x9e3779b1
+        for (let i = 0; i < wordCount; i++) {
+          let k = Math.imul(words[i]!, 0xcc9e2d51)
+          k = (k << 15) | (k >>> 17)
+          k = Math.imul(k, 0x1b873593)
+          h ^= k
+          h = (h << 13) | (h >>> 19)
+          h = (Math.imul(h, 5) + 0xe6546b64) | 0
+        }
+        const tailLen = payloadLength & 3
+        if (tailLen > 0) {
+          const tail = new Uint8Array(buffer, 32 + wordCount * 4, tailLen)
+          let k = 0
+          if (tailLen === 3) k ^= tail[2]! << 16
+          if (tailLen >= 2) k ^= tail[1]! << 8
+          k ^= tail[0]!
+          k = Math.imul(k, 0xcc9e2d51)
+          k = (k << 15) | (k >>> 17)
+          k = Math.imul(k, 0x1b873593)
+          h ^= k
+        }
+        h ^= payloadLength
+        h ^= h >>> 16
+        h = Math.imul(h, 0x85ebca6b)
+        h ^= h >>> 13
+        h = Math.imul(h, 0xc2b2ae35)
+        h ^= h >>> 16
+        return h >>> 0
+      }
+
+      type WorkerReply = { id: number; tokens?: unknown[]; phrases?: Array<{ candidates: string[] }>; error?: string }
+
+      const prevFetch = globalThis.fetch
+      const prevIndexedDB = globalThis.indexedDB
+      const prevOnMessage = self.onmessage
+      const prevPostMessage = self.postMessage
+
+      const runFreshWorker = async (
+        tag: string,
+        msg: { id: number; dicPath: string; dictHash?: string; lexicon?: boolean; convert?: string; imeCommonUrl?: string },
+      ): Promise<WorkerReply> => {
+        const replies = new Map<number, (reply: WorkerReply) => void>()
+        self.postMessage = ((data: WorkerReply) => {
+          replies.get(data.id)?.(data)
+        }) as unknown as typeof self.postMessage
+        await import(`../lib/tokenizer.worker.ts?worker-cache-${tag}`)
+        const handler = self.onmessage as ((e: MessageEvent) => Promise<void> | void) | null
+        expect(handler).toBeFunction()
+        const replyPromise = new Promise<WorkerReply>((resolve) => {
+          replies.set(msg.id, resolve)
+        })
+        await handler!({ data: msg } as MessageEvent)
+        return replyPromise
+      }
+
+      try {
+        globalThis.fetch = workerFetch as unknown as typeof fetch
+        Object.defineProperty(globalThis, 'indexedDB', { value: idb.factory, configurable: true, writable: true })
+
+        // 1. Cold boot: fetches dict files, builds lexicon, and writes back valid NRLX v2 index.
+        const coldReply = await runFreshWorker('cold', {
+          id: 1,
+          dicPath: DICT_URL,
+          dictHash: DICT_HASH,
+          lexicon: true,
+          convert: 'かんじを',
+          imeCommonUrl,
+        })
+        expect(coldReply.error).toBeUndefined()
+        expect(coldReply.phrases?.[0]?.candidates[0]).toBe('漢字を')
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        await flushPendingDictionaryCacheWrites()
+
+        const cachedAfterCold = idb.stores.get('buffers')?.get(indexKey) as ArrayBuffer | undefined
+        expect(cachedAfterCold).toBeInstanceOf(ArrayBuffer)
+        expect(isValidLexiconIndexBuffer(cachedAfterCold)).toBe(true)
+
+        // 2. Warm preload: single readonly IDB transaction covering 13 keys, 0 dict fetches, 0 writes.
+        idb.resetTransactions()
+        fetchedDictFiles.length = 0
+        const warmReply = await runFreshWorker('warm', {
+          id: 2,
+          dicPath: DICT_URL,
+          dictHash: DICT_HASH,
+          lexicon: true,
+          convert: 'かんじを',
+          imeCommonUrl,
+        })
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        await flushPendingDictionaryCacheWrites()
+
+        expect(warmReply.error).toBeUndefined()
+        expect(warmReply.phrases?.[0]?.candidates[0]).toBe('漢字を')
+        expect(fetchedDictFiles).toEqual([])
+        expect(idb.getTransactionCounts()).toEqual({ total: 1, readonly: 1, readwrite: 0 })
+        expect(idb.transactions[0]?.getKeys).toHaveLength(13)
+        expect(idb.transactions[0]?.getKeys).toContain(indexKey)
+
+        // 3. Corrupt cached index (out-of-range posting with recalculated checksum): worker must reject, evict, rebuild, and repair cache.
+        const corruptIndex = cachedAfterCold!.slice(0)
+        const corruptHeader = new DataView(corruptIndex, 0, 32)
+        const readingCount = corruptHeader.getUint32(8, true)
+        const postingCount = corruptHeader.getUint32(12, true)
+        const postingsStart = 32 + (readingCount + 1) * 8
+        const postings = new Uint32Array(corruptIndex, postingsStart, postingCount)
+        const originalPosting0 = postings[0]!
+        // Write an aligned out-of-range record offset and recompute checksum so only posting validation catches it.
+        const invalidPosting = 0x7fff_fff0 - ((0x7fff_fff0) % 10)
+        postings[0] = invalidPosting
+        corruptHeader.setUint32(24, recomputeChecksum(corruptIndex), true)
+        idb.stores.get('buffers')?.set(indexKey, corruptIndex)
+
+        idb.resetTransactions()
+        fetchedDictFiles.length = 0
+        const repairedReply = await runFreshWorker('evict-rebuild', {
+          id: 3,
+          dicPath: DICT_URL,
+          dictHash: DICT_HASH,
+          lexicon: true,
+          convert: 'かんじを',
+          imeCommonUrl,
+        })
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        await flushPendingDictionaryCacheWrites()
+
+        expect(repairedReply.error).toBeUndefined()
+        expect(repairedReply.phrases?.[0]?.candidates[0]).toBe('漢字を')
+        expect(fetchedDictFiles).toEqual([])
+        expect(idb.deletedKeys).toContain(indexKey)
+        expect(idb.putKeys).toContain(indexKey)
+
+        const cachedAfterRepair = idb.stores.get('buffers')?.get(indexKey) as ArrayBuffer | undefined
+        expect(cachedAfterRepair).toBeInstanceOf(ArrayBuffer)
+        expect(isValidLexiconIndexBuffer(cachedAfterRepair)).toBe(true)
+        const repairedPostings = new Uint32Array(cachedAfterRepair!, postingsStart, postingCount)
+        expect(repairedPostings[0]).toBe(originalPosting0)
+
+        // 4. Subsequent warm preload after repair uses 1 readonly transaction and 0 writes.
+        idb.resetTransactions()
+        fetchedDictFiles.length = 0
+        const postRepairWarm = await runFreshWorker('warm-after-repair', {
+          id: 4,
+          dicPath: DICT_URL,
+          dictHash: DICT_HASH,
+          lexicon: true,
+          convert: 'かんじを',
+          imeCommonUrl,
+        })
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        await flushPendingDictionaryCacheWrites()
+
+        expect(postRepairWarm.error).toBeUndefined()
+        expect(postRepairWarm.phrases?.[0]?.candidates[0]).toBe('漢字を')
+        expect(fetchedDictFiles).toEqual([])
+        expect(idb.getTransactionCounts()).toEqual({ total: 1, readonly: 1, readwrite: 0 })
+      } finally {
+        globalThis.fetch = prevFetch
+        Object.defineProperty(globalThis, 'indexedDB', { value: prevIndexedDB, configurable: true, writable: true })
+        self.onmessage = prevOnMessage
+        self.postMessage = prevPostMessage
+      }
+    }, 60_000)
   })
 })

@@ -138,6 +138,23 @@ function compareUtf8Bytes(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length
 }
 
+function compareByteSlices(
+  bytes: Uint8Array,
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): number {
+  const aLen = aEnd - aStart
+  const bLen = bEnd - bStart
+  const len = Math.min(aLen, bLen)
+  for (let i = 0; i < len; i++) {
+    const diff = bytes[aStart + i]! - bytes[bStart + i]!
+    if (diff !== 0) return diff
+  }
+  return aLen - bLen
+}
+
 function fmix32(h: number): number {
   h ^= h >>> 16
   h = Math.imul(h, 0x85ebca6b)
@@ -266,11 +283,52 @@ export function isValidLexiconIndexHeader(value: unknown): value is ArrayBuffer 
   return parseLexiconIndexHeader(value) !== undefined
 }
 
-/** Validates the NRLX v2 header, exact byte length, and 32-bit payload checksum in a single linear pass. */
+/** Validates the NRLX v2 header, checksum, offset tables, UTF-8 reading sort order, and posting record alignment. */
 export function isValidLexiconIndexBuffer(value: unknown): value is ArrayBuffer {
   const parsed = parseLexiconIndexHeader(value)
   if (!parsed) return false
-  return computePayloadChecksum(value as ArrayBuffer) === parsed.payloadChecksum
+  const buffer = value as ArrayBuffer
+  if (computePayloadChecksum(buffer) !== parsed.payloadChecksum) return false
+
+  const {
+    readingCount,
+    postingCount,
+    readingsByteLength,
+    readingOffsetsStart,
+    postingOffsetsStart,
+    postingsStart,
+    readingsStart,
+  } = parsed
+  const readingOffsets = new Uint32Array(buffer, readingOffsetsStart, readingCount + 1)
+  const postingOffsets = new Uint32Array(buffer, postingOffsetsStart, readingCount + 1)
+  const postings = new Uint32Array(buffer, postingsStart, postingCount)
+  const readingsBytes = new Uint8Array(buffer, readingsStart, readingsByteLength)
+
+  if (readingOffsets[0] !== 0 || readingOffsets[readingCount] !== readingsByteLength) return false
+  if (postingOffsets[0] !== 0 || postingOffsets[readingCount] !== postingCount) return false
+
+  let prevReadingStart = 0
+  let prevReadingEnd = 0
+  for (let i = 0; i < readingCount; i++) {
+    const rStart = readingOffsets[i]!
+    const rEnd = readingOffsets[i + 1]!
+    if (rStart >= rEnd || rEnd > readingsByteLength) return false
+    if (i > 0 && compareByteSlices(readingsBytes, prevReadingStart, prevReadingEnd, rStart, rEnd) >= 0) {
+      return false
+    }
+    prevReadingStart = rStart
+    prevReadingEnd = rEnd
+
+    const pStart = postingOffsets[i]!
+    const pEnd = postingOffsets[i + 1]!
+    if (pStart >= pEnd || pEnd > postingCount) return false
+  }
+
+  for (let i = 0; i < postingCount; i++) {
+    if (postings[i]! % RECORD !== 0) return false
+  }
+
+  return true
 }
 
 function hasSurrogateCodeUnit(s: string): boolean {
@@ -754,6 +812,25 @@ export function kuromojiLexiconFromIndex(
     throw new Error('Invalid lexicon index buffer')
   }
 
+  for (let i = 0; i < readingCount; i++) {
+    const rStart = readingOffsets[i]!
+    const rEnd = readingOffsets[i + 1]!
+    if (rStart >= rEnd || rEnd > readingsByteLength) {
+      throw new Error('Invalid lexicon index buffer')
+    }
+    const pStart = postingOffsets[i]!
+    const pEnd = postingOffsets[i + 1]!
+    if (pStart >= pEnd || pEnd > postingCount) {
+      throw new Error('Invalid lexicon index buffer')
+    }
+  }
+
+  for (let i = 0; i < postings.length; i++) {
+    if (!isValidRecordId(postings[i]!)) {
+      throw new Error('Lexicon index posting record offset is out of range')
+    }
+  }
+
   const scratch = new Uint8Array(LOOKUP_SCRATCH_BYTES)
 
   return createLexicon(tokenizer, parsed.noun, common, (reading, entries, decodeEntry) => {
@@ -781,10 +858,7 @@ export function kuromojiLexiconFromIndex(
         const pEnd = postingOffsets[mid + 1]!
         if (pStart > pEnd || pEnd > postings.length) return
         for (let i = pStart; i < pEnd; i++) {
-          const id = postings[i]!
-          if (isValidRecordId(id)) {
-            entries.push(decodeEntry(id))
-          }
+          entries.push(decodeEntry(postings[i]!))
         }
         return
       }
