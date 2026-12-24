@@ -51,11 +51,11 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     expect(screen.queryByText("Review Deck · 0")).toBeNull()
 
     const saveBtn = screen.getByRole("button", { name: "Save to review" })
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(saveBtn.getAttribute("title")).toBe("Save to review")
     fireEvent.click(saveBtn)
 
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("true")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveBtn)
     expect(saveBtn.getAttribute("title")).toBe("Remove from review")
     expect(screen.getByText("Review Deck · 1")).toBeTruthy()
@@ -91,11 +91,11 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     const saveBtn = screen.getByRole("button", { name: "Save to review" })
     const closeBtn = screen.getByRole("button", { name: "Close" })
     expect(saveBtn.parentElement).not.toBe(closeBtn.parentElement)
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
 
     fireEvent.click(saveBtn)
 
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("true")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveBtn)
     expect(screen.getByRole("link", { name: /Practice saved kanji/i }).getAttribute("href")).toBe("/kanji?review=1")
     expect(screen.getByRole("link", { name: "Practice kanji (1)" }).getAttribute("href")).toBe("/kanji?review=1")
@@ -103,7 +103,7 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
 
     fireEvent.click(saveBtn)
 
-    expect(saveBtn.getAttribute("aria-pressed")).toBe("false")
+    expect(saveBtn).not.toHaveAttribute("aria-pressed")
     expect(screen.getByRole("button", { name: "Save to review" })).toBe(saveBtn)
     expect(screen.queryByText("Review Deck · 0")).toBeNull()
     expect(readReviewDeck("kanji")).toHaveLength(0)
@@ -128,26 +128,26 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       const buttons = await screen.findAllByRole("button", { name: save })
       expect(buttons).toHaveLength(2)
       const [wordSaveBtn, kanjiSaveBtn] = buttons as [HTMLElement, HTMLElement]
-      expect(wordSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(wordSaveBtn).not.toHaveAttribute("aria-pressed")
       expect(wordSaveBtn.getAttribute("title")).toBe(save)
-      expect(kanjiSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(kanjiSaveBtn).not.toHaveAttribute("aria-pressed")
 
       fireEvent.click(wordSaveBtn)
       fireEvent.click(kanjiSaveBtn)
 
       const removeButtons = screen.getAllByRole("button", { name: remove })
       expect(removeButtons).toHaveLength(2)
-      expect(wordSaveBtn.getAttribute("aria-pressed")).toBe("true")
+      expect(wordSaveBtn).not.toHaveAttribute("aria-pressed")
       expect(wordSaveBtn.getAttribute("title")).toBe(remove)
-      expect(kanjiSaveBtn.getAttribute("aria-pressed")).toBe("true")
+      expect(kanjiSaveBtn).not.toHaveAttribute("aria-pressed")
 
       fireEvent.click(wordSaveBtn)
       fireEvent.click(kanjiSaveBtn)
 
       expect(screen.getAllByRole("button", { name: save })).toHaveLength(2)
-      expect(wordSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(wordSaveBtn).not.toHaveAttribute("aria-pressed")
       expect(wordSaveBtn.getAttribute("title")).toBe(save)
-      expect(kanjiSaveBtn.getAttribute("aria-pressed")).toBe("false")
+      expect(kanjiSaveBtn).not.toHaveAttribute("aria-pressed")
     }
   })
 
@@ -350,8 +350,10 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       }
     }
 
-    expect(saveButtons[0]!.getAttribute("aria-pressed")).toBe("true")
-    expect(saveButtons[1]!.getAttribute("aria-pressed")).toBe("false")
+    expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveButtons[0]!)
+    expect(saveButtons[0]!).not.toHaveAttribute("aria-pressed")
+    expect(saveButtons[1]!.getAttribute("aria-label")).toBe("Save to review")
+    expect(saveButtons[1]!).not.toHaveAttribute("aria-pressed")
     expect(Array.from(updatesByCard.entries())).toEqual([["card-100", 1]])
     expect(keySetRebuilds).toBe(1)
     // 2 reads inside toggleReviewItem/saveReviewItem + 1 read inside the shared hub handler
@@ -371,7 +373,7 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
         <EntryCard word={words[0]!} onKanji={onKanji} />
       </I18nProvider>,
     )
-    expect(screen.getByRole("button", { name: "Save to review" }).getAttribute("aria-pressed")).toBe("false")
+    expect(screen.getByRole("button", { name: "Save to review" })).not.toHaveAttribute("aria-pressed")
   })
 
   it("keeps bookmark unselected, announces assertively, and renders a dismissible notice in StudyBridgeBar when EntryCard or KanjiDetails write fails", () => {
@@ -398,7 +400,8 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
 
       // WordCard save fails
       fireEvent.click(saveButtons[0]!)
-      expect(saveButtons[0]!.getAttribute("aria-pressed")).toBe("false")
+      expect(saveButtons[0]!).not.toHaveAttribute("aria-pressed")
+      expect(screen.getAllByRole("button", { name: "Save to review" })).toContain(saveButtons[0]!)
       expect(screen.queryByText("Saved to review")).toBeNull()
       const notice = screen.getByTestId("review-deck-storage-error")
       expect(notice.textContent).toContain("Could not save your review deck because browser storage is full.")
@@ -416,7 +419,8 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       securityErr.name = "SecurityError"
       currentError = securityErr
       fireEvent.click(saveButtons[1]!)
-      expect(saveButtons[1]!.getAttribute("aria-pressed")).toBe("false")
+      expect(saveButtons[1]!).not.toHaveAttribute("aria-pressed")
+      expect(screen.getAllByRole("button", { name: "Save to review" })).toContain(saveButtons[1]!)
       expect(screen.queryByText("Saved to review")).toBeNull()
       expect(screen.getByTestId("review-deck-storage-error").textContent).toContain(
         "Could not save your review deck because browser storage is unavailable.",

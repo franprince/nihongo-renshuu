@@ -85,7 +85,7 @@ export function MobileWordsetModal({
                                     aria-valuemin={0}
                                     aria-valuemax={100}
                                     aria-valuenow={progress ?? undefined}
-                                    className="h-2 w-full rounded-full bg-muted/40 overflow-hidden"
+                                    className="h-2 w-full rounded-full bg-muted border border-border overflow-hidden"
                                 >
                                     <div
                                         className={`h-full bg-primary transition-[width] duration-200 ${progress === null ? "animate-pulse" : ""}`}
