@@ -356,6 +356,9 @@ body:has([data-study-dock-active="true"]) footer { padding-bottom: calc(6.5rem +
 .reader-tool-button { display: inline-flex; width: 40px; height: 40px; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); }
 .reader-tool-button:hover { color: var(--primary); }
 .reader-word-card { content-visibility: auto; contain-intrinsic-size: auto 280px; }
+.reader-lyrics-row { content-visibility: auto; contain-intrinsic-size: auto 96px; }
+.reader-lyrics-row:hover,
+.reader-lyrics-row:focus-within { content-visibility: visible; }
 /* The input method's marks: an underline mirrors the composed kana under the transparent textarea text. */
 .ime-overlay { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
 .ime-overlay [data-ime] { border-bottom: 1.5px solid var(--muted-foreground); }
