@@ -1684,4 +1684,333 @@ describe("binary columnar wordset codec and worker transfer", () => {
 
     expect(lazy).toEqual(eager)
   })
+
+  test("deterministic validator parity: eager and lazy decoders accept or reject identical byte and offset mutations across all columns, variants, and 4-byte ASCII alignments", () => {
+    const align4 = (n: number) => Math.ceil(n / 4) * 4
+
+    type ColumnName = "kana" | "meaning" | "kanji"
+    type DecodeOutcome =
+      | { ok: true; value: WordSets }
+      | { ok: false; kind: string }
+
+    const runDecode = (
+      fn: (bytes: Uint8Array) => WordSets,
+      bytes: Uint8Array,
+    ): DecodeOutcome => {
+      try {
+        return { ok: true, value: fn(bytes) }
+      } catch (error) {
+        if (error instanceof WordsetError) {
+          return { ok: false, kind: error.kind }
+        }
+        throw error
+      }
+    }
+
+    let acceptedCases = 0
+    let rejectedCases = 0
+    const assertParity = (label: string, bytes: Uint8Array) => {
+      const eager = runDecode(decodeBinaryWordset, bytes)
+      const lazy = runDecode(decodeBinaryWordsetLazy, bytes)
+      expect(lazy.ok, `accept/reject mismatch for ${label}`).toBe(eager.ok)
+      if (!eager.ok) {
+        expect(lazy.ok ? "ok" : lazy.kind, `error kind mismatch for ${label}`).toBe(eager.kind)
+        expect(eager.kind, `expected validation error for ${label}`).toBe("validation")
+        rejectedCases += 1
+      } else {
+        expect(lazy.ok ? lazy.value : null, `decoded value mismatch for ${label}`).toEqual(eager.value)
+        acceptedCases += 1
+      }
+    }
+
+    const columnInfoOf = (bytes: Uint8Array, column: ColumnName) => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      const totalWords = view.getUint32(24, true) + view.getUint32(28, true) + view.getUint32(32, true)
+      const kanaLen = view.getUint32(36, true)
+      const meaningLen = view.getUint32(40, true)
+      const kanjiLen = view.getUint32(44, true)
+      const checksumLen = view.getUint32(68, true)
+      const flagsOffset = 72 + checksumLen
+      const kanaOffsetsPos = align4(flagsOffset + totalWords)
+      const offsetBytes = (totalWords + 1) * 4
+      const meaningOffsetsPos = kanaOffsetsPos + offsetBytes
+      const kanjiOffsetsPos = meaningOffsetsPos + offsetBytes
+      const kanaBytesPos = kanjiOffsetsPos + offsetBytes
+      const meaningBytesPos = kanaBytesPos + kanaLen
+      const kanjiBytesPos = meaningBytesPos + meaningLen
+
+      if (column === "kana") {
+        return { totalWords, offsetsPos: kanaOffsetsPos, bytesPos: kanaBytesPos, bytesLen: kanaLen }
+      }
+      if (column === "meaning") {
+        return { totalWords, offsetsPos: meaningOffsetsPos, bytesPos: meaningBytesPos, bytesLen: meaningLen }
+      }
+      return { totalWords, offsetsPos: kanjiOffsetsPos, bytesPos: kanjiBytesPos, bytesLen: kanjiLen }
+    }
+
+    const mutate = (
+      base: Uint8Array,
+      column: ColumnName,
+      fn: (buf: Uint8Array, offsets: Uint32Array, info: ReturnType<typeof columnInfoOf>) => void,
+    ): Uint8Array => {
+      const copy = base.slice()
+      const info = columnInfoOf(copy, column)
+      const offsets = new Uint32Array(copy.buffer, info.offsetsPos, info.totalWords + 1)
+      fn(copy, offsets, info)
+      return copy
+    }
+
+    const columns: readonly ColumnName[] = ["kana", "meaning", "kanji"]
+
+    for (const nulSeparated of [true, false] as const) {
+      const sepTag = nulSeparated ? "nul" : "non-nul"
+      const nulEmbed = nulSeparated ? "" : "\0"
+      const seenKanaWord1Alignments = new Set<number>()
+      const seenMeaningAlignments = new Set<number>()
+      const seenKanjiAlignments = new Set<number>()
+
+      for (const align of [0, 1, 2, 3] as const) {
+        // Varying word 0 kana pad by 0..3 bytes shifts kana word 1, meaningBytesPos, and kanjiBytesPos across all 4 mod-4 alignments.
+        const pad = "p".repeat(align)
+        const longAscii = "abcdefghijklmnopqrstuvwxyz012345" // 32 bytes -> 8 full SWAR u32 words
+        const base = encodeBinaryWordset({
+          version: 1,
+          hiraganaWords: [
+            {
+              kana: `a${pad}${nulEmbed}`,
+              type: "hiragana",
+              meaning: `m${nulEmbed}`,
+              kanji: `k${nulEmbed}`,
+            },
+            {
+              kana: longAscii,
+              type: "hiragana",
+              meaning: longAscii,
+              kanji: longAscii,
+            },
+            {
+              kana: "éあ🌸",
+              type: "hiragana",
+              meaning: "café漢字🌸",
+              kanji: "亜é🌸",
+            },
+            {
+              kana: "end0123456789abcd",
+              type: "hiragana",
+              meaning: "tail0123456789abcd",
+              kanji: "last0123456789abcd",
+            },
+          ],
+          katakanaWords: [],
+        })
+
+        // Verify expected header NUL-separated flags and record achieved column byte alignments.
+        const headerFlags = new DataView(base.buffer, base.byteOffset, base.byteLength).getUint32(8, true)
+        expect((headerFlags & (1 << 3)) !== 0).toBe(nulSeparated)
+        expect((headerFlags & (1 << 4)) !== 0).toBe(nulSeparated)
+        expect((headerFlags & (1 << 5)) !== 0).toBe(nulSeparated)
+        const kanaBaseInfo = columnInfoOf(base, "kana")
+        const kanaBaseOffsets = new Uint32Array(base.buffer, kanaBaseInfo.offsetsPos, kanaBaseInfo.totalWords + 1)
+        seenKanaWord1Alignments.add((kanaBaseInfo.bytesPos + kanaBaseOffsets[1]!) & 3)
+        seenMeaningAlignments.add(columnInfoOf(base, "meaning").bytesPos & 3)
+        seenKanjiAlignments.add(columnInfoOf(base, "kanji").bytesPos & 3)
+
+        assertParity(`${sepTag}[align=${align}] base`, base)
+
+        for (const col of columns) {
+          const baseInfo = columnInfoOf(base, col)
+          const baseOffsets = new Uint32Array(base.buffer, baseInfo.offsetsPos, baseInfo.totalWords + 1)
+          const longStart = baseOffsets[1]!
+          const longEnd = nulSeparated ? baseOffsets[2]! - 1 : baseOffsets[2]!
+          const multiStart = baseOffsets[2]!
+
+          // 1. Corrupt every 4-byte SWAR lane (0..3) inside the long ASCII word.
+          const singleByteCorruptions = [0x00, 0x80, 0xc0, 0xc2, 0xe3, 0xf0, 0xff]
+          for (let lane = 0; lane < 4; lane += 1) {
+            const targetPos = baseInfo.bytesPos + longStart + 4 + lane
+            for (const badByte of singleByteCorruptions) {
+              assertParity(
+                `${sepTag}[align=${align}][${col}] lane=${lane} byte=0x${badByte.toString(16)}`,
+                mutate(base, col, b => {
+                  b[targetPos] = badByte
+                }),
+              )
+            }
+          }
+
+          // 2. Multi-byte invalid UTF-8 sequences inside the long ASCII run.
+          const invalidSequences: Array<[string, number[]]> = [
+            ["overlong-2", [0xc1, 0xbf]],
+            ["overlong-3", [0xe0, 0x9f, 0x80]],
+            ["surrogate-lo", [0xed, 0xa0, 0x80]],
+            ["surrogate-hi", [0xed, 0xbf, 0xbf]],
+            ["overlong-4", [0xf0, 0x8f, 0x80, 0x80]],
+            ["above-max-scalar", [0xf4, 0x90, 0x80, 0x80]],
+            ["lead-f5", [0xf5, 0x80, 0x80, 0x80]],
+          ]
+          for (const [seqName, seq] of invalidSequences) {
+            const pos = baseInfo.bytesPos + longStart + 8 + align
+            assertParity(
+              `${sepTag}[align=${align}][${col}] invalid-${seqName}`,
+              mutate(base, col, b => {
+                for (let j = 0; j < seq.length; j += 1) {
+                  b[pos + j] = seq[j]!
+                }
+              }),
+            )
+          }
+
+          // 3. Valid multi-byte UTF-8 sequences spliced inside the long ASCII run.
+          const validSequences: Array<[string, number[]]> = [
+            ["utf8-2byte", [0xc3, 0xa9]], // é
+            ["utf8-3byte", [0xe3, 0x81, 0x82]], // あ
+            ["utf8-4byte", [0xf0, 0x9f, 0x8c, 0xb8]], // 🌸
+            ["utf8-u180e-non-ws", [0xe1, 0xa0, 0x8e]], // U+180E (not ECMAScript \s)
+          ]
+          for (const [seqName, seq] of validSequences) {
+            const pos = baseInfo.bytesPos + longStart + 8 + align
+            assertParity(
+              `${sepTag}[align=${align}][${col}] valid-${seqName}`,
+              mutate(base, col, b => {
+                for (let j = 0; j < seq.length; j += 1) {
+                  b[pos + j] = seq[j]!
+                }
+              }),
+            )
+          }
+
+          // 4. Truncated multi-byte UTF-8 sequences at column EOF.
+          const truncatedEof: Array<[string, number[]]> = [
+            ["eof-2byte", [0xc2]],
+            ["eof-3byte", [0xe3, 0x81]],
+            ["eof-4byte", [0xf0, 0x9f, 0x8c]],
+          ]
+          for (const [seqName, seq] of truncatedEof) {
+            assertParity(
+              `${sepTag}[align=${align}][${col}] ${seqName}`,
+              mutate(base, col, (b, _offsets, info) => {
+                const start = info.bytesPos + info.bytesLen - seq.length
+                for (let j = 0; j < seq.length; j += 1) {
+                  b[start + j] = seq[j]!
+                }
+              }),
+            )
+          }
+
+          // 5. Whitespace-only word replacement (rejected for kana, accepted for meaning/kanji).
+          const whitespaceFills: Array<[string, number[]]> = [
+            ["ascii-space", [0x20]],
+            ["ascii-tab-crlf", [0x09, 0x0a, 0x0d]],
+            ["nbsp-2byte", [0xc2, 0xa0]],
+            ["ideographic-3byte", [0xe3, 0x80, 0x80]],
+            ["bom-3byte", [0xef, 0xbb, 0xbf]],
+          ]
+          for (const [wsName, pattern] of whitespaceFills) {
+            assertParity(
+              `${sepTag}[align=${align}][${col}] ws-${wsName}`,
+              mutate(base, col, b => {
+                const sliceLen = longEnd - longStart
+                const usable = Math.floor(sliceLen / pattern.length) * pattern.length
+                for (let j = 0; j < usable; j += 1) {
+                  b[baseInfo.bytesPos + longStart + j] = pattern[j % pattern.length]!
+                }
+                for (let j = usable; j < sliceLen; j += 1) {
+                  b[baseInfo.bytesPos + longStart + j] = 0x20
+                }
+              }),
+            )
+          }
+
+          // 6. Offset mutations: start, end, non-monotonic, out-of-bounds, boundary shifts, and NUL separator corruption.
+          assertParity(
+            `${sepTag}[align=${align}][${col}] nonzero-start-offset`,
+            mutate(base, col, (_b, offsets) => { offsets[0] = 1 }),
+          )
+          assertParity(
+            `${sepTag}[align=${align}][${col}] short-end-offset`,
+            mutate(base, col, (_b, offsets, info) => { offsets[info.totalWords] = info.bytesLen - 1 }),
+          )
+          assertParity(
+            `${sepTag}[align=${align}][${col}] long-end-offset`,
+            mutate(base, col, (_b, offsets, info) => { offsets[info.totalWords] = info.bytesLen + 1 }),
+          )
+          assertParity(
+            `${sepTag}[align=${align}][${col}] equal-adjacent-offsets`,
+            mutate(base, col, (_b, offsets) => { offsets[1] = offsets[2]! }),
+          )
+          assertParity(
+            `${sepTag}[align=${align}][${col}] decreasing-offsets`,
+            mutate(base, col, (_b, offsets) => { offsets[2] = offsets[1]! - 1 }),
+          )
+          assertParity(
+            `${sepTag}[align=${align}][${col}] oob-interior-offset`,
+            mutate(base, col, (_b, offsets, info) => { offsets[1] = info.bytesLen + 2 }),
+          )
+          // Shift boundary around word 2 (multi-byte UTF-8 start) by -1, +1, +2 bytes.
+          for (const delta of [-1, 1, 2]) {
+            assertParity(
+              `${sepTag}[align=${align}][${col}] shift-multi-boundary=${delta}`,
+              mutate(base, col, (_b, offsets) => { offsets[2] = multiStart + delta }),
+            )
+          }
+          // Corrupt the byte immediately before offsets[1] (NUL separator in NUL-separated variant).
+          assertParity(
+            `${sepTag}[align=${align}][${col}] overwrite-separator`,
+            mutate(base, col, (b, offsets, info) => {
+              b[info.bytesPos + offsets[1]! - 1] = 0x41
+            }),
+          )
+        }
+      }
+      // Confirm all four 4-byte alignments were exercised for kana word 1, meaning, and kanji columns in this variant.
+      expect(seenKanaWord1Alignments.size).toBe(4)
+      expect(seenMeaningAlignments.size).toBe(4)
+      expect(seenKanjiAlignments.size).toBe(4)
+    }
+
+    // 7. Deterministic seeded fuzz pass mutating random bytes and offsets across both variants and all columns.
+    let seed = 0x51a7c0de
+    const nextU32 = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return seed
+    }
+    const fuzzBases = [true, false].map(nulSeparated => {
+      const nulEmbed = nulSeparated ? "" : "\0"
+      return {
+        tag: nulSeparated ? "fuzz-nul" : "fuzz-non-nul",
+        bytes: encodeBinaryWordset({
+          version: 1,
+          hiraganaWords: [
+            { kana: `あ${nulEmbed}0123456789abcdef`, type: "hiragana", meaning: `hello${nulEmbed}world0123456789`, kanji: `漢${nulEmbed}字0123456789` },
+            { kana: "é🌸あいうえお0123456789", type: "hiragana", meaning: "café🌸0123456789", kanji: "亜伊宇🌸0123456789" },
+            { kana: "xyz0123456789abcdef", type: "hiragana", meaning: "end0123456789abcdef", kanji: "終0123456789abcdef" },
+          ],
+          katakanaWords: [],
+        }),
+      }
+    })
+    for (let i = 0; i < 120; i += 1) {
+      const baseEntry = fuzzBases[i % fuzzBases.length]!
+      const col = columns[i % columns.length]!
+      const mutated = mutate(baseEntry.bytes, col, (b, offsets, info) => {
+        if ((nextU32() & 3) === 0) {
+          // Mutate an interior offset deterministically.
+          const idx = 1 + (nextU32() % (info.totalWords - 1))
+          const delta = (nextU32() % 7) - 3
+          offsets[idx] = Math.max(0, offsets[idx]! + delta)
+        } else {
+          // Mutate 1 or 2 bytes in the column payload.
+          const count = 1 + (nextU32() & 1)
+          for (let k = 0; k < count; k += 1) {
+            const pos = info.bytesPos + (nextU32() % info.bytesLen)
+            b[pos] = nextU32() & 0xff
+          }
+        }
+      })
+      assertParity(`${baseEntry.tag}[${col}]#${i}`, mutated)
+    }
+
+    expect(acceptedCases).toBeGreaterThan(50)
+    expect(rejectedCases).toBeGreaterThan(200)
+  })
 })
