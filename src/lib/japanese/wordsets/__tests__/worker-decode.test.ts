@@ -716,7 +716,9 @@ describe("binary columnar wordset codec and worker transfer", () => {
       ],
       katakanaWords: [],
     }
-    expect(decodeBinaryWordset(encodeBinaryWordset(data))).toEqual(data)
+    const encoded = encodeBinaryWordset(data)
+    expect(decodeBinaryWordset(encoded)).toEqual(data)
+    expect(decodeBinaryWordsetLazy(encoded)).toEqual(data)
   })
 
   test("round-trips the full 189,392-word English dataset losslessly with all overrides and lazy bothForms", async () => {
@@ -1081,6 +1083,10 @@ describe("binary columnar wordset codec and worker transfer", () => {
       const kanaBytesLen = view.getUint32(36, true)
       const meaningBytesLen = view.getUint32(40, true)
       const kanjiBytesLen = view.getUint32(44, true)
+      const romajiOverrideCount = view.getUint32(48, true)
+      const groupsOverrideCount = view.getUint32(52, true)
+      const lengthOverrideCount = view.getUint32(56, true)
+      const groupsOverrideTotalItems = view.getUint32(64, true)
       const checksumLen = view.getUint32(68, true)
       const flagsOffset = 72 + checksumLen
       const kanaOffsetsPos = align4(flagsOffset + totalWords)
@@ -1090,6 +1096,14 @@ describe("binary columnar wordset codec and worker transfer", () => {
       const kanaBytesPos = kanjiOffsetsPos + offsetBytes
       const meaningBytesPos = kanaBytesPos + kanaBytesLen
       const kanjiBytesPos = meaningBytesPos + meaningBytesLen
+      const romajiIndicesPos = align4(kanjiBytesPos + kanjiBytesLen)
+      const romajiOffsetsPos = romajiIndicesPos + romajiOverrideCount * 4
+      const groupsIndicesPos = romajiOffsetsPos + (romajiOverrideCount + 1) * 4
+      const groupsCountsPos = groupsIndicesPos + groupsOverrideCount * 4
+      const groupsOffsetsPos = groupsCountsPos + groupsOverrideCount * 4
+      const lengthIndicesPos = groupsOffsetsPos + (groupsOverrideTotalItems + 1) * 4
+      const lengthValuesPos = lengthIndicesPos + lengthOverrideCount * 4
+      const overrideBytesPos = lengthValuesPos + lengthOverrideCount * 4
       return {
         totalWords,
         flagsOffset,
@@ -1102,6 +1116,11 @@ describe("binary columnar wordset codec and worker transfer", () => {
         kanaBytesLen,
         meaningBytesLen,
         kanjiBytesLen,
+        romajiOverrideCount,
+        groupsOverrideTotalItems,
+        romajiOffsetsPos,
+        groupsOffsetsPos,
+        overrideBytesPos,
       }
     }
 
@@ -1292,6 +1311,59 @@ describe("binary columnar wordset codec and worker transfer", () => {
           }),
         },
       },
+      {
+        name: "invalid UTF-8 in romaji override",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const romajiOffsets = new Uint32Array(b.buffer, info.romajiOffsetsPos, info.romajiOverrideCount + 1)
+          b[info.overrideBytesPos + romajiOffsets[0]!] = 0xff
+        }),
+      },
+      {
+        name: "invalid UTF-8 in groups override",
+        envelope: mutateBytes(validEnvelope.bytes, (b, info) => {
+          const groupsOffsets = new Uint32Array(b.buffer, info.groupsOffsetsPos, info.groupsOverrideTotalItems + 1)
+          b[info.overrideBytesPos + groupsOffsets[0]!] = 0xff
+        }),
+      },
+      {
+        name: "disallowed empty romaji override on regular kana",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: "あ", type: "hiragana", romaji: "", groups: [] }],
+            katakanaWords: [],
+          }),
+        },
+      },
+      {
+        name: "disallowed whitespace-only romaji override",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: "ゝ", type: "hiragana", romaji: "   ", groups: [] }],
+            katakanaWords: [],
+          }),
+        },
+      },
+      {
+        name: "disallowed empty romaji override with non-empty groups",
+        envelope: {
+          ...validEnvelope,
+          version: 1,
+          assetChecksum: undefined,
+          bytes: encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [{ kana: "ゝ", type: "hiragana", romaji: "", groups: ["h1"] }],
+            katakanaWords: [],
+          }),
+        },
+      },
     ]
 
     // 1. Every cache corruption must fail upfront on readCache -> return null and delete the record.
@@ -1365,6 +1437,45 @@ describe("binary columnar wordset codec and worker transfer", () => {
           katakanaWords: [],
         }),
       },
+      {
+        name: "invalid UTF-8 in downloaded binary romaji override",
+        version: 3,
+        bytes: (() => {
+          const base = encodeBinaryWordset({
+            version: 3,
+            hiraganaWords: [{ kana: "あ", type: "hiragana", romaji: "custom-a" }],
+            katakanaWords: [],
+          })
+          const info = layoutOf(base)
+          const romajiOffsets = new Uint32Array(base.buffer, info.romajiOffsetsPos, info.romajiOverrideCount + 1)
+          base[info.overrideBytesPos + romajiOffsets[0]!] = 0xff
+          return base
+        })(),
+      },
+      {
+        name: "invalid UTF-8 in downloaded binary groups override",
+        version: 3,
+        bytes: (() => {
+          const base = encodeBinaryWordset({
+            version: 3,
+            hiraganaWords: [{ kana: "あ", type: "hiragana", groups: ["h1"] }],
+            katakanaWords: [],
+          })
+          const info = layoutOf(base)
+          const groupsOffsets = new Uint32Array(base.buffer, info.groupsOffsetsPos, info.groupsOverrideTotalItems + 1)
+          base[info.overrideBytesPos + groupsOffsets[0]!] = 0xff
+          return base
+        })(),
+      },
+      {
+        name: "disallowed blank romaji override in downloaded binary",
+        version: 3,
+        bytes: encodeBinaryWordset({
+          version: 3,
+          hiraganaWords: [{ kana: "あ", type: "hiragana", romaji: "  ", groups: [] }],
+          katakanaWords: [],
+        }),
+      },
     ]
 
     for (const { name, bytes, version } of downloadCorruptions) {
@@ -1412,6 +1523,64 @@ describe("binary columnar wordset codec and worker transfer", () => {
       expect(write, `storage.write must not be called for: ${name}`).not.toHaveBeenCalled()
       expect(entries.has("en"), `storage must remain empty for: ${name}`).toBe(false)
     }
+
+    // 3. Legitimate empty romaji overrides remain accepted across cache reads and downloads.
+    const validEmptyRomajiBytes = encodeBinaryWordset({
+      version: 3,
+      hiraganaWords: [{ kana: "ゝ", type: "hiragana", romaji: "", groups: [], meaning: "repeat" }],
+      katakanaWords: [{ kana: "ー", type: "katakana", romaji: "" }],
+    })
+    const validEmptyChecksum = sha256(validEmptyRomajiBytes)
+    const validEmptyManifest = {
+      schemaVersion: 1 as const,
+      datasets: {
+        en: {
+          language: "en" as const,
+          version: 3,
+          bytes: validEmptyRomajiBytes.byteLength,
+          checksum: validEmptyChecksum,
+          url: `/wordsets/en-${validEmptyChecksum}.bin`,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+        },
+        es: {
+          language: "es" as const,
+          version: 3,
+          bytes: validEmptyRomajiBytes.byteLength,
+          checksum: validEmptyChecksum,
+          url: `/wordsets/es-${validEmptyChecksum}.bin`,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+        },
+      },
+    }
+    const validEmptyEntries = new Map<string, unknown>()
+    const validEmptyWrite = mock(async (lang: string, data: unknown) => { validEmptyEntries.set(lang, data) })
+    const validEmptyRemove = mock(async (lang: string) => { validEmptyEntries.delete(lang) })
+    const validEmptyService = new WordsetAcquisition({
+      storage: {
+        read: async lang => validEmptyEntries.get(lang),
+        write: validEmptyWrite,
+        remove: validEmptyRemove,
+      },
+      fetch: async input =>
+        String(input).endsWith("manifest.json")
+          ? new Response(JSON.stringify(validEmptyManifest))
+          : new Response(validEmptyRomajiBytes.slice()),
+      mobile: () => false,
+      confirmation: () => {},
+    })
+
+    const acquiredEmpty = await validEmptyService.acquire("en")
+    expect(validEmptyWrite).toHaveBeenCalledTimes(1)
+    expect(validEmptyEntries.has("en")).toBe(true)
+    expect(acquiredEmpty.hiraganaWords[0]).toMatchObject({ kana: "ゝ", romaji: "", groups: [], meaning: "repeat" })
+    expect(acquiredEmpty.katakanaWords[0]).toMatchObject({ kana: "ー", romaji: "", groups: [] })
+
+    const cachedEmpty = await validEmptyService.readCache("en")
+    expect(cachedEmpty).not.toBeNull()
+    expect(validEmptyRemove).not.toHaveBeenCalled()
+    expect(validEmptyEntries.has("en")).toBe(true)
+    expect(cachedEmpty!.hiraganaWords[0]).toMatchObject({ kana: "ゝ", romaji: "", groups: [], meaning: "repeat" })
+    expect(cachedEmpty!.katakanaWords[0]).toMatchObject({ kana: "ー", romaji: "", groups: [] })
   })
 
   test("rejects all mutations on lazy word lists without altering data while preserving copy, filter, and eager parity", () => {
