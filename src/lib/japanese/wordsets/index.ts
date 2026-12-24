@@ -3,6 +3,13 @@ export { WordsetAcquisition, wordsetAcquisition } from "./acquisition"
 export { ConsentRequired, WordsetError } from "./errors"
 export { normalizeLang, isMobileDevice, isSaveDataEnabled, getWordsetCacheKey } from "./policy"
 export { loadWordSets, updateWordset, requestFullWordset, subscribeWordsetUpdates } from "./loader"
-export { createWordGroupMatcher, hasLazyDerivedBothForms } from "./compact"
-export type { WordGroupMatcher } from "./compact"
+export {
+  buildPoolGroupBitmasks,
+  createWordGroupMatcher,
+  getWordGroupMatcherBitmask,
+  hasLazyDerivedBothForms,
+  isLazyDerivedGroupPool,
+  isPoolGroupBitmasksCurrent,
+} from "./compact"
+export type { PoolGroupBitmasks, WordGroupMatcher, WordGroupMatcherBitmask } from "./compact"
 export type { DatasetLanguage, WordsetEvent, WordsetFetch, WordSets } from "./contracts"

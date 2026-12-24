@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import {
     buildFilterKey,
     clampWordsetForMobile,
     filterWordPool,
     filterWordPools,
+    getLengthBucketedPools,
     isMeaningBlacklisted,
+    MOBILE_WORDSET_MAX,
     sanitizeWordSets,
     selectWordPool,
     selectWordPools,
@@ -199,6 +201,86 @@ describe("candidate filtering boundaries", () => {
         const nullProtoWord = Object.assign(Object.create(null), { kana: "かき", romaji: "kaki", type: "hiragana", groups: ["h1"] }) as JapaneseWord
         expect(createWordGroupMatcher(["h1"])(nullProtoWord)).toBe(true)
         expect(createWordGroupMatcher(kGroup)(nullProtoWord)).toBe(false)
+    })
+    test("custom mode prunes disjoint script pools for single-script selections and retains both for mixed or unknown groups", () => {
+        const h = [word("あ", ["h1"])]
+        const k = [word("ア", ["k1"])]
+        const data = { version: 1, hiraganaWords: h, katakanaWords: k }
+
+        expect(selectWordPools(data, "custom", { selectedGroups: ["h1", "h2"], minLength: 1, maxLength: 4 })).toEqual([h])
+        expect(selectWordPools(data, "custom", { selectedGroups: ["k1", "k2"], minLength: 1, maxLength: 4 })).toEqual([k])
+        expect(selectWordPools(data, "custom", { selectedGroups: ["h1", "k1"], minLength: 1, maxLength: 4 })).toEqual([h, k])
+        expect(selectWordPools(data, "custom", { selectedGroups: ["custom-group"], minLength: 1, maxLength: 4 })).toEqual([h, k])
+    })
+    test("length-bucketed pools narrow candidates to [minLength, maxLength] without mutating source wordSets", () => {
+        const decoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 1,
+            deriveBothForms: true,
+            hiraganaWords: [
+                ["あ", "len-1"],
+                ["あい", "len-2"],
+                ["あいう", "len-3"],
+                ["あいうえ", "len-4"],
+                ["あいうえお", "len-5"],
+            ],
+            katakanaWords: [],
+        })
+        const snapshot = decoded.hiraganaWords.map(w => w.kana)
+        const buckets = getLengthBucketedPools(decoded, [decoded.hiraganaWords], {
+            selectedGroups: ["h1"],
+            minLength: 2,
+            maxLength: 4,
+        })
+        const bucketKana = buckets.flatMap(bucket => bucket.map(w => w.kana))
+        expect(bucketKana).toEqual(["あい", "あいう", "あいうえ"])
+        expect(decoded.hiraganaWords.map(w => w.kana)).toEqual(snapshot)
+        for (const w of decoded.hiraganaWords) {
+            expect(Object.getOwnPropertyDescriptor(w, "groups")?.get).toBeDefined()
+            expect(Object.getOwnPropertyDescriptor(w, "romaji")?.get).toBeDefined()
+        }
+    })
+    test("filterWordPools mobile reservoir sampling caps output at MOBILE_WORDSET_MAX with unique entries", () => {
+        const source = Array.from({ length: 4000 }, (_, i) => word(`あ${i}`, ["h1"]))
+        const original = [...source]
+        const sample = filterWordPools([source], { selectedGroups: ["h1"], minLength: 1, maxLength: 10 }, {
+            skipBlacklist: true,
+            mobile: true,
+            random: createSeededRandom(17),
+        })
+        expect(sample).toHaveLength(MOBILE_WORDSET_MAX)
+        expect(new Set(sample).size).toBe(MOBILE_WORDSET_MAX)
+        expect(sample.every(item => source.includes(item))).toBe(true)
+        expect(source).toEqual(original)
+    })
+    test("compact pool group matching skips per-word Object.getPrototypeOf calls and respects explicit overrides", () => {
+        const decoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 1,
+            hiraganaWords: [
+                ["あい", "love"],
+                ["かき", "persimmon"],
+                ["さし", "measure"],
+            ],
+            katakanaWords: [],
+        })
+        const protoSpy = spyOn(Object, "getPrototypeOf")
+        try {
+            const matched = filterWordPools([decoded.hiraganaWords], { selectedGroups: ["h1"], minLength: 2, maxLength: 2 }, {
+                skipBlacklist: true,
+            })
+            expect(matched.map(w => w.kana)).toEqual(["あい"])
+            expect(protoSpy).not.toHaveBeenCalled()
+        } finally {
+            protoSpy.mockRestore()
+        }
+
+        // Mutating groups on a compact word invalidates the bitmask fast path and respects the override.
+        decoded.hiraganaWords[1]!.groups = ["h1"]
+        const afterOverride = filterWordPools([decoded.hiraganaWords], { selectedGroups: ["h1"], minLength: 2, maxLength: 2 }, {
+            skipBlacklist: true,
+        })
+        expect(afterOverride.map(w => w.kana)).toEqual(["あい", "かき"])
     })
 })
 
