@@ -10,6 +10,7 @@ import {
   commonWordsFromTuples,
   commonWordTuples,
   isValidLexiconIndexBuffer,
+  isValidLexiconIndexHeader,
   kuromojiLexicon,
   kuromojiLexiconAsync,
   kuromojiLexiconFromIndex,
@@ -408,7 +409,39 @@ describe('kuromojiLexicon', () => {
 
     const badVersion = indexBuffer.slice(0)
     new DataView(badVersion).setUint32(4, 99, true)
+    expect(isValidLexiconIndexHeader(badVersion)).toBe(false)
     expect(isValidLexiconIndexBuffer(badVersion)).toBe(false)
+
+    // Legacy NRLX v1 buffer is cleanly rejected as a version mismatch
+    const legacyV1 = indexBuffer.slice(0)
+    const legacyView = new DataView(legacyV1)
+    legacyView.setUint32(4, 1, true)
+    legacyView.setUint32(24, 0, true)
+    legacyView.setUint32(28, 0, true)
+    expect(isValidLexiconIndexHeader(legacyV1)).toBe(false)
+    expect(isValidLexiconIndexBuffer(legacyV1)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, legacyV1, common)).toThrow('Invalid lexicon index buffer')
+
+    // NRLX v2 header fields are populated
+    const v2View = new DataView(indexBuffer)
+    expect(v2View.getUint32(4, true)).toBe(2)
+
+    // Dictionary fingerprint mismatch (e.g. different tid.dat or tid_pos.dat length) is rejected before hydration
+    const differentDictTokenizer = mockTokenizer(
+      [
+        { left: 1285, right: 1285, cost: 5000, offset: offsets[0]! },
+      ],
+      bytes,
+    )
+    expect(() => kuromojiLexiconFromIndex(differentDictTokenizer, indexBuffer, common)).toThrow(
+      'Lexicon index dictionary fingerprint mismatch',
+    )
+
+    const badFingerprint = indexBuffer.slice(0)
+    new DataView(badFingerprint).setUint32(28, v2View.getUint32(28, true) ^ 1, true)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, badFingerprint, common)).toThrow(
+      'Lexicon index dictionary fingerprint mismatch',
+    )
 
     const truncated = indexBuffer.slice(0, indexBuffer.byteLength - 1)
     expect(isValidLexiconIndexBuffer(truncated)).toBe(false)
@@ -556,6 +589,17 @@ describe('kuromojiLexicon', () => {
       new DataView(buf).setUint32(16, 5 * 10, true)
     })
     expect(() => kuromojiLexiconFromIndex(tokenizer, zeroPaddedNoun, common)).toThrow()
+
+    // 12. Mutating the final byte of readingsBytes (covering tail bytes in checksum)
+    const mutatedTailByte = cloneAndMutate((buf) => {
+      const rb = new Uint8Array(buf, readingsStart, readingsByteLength)
+      rb[readingsByteLength - 1] = rb[readingsByteLength - 1]! ^ 0x01
+    })
+    expect(isValidLexiconIndexHeader(mutatedTailByte)).toBe(true)
+    expect(isValidLexiconIndexBuffer(mutatedTailByte)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, mutatedTailByte, common)).toThrow(
+      'Lexicon index payload checksum mismatch',
+    )
 
     // Rebuilding after any rejected index yields identical lookup results.
     const rebuilt = await kuromojiLexiconWithIndexAsync(tokenizer, common, { chunkSize: 2 })

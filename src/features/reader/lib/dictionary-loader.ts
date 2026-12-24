@@ -2,7 +2,7 @@ import * as fflate from 'fflate'
 import type { IpadicFeatures, Tokenizer as KuromojiTokenizer } from 'kuromoji'
 import Tokenizer from 'kuromoji/src/Tokenizer'
 import DictionaryLoader from 'kuromoji/src/loader/DictionaryLoader'
-import { isValidLexiconIndexBuffer } from './lexicon'
+import { isValidLexiconIndexHeader } from './lexicon'
 
 const GZIP_MAGIC_0 = 0x1f
 const GZIP_MAGIC_1 = 0x8b
@@ -34,6 +34,8 @@ const KUROMOJI_DICT_FILES = [
   'unk_pos.dat.gz',
 ] as const
 
+const KUROMOJI_DICT_FILES_WITH_LEXICON = [...KUROMOJI_DICT_FILES, LEXICON_INDEX_CACHE_FILENAME] as const
+
 const RECORD_ALIGN_FILES = new Set(['tid.dat.gz', 'unk.dat.gz'])
 const NULL_TERM_FILES = new Set(['tid_pos.dat.gz', 'unk_pos.dat.gz', 'unk_invoke.dat.gz'])
 const UINT32_ALIGN_FILES = new Set(['base.dat.gz', 'check.dat.gz', 'tid_map.dat.gz', 'unk_map.dat.gz', 'unk_compat.dat.gz'])
@@ -61,6 +63,7 @@ export interface DictionaryLoaderOptions {
   gunzipFallback?: (data: Uint8Array) => Uint8Array
   indexedDB?: IDBFactory | null
   dictHash?: string
+  includeLexiconIndex?: boolean
 }
 
 export interface LexiconIndexCacheOptions {
@@ -70,6 +73,7 @@ export interface LexiconIndexCacheOptions {
 export interface BrowserTokenizerResult {
   tokenizer: KuromojiTokenizer<IpadicFeatures>
   dictHash: string | undefined
+  lexiconIndex?: ArrayBuffer
 }
 
 interface DictionaryManifest {
@@ -132,7 +136,7 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
 }
 
 function isValidDictionaryBuffer(filename: string, value: unknown): value is ArrayBuffer {
-  if (filename === LEXICON_INDEX_CACHE_FILENAME) return isValidLexiconIndexBuffer(value)
+  if (filename === LEXICON_INDEX_CACHE_FILENAME) return isValidLexiconIndexHeader(value)
   if (!isArrayBuffer(value) || value.byteLength === 0) return false
   if (UINT32_ALIGN_FILES.has(filename)) return value.byteLength % 4 === 0
   if (INT16_ALIGN_FILES.has(filename)) return value.byteLength % 2 === 0
@@ -767,7 +771,7 @@ export function writeCachedLexiconIndex(
   buffer: ArrayBuffer,
   options: LexiconIndexCacheOptions = {},
 ): Promise<void> {
-  if (!dictHash || !HASH_VALUE_RE.test(dictHash) || !isValidLexiconIndexBuffer(buffer)) {
+  if (!dictHash || !HASH_VALUE_RE.test(dictHash) || !isValidLexiconIndexHeader(buffer)) {
     return Promise.resolve()
   }
   const idbFactory = resolveIndexedDbFactory(options)
@@ -777,6 +781,24 @@ export function writeCachedLexiconIndex(
     new Map([[LEXICON_INDEX_CACHE_FILENAME, buffer]]),
     { pruneAndSetActiveHash: false },
   )
+  trackCacheOp(op)
+  return op.catch(() => undefined)
+}
+
+/** Evicts a cached compact IPADIC reading index from IndexedDB under the given dictionary hash. */
+export function evictCachedLexiconIndex(
+  dictHash: string,
+  options: LexiconIndexCacheOptions = {},
+): Promise<void> {
+  if (!dictHash || !HASH_VALUE_RE.test(dictHash)) {
+    return Promise.resolve()
+  }
+  const idbFactory = resolveIndexedDbFactory(options)
+  if (!idbFactory) return Promise.resolve()
+  const op = getIndexedDbCache(idbFactory).commitHashBuffers(dictHash, new Map(), {
+    pruneAndSetActiveHash: false,
+    deleteKeys: [`${dictHash}/${LEXICON_INDEX_CACHE_FILENAME}`],
+  })
   trackCacheOp(op)
   return op.catch(() => undefined)
 }
@@ -798,11 +820,15 @@ export async function buildBrowserTokenizerWithHash(
 
   const initialTarget = await resolveDictionaryTarget(dicPath, fetchImpl, cache, options.dictHash)
 
+  const filenamesToPreload = options.includeLexiconIndex
+    ? KUROMOJI_DICT_FILES_WITH_LEXICON
+    : KUROMOJI_DICT_FILES
+
   const loadTarget = async (
     target: ResolvedDictionaryTarget,
     allowManifestFallback: boolean,
   ): Promise<BrowserTokenizerResult> => {
-    const preloaded = cache && target.hash ? await cache.getMany(target.hash, KUROMOJI_DICT_FILES) : undefined
+    const preloaded = cache && target.hash ? await cache.getMany(target.hash, filenamesToPreload) : undefined
     const fetchedBuffers = cache && target.hash ? new Map<string, ArrayBuffer>() : undefined
 
     try {
@@ -825,7 +851,14 @@ export async function buildBrowserTokenizerWithHash(
           )
         }
       }
-      return { tokenizer, dictHash: target.hash }
+      const lexiconIndex = options.includeLexiconIndex
+        ? preloaded?.buffers.get(LEXICON_INDEX_CACHE_FILENAME)
+        : undefined
+      return {
+        tokenizer,
+        dictHash: target.hash,
+        ...(lexiconIndex ? { lexiconIndex } : {}),
+      }
     } catch (failure) {
       const { err, usedCache } = failure as { err: unknown; usedCache: boolean }
 
