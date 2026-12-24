@@ -12,7 +12,12 @@ import {
     selectWordPools,
 } from "../filtering"
 import { blacklist } from "../../shared/blacklist"
-import { COMPACT_WORDSET_V2_FORMAT, decodeCompactWordset } from "../../wordsets/build"
+import {
+    COMPACT_WORDSET_V2_FORMAT,
+    decodeBinaryWordset,
+    decodeCompactWordset,
+    encodeBinaryWordset,
+} from "../../wordsets/build"
 import { createWordGroupMatcher } from "../../wordsets"
 import kanaDictionary from "../../shared/kanaDictionary.json"
 import { createSeededRandom } from "@/lib/core/random"
@@ -356,6 +361,94 @@ describe("candidate filtering boundaries", () => {
             skipBlacklist: true,
         })
         expect(afterOverride.map(w => w.kana)).toEqual(["あい", "かき"])
+    })
+    test("reading derived groups before reassigning them still invalidates group bitmasks with and without a result limit", () => {
+        const allDictionaryGroups = [
+            ...Object.keys(kanaDictionary.hiragana),
+            ...Object.keys(kanaDictionary.katakana),
+        ]
+        const compactDecoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 1,
+            hiraganaWords: [
+                ["あい", "love"],
+                ["かき", "persimmon"],
+                ["さし", "measure"],
+            ],
+            katakanaWords: [
+                ["アイ", "eye"],
+            ],
+        })
+        const binaryDecoded = decodeBinaryWordset(encodeBinaryWordset({
+            version: 1,
+            hiraganaWords: [
+                { kana: "あい", type: "hiragana", meaning: "love" },
+                { kana: "かき", type: "hiragana", meaning: "persimmon" },
+                { kana: "さし", type: "hiragana", meaning: "measure" },
+            ],
+            katakanaWords: [
+                { kana: "アイ", type: "katakana", meaning: "eye" },
+            ],
+        }))
+
+        const subsetFilter = { selectedGroups: ["h1"], minLength: 2, maxLength: 2 }
+        const allDictFilter = { selectedGroups: allDictionaryGroups, minLength: 2, maxLength: 2 }
+
+        for (const decoded of [compactDecoded, binaryDecoded]) {
+            // Warm up pool bitmasks and cross-script spill cache before reading groups.
+            expect(filterWordPools([decoded.hiraganaWords], subsetFilter, { skipBlacklist: true }).map(w => w.kana))
+                .toEqual(["あい"])
+            expect(filterWordPools([decoded.hiraganaWords], subsetFilter, {
+                skipBlacklist: true,
+                maxResults: 10,
+                random: createSeededRandom(11),
+            }).map(w => w.kana)).toEqual(["あい"])
+            expect(selectWordPools(decoded, "custom", subsetFilter)).toEqual([decoded.hiraganaWords])
+
+            // Reading derived groups materializes the property; subsequent reassignment must still be honored.
+            const target = decoded.hiraganaWords[1]!
+            expect(target.groups).toEqual(["h2"])
+            target.groups = ["h1"]
+
+            expect(filterWordPools([decoded.hiraganaWords], subsetFilter, { skipBlacklist: true }).map(w => w.kana))
+                .toEqual(["あい", "かき"])
+            expect(filterWordPools([decoded.hiraganaWords], subsetFilter, {
+                skipBlacklist: true,
+                maxResults: 10,
+                random: createSeededRandom(11),
+            }).map(w => w.kana)).toEqual(["あい", "かき"])
+
+            // Reassigning again to a non-dictionary group must also be respected under all-dictionary-groups filtering.
+            target.groups = ["custom-after-read"]
+            expect(filterWordPools([decoded.hiraganaWords], allDictFilter, { skipBlacklist: true }).map(w => w.kana))
+                .toEqual(["あい", "さし"])
+            expect(filterWordPools([decoded.hiraganaWords], allDictFilter, {
+                skipBlacklist: true,
+                maxResults: 10,
+                random: createSeededRandom(11),
+            }).map(w => w.kana)).toEqual(["あい", "さし"])
+
+            // Reading then reassigning a katakana word's groups to a hiragana group must surface in custom hiragana selection.
+            const kataTarget = decoded.katakanaWords[0]!
+            expect(kataTarget.groups).toEqual(["k1"])
+            // Query custom hiragana pools after reading (before reassignment) to exercise spill cache invalidation.
+            expect(selectWordPools(decoded, "custom", subsetFilter)).toEqual([decoded.hiraganaWords])
+            kataTarget.groups = ["h1"]
+            const customHiraPools = selectWordPools(decoded, "custom", subsetFilter)
+            expect(filterWordPools(customHiraPools, subsetFilter, { skipBlacklist: true }).map(w => w.kana))
+                .toEqual(["あい", "アイ"])
+            expect(filterWordPools(customHiraPools, subsetFilter, {
+                skipBlacklist: true,
+                maxResults: 10,
+                random: createSeededRandom(11),
+            }).map(w => w.kana)).toEqual(["あい", "アイ"])
+
+            // Unread words in the pool retain their lazy groups descriptor.
+            expect(Object.hasOwn(decoded.hiraganaWords[0]!, "groups")
+                ? Object.getOwnPropertyDescriptor(decoded.hiraganaWords[0]!, "groups")?.get
+                : Object.getOwnPropertyDescriptor(Object.getPrototypeOf(decoded.hiraganaWords[0]!), "groups")?.get)
+                .toBeDefined()
+        }
     })
 })
 

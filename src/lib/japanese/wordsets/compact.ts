@@ -302,17 +302,22 @@ const lazyDerivedGroupPools = new WeakSet<readonly JapaneseWord[]>()
 const overriddenGroupWords = new WeakSet<JapaneseWord>()
 let overriddenGroupWordCount = 0
 
-function lazyField<T>(key: string, derive: (kana: string) => T, onSet?: (target: JapaneseWord) => void): PropertyDescriptor {
+function lazyField<T>(
+  key: string,
+  derive: (kana: string) => T,
+  onMaterialize?: (target: JapaneseWord) => void,
+): PropertyDescriptor {
   return {
     configurable: true,
     enumerable: true,
     get(this: JapaneseWord) {
       const value = derive(this.kana)
+      onMaterialize?.(this)
       Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true })
       return value
     },
     set(this: JapaneseWord, value: T) {
-      onSet?.(this)
+      onMaterialize?.(this)
       Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true })
     },
   }

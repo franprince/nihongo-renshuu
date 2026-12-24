@@ -160,15 +160,25 @@ function getCrossScriptSpillPool(
     scriptSpillCache.set(wordSets, entry)
   }
   if (scriptScope === "hiragana") {
-    if (entry.hiraganaFromKatakana === undefined) {
-      entry.hiraganaFromKatakana = buildCrossScriptSpillPool(wordSets.katakanaWords, ALL_HIRAGANA_GROUP_MATCHER)
+    if (entry.hiraganaFromKatakana !== undefined) {
+      return entry.hiraganaFromKatakana
     }
-    return entry.hiraganaFromKatakana
+    const otherPool = wordSets.katakanaWords
+    const spill = buildCrossScriptSpillPool(otherPool, ALL_HIRAGANA_GROUP_MATCHER)
+    if (!isLazyDerivedGroupPool(otherPool) || !hasPoolOverriddenGroups(otherPool)) {
+      entry.hiraganaFromKatakana = spill
+    }
+    return spill
   }
-  if (entry.katakanaFromHiragana === undefined) {
-    entry.katakanaFromHiragana = buildCrossScriptSpillPool(wordSets.hiraganaWords, ALL_KATAKANA_GROUP_MATCHER)
+  if (entry.katakanaFromHiragana !== undefined) {
+    return entry.katakanaFromHiragana
   }
-  return entry.katakanaFromHiragana
+  const otherPool = wordSets.hiraganaWords
+  const spill = buildCrossScriptSpillPool(otherPool, ALL_KATAKANA_GROUP_MATCHER)
+  if (!isLazyDerivedGroupPool(otherPool) || !hasPoolOverriddenGroups(otherPool)) {
+    entry.katakanaFromHiragana = spill
+  }
+  return spill
 }
 
 function getPoolGroupBitmasks(pool: readonly JapaneseWord[]): PoolGroupBitmasks | null {
