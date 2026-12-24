@@ -72,7 +72,9 @@ describe("getRandomOptions", () => {
     })
 })
 
-function installInstrumentedIndexedDb(options: { holdWrites?: boolean } = {}) {
+function installInstrumentedIndexedDb(
+    options: { holdWrites?: boolean; failRead?: boolean; failWrite?: boolean } = {},
+) {
     const originalIndexedDb = globalThis.indexedDB
     const storeMap = new Map<string, unknown>()
     let openCalls = 0
@@ -91,6 +93,12 @@ function installInstrumentedIndexedDb(options: { holdWrites?: boolean } = {}) {
                     closeCalls++
                 },
                 transaction: (_storeName: string, mode: IDBTransactionMode) => {
+                    if (options.failRead && mode === "readonly") {
+                        throw new DOMException("Read transaction failed", "NotFoundError")
+                    }
+                    if (options.failWrite && mode === "readwrite") {
+                        throw new DOMException("Write transaction failed", "QuotaExceededError")
+                    }
                     const record = { mode, keys: [] as string[] }
                     transactions.push(record)
                     const tx = {
@@ -315,6 +323,112 @@ describe("loadKanjiByLevels batching, connection reuse, and memory seeding", () 
             ])
             expect(idb.openCalls).toBe(1)
         } finally {
+            fetchSpy.mockRestore()
+            idb.restore()
+        }
+    })
+
+    it("reuses valid cached levels without network requests and refetches and rewrites expired entries", async () => {
+        const idb = installInstrumentedIndexedDb()
+        const now = 20 * 24 * 60 * 60 * 1000
+        const sixDaysMs = 6 * 24 * 60 * 60 * 1000
+        const eightDaysMs = 8 * 24 * 60 * 60 * 1000
+        const validTimestamp = now - sixDaysMs
+        const expiredTimestamp = now - eightDaysMs
+
+        idb.storeMap.set("kanji-level-v2-n3", {
+            data: [entry("現")],
+            timestamp: validTimestamp,
+        })
+        idb.storeMap.set("kanji-level-v2-n4", {
+            data: [entry("旧")],
+            timestamp: expiredTimestamp,
+        })
+
+        const fetchedUrls: string[] = []
+        const dateNowSpy = spyOn(Date, "now").mockReturnValue(now)
+        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(
+                async (input: RequestInfo | URL) => {
+                    const url = String(input)
+                    fetchedUrls.push(url)
+                    return new Response(JSON.stringify([entry("新")]))
+                },
+                { preconnect: globalThis.fetch.preconnect },
+            ),
+        )
+
+        try {
+            const result = await loadKanjiByLevels(["n3", "n4"])
+            expect(result).toEqual([entry("現"), entry("新")])
+            expect(fetchedUrls).toEqual(["/kanji-n4.json"])
+
+            await new Promise(resolve => setTimeout(resolve, 0))
+            expect(idb.transactions).toEqual([
+                { mode: "readonly", keys: ["kanji-level-v2-n3", "kanji-level-v2-n4"] },
+                { mode: "readwrite", keys: ["kanji-level-v2-n4"] },
+            ])
+            expect(idb.storeMap.get("kanji-level-v2-n4")).toEqual({
+                data: [entry("新")],
+                timestamp: now,
+            })
+            expect(idb.storeMap.get("kanji-level-v2-n3")).toEqual({
+                data: [entry("現")],
+                timestamp: validTimestamp,
+            })
+        } finally {
+            dateNowSpy.mockRestore()
+            fetchSpy.mockRestore()
+            idb.restore()
+        }
+    })
+
+    it("falls back to network fetch when IndexedDB batch read fails", async () => {
+        const idb = installInstrumentedIndexedDb({ failRead: true })
+        const fetchedUrls: string[] = []
+        const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {})
+        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(
+                async (input: RequestInfo | URL) => {
+                    const url = String(input)
+                    fetchedUrls.push(url)
+                    return new Response(JSON.stringify([entry("網")]))
+                },
+                { preconnect: globalThis.fetch.preconnect },
+            ),
+        )
+
+        try {
+            const result = await loadKanjiByLevels(["n4"])
+            expect(result).toEqual([entry("網")])
+            expect(fetchedUrls).toEqual(["/kanji-n4.json"])
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+            expect(consoleErrorSpy.mock.calls[0]?.[0]).toBe("Kanji cache batch read failed")
+        } finally {
+            consoleErrorSpy.mockRestore()
+            fetchSpy.mockRestore()
+            idb.restore()
+        }
+    })
+
+    it("resolves fetched levels gracefully when IndexedDB batch write fails", async () => {
+        const idb = installInstrumentedIndexedDb({ failWrite: true })
+        const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {})
+        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(
+                async () => new Response(JSON.stringify([entry("書")])),
+                { preconnect: globalThis.fetch.preconnect },
+            ),
+        )
+
+        try {
+            const result = await loadKanjiByLevels(["n4"])
+            expect(result).toEqual([entry("書")])
+            await new Promise(resolve => setTimeout(resolve, 0))
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+            expect(consoleErrorSpy.mock.calls[0]?.[0]).toBe("Kanji cache batch write failed")
+        } finally {
+            consoleErrorSpy.mockRestore()
             fetchSpy.mockRestore()
             idb.restore()
         }
