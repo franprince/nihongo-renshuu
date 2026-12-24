@@ -1073,7 +1073,7 @@ describe('Reader memoization and prop stability', () => {
     // Initially 20 grouped rows are mounted (lines 0..39); expand to show all 30 grouped rows (lines 0..59)
     expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Show more lines (10 remaining)' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Show more lines (20 remaining)' }))
     })
     expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
 
@@ -1111,6 +1111,93 @@ describe('Reader memoization and prop stability', () => {
     expect(restoredWord100Btn).not.toBeNull()
     await waitFor(() => {
       expect(document.activeElement === restoredWord100Btn).toBe(true)
+    })
+  })
+
+  it('counts source lines rather than grouped rows in the Show more lines button and live-region announcements', async () => {
+    // 60 source lines grouped in pairs (30 rows): initial 20 rows show 40 lines -> 20 remaining; final batch announces 60 of 60
+    const lines60 = makeLyricsLines(60)
+    const groups30 = Array.from({ length: 30 }, (_, i) => ({
+      start: i * 2,
+      end: i * 2 + 1,
+      text: `Pair ${i + 1}`,
+    }))
+    const grouped60: Translation = {
+      status: 'done',
+      value: groups30.map((g) => g.text).join('\n'),
+      provider: 'DeepL',
+      groups: groups30,
+    }
+
+    const { container, unmount } = render(
+      <StatefulLyricsHarness lines={lines60} translation={grouped60} detected="EN-US" target="EN-US" />,
+      { wrapper: LiveRegionWrapper },
+    )
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    const showMore60 = screen.getByRole('button', { name: 'Show more lines (20 remaining)' })
+    expect(showMore60).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(showMore60)
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 60 of 60 lines')).toBe(true)
+    })
+
+    unmount()
+
+    // 90 source lines grouped in pairs (45 rows) with an extra blank separator line inside group 0 (still 90 non-blank lines):
+    // batch 1: 20 rows (40 lines) -> 50 remaining; batch 2: 40 rows (80 lines) -> announces 80 of 90 & 10 remaining; batch 3: 45 rows -> announces 90 of 90
+    const base90 = makeLyricsLines(90)
+    const linesWithBlank: analyzeLib.ReadingLine[] = [
+      base90[0]!,
+      { text: '', segments: [] },
+      ...base90.slice(1),
+    ]
+    const groups45 = [
+      { start: 0, end: 2, text: 'Pair 1 with blank' },
+      ...Array.from({ length: 44 }, (_, i) => ({
+        start: 3 + i * 2,
+        end: 3 + i * 2 + 1,
+        text: `Pair ${i + 2}`,
+      })),
+    ]
+    const grouped90: Translation = {
+      status: 'done',
+      value: groups45.map((g) => g.text).join('\n'),
+      provider: 'DeepL',
+      groups: groups45,
+    }
+
+    const { container: container90 } = render(
+      <StatefulLyricsHarness lines={linesWithBlank} translation={grouped90} detected="EN-US" target="EN-US" />,
+      { wrapper: LiveRegionWrapper },
+    )
+
+    expect(container90.querySelectorAll('[role="listitem"]').length).toBe(20)
+    const firstShowMore = screen.getByRole('button', { name: 'Show more lines (50 remaining)' })
+    await act(async () => {
+      fireEvent.click(firstShowMore)
+    })
+
+    expect(container90.querySelectorAll('[role="listitem"]').length).toBe(40)
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 80 of 90 lines')).toBe(true)
+    })
+
+    const secondShowMore = screen.getByRole('button', { name: 'Show more lines (10 remaining)' })
+    await act(async () => {
+      fireEvent.click(secondShowMore)
+    })
+
+    expect(container90.querySelectorAll('[role="listitem"]').length).toBe(45)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 90 of 90 lines')).toBe(true)
     })
   })
 

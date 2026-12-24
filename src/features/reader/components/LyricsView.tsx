@@ -28,6 +28,7 @@ export const LYRICS_ROW_BATCH_SIZE = 20
 type LyricsRowData = {
   start: number
   source: ReadingLine[]
+  lineCount: number
   rowReadings: ReturnType<typeof transcriptions>[]
   skeletonWidths: string[]
   speakText: string
@@ -52,8 +53,10 @@ function buildLyricsRowData(
   speakLabel: string,
 ): LyricsRowData {
   const wordIndices = new Set<number>()
+  let lineCount = 0
   for (const line of source) {
     if (!line.text.trim()) continue
+    lineCount++
     for (const segment of line.segments) {
       if (segment.type === 'word') wordIndices.add(segment.index)
     }
@@ -61,6 +64,7 @@ function buildLyricsRowData(
   return {
     start,
     source,
+    lineCount,
     rowReadings,
     skeletonWidths: source.map((_, i) => ['90%', '65%', '78%'][i % 3]!),
     speakText: source.map((line) => line.text).join('\n'),
@@ -345,7 +349,18 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     })
   }
   const visibleRows = useMemo(() => rows.slice(0, visibleRowCount), [rows, visibleRowCount])
-  const remainingRowCount = Math.max(0, rows.length - visibleRowCount)
+  const cumulativeLineCounts = useMemo(() => {
+    let total = 0
+    const counts = [0]
+    for (const entry of rows) {
+      total += entry.row.lineCount
+      counts.push(total)
+    }
+    return counts
+  }, [rows])
+  const totalLineCount = cumulativeLineCounts[rows.length] ?? 0
+  const visibleLineCount = cumulativeLineCounts[visibleRowCount] ?? 0
+  const remainingLineCount = Math.max(0, totalLineCount - visibleLineCount)
 
   const handleShowMoreLines = useCallback(() => {
     const nextVisible = Math.min(rows.length, visibleRowCount + LYRICS_ROW_BATCH_SIZE)
@@ -360,10 +375,11 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     const nextLastRow = rows[nextVisible - 1]?.row
     const nextLastLine = nextLastRow ? getRowEndLine(nextLastRow) : persistedLastLine
     setRowWindow({ songText: text, lastLine: Math.max(persistedLastLine, nextLastLine) })
-    announce(t('reader.lyrics.showingCount', { shown: nextVisible, total: rows.length }))
-  }, [announce, persistedLastLine, rows, t, text, visibleRowCount])
+    const nextShownLineCount = cumulativeLineCounts[nextVisible] ?? totalLineCount
+    announce(t('reader.lyrics.showingCount', { shown: nextShownLineCount, total: totalLineCount }))
+  }, [announce, cumulativeLineCounts, persistedLastLine, rows, t, text, totalLineCount, visibleRowCount])
 
-  const shouldObserveMoreRows = remainingRowCount > 0
+  const shouldObserveMoreRows = remainingLineCount > 0
   useEffect(() => {
     if (!shouldObserveMoreRows || typeof IntersectionObserver === 'undefined') return
     const sentinel = loadMoreSentinelRef.current
@@ -446,7 +462,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           />
         ))}
       </div>
-      {remainingRowCount > 0 && (
+      {remainingLineCount > 0 && (
         <div ref={loadMoreSentinelRef} className="flex justify-center border-t border-border px-4 py-4">
           <button
             ref={showMoreButtonRef}
@@ -455,7 +471,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
             className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-5 py-2 text-sm font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
           >
             <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
-            <span>{t('reader.lyrics.showMore', { remaining: remainingRowCount })}</span>
+            <span>{t('reader.lyrics.showMore', { remaining: remainingLineCount })}</span>
           </button>
         </div>
       )}
