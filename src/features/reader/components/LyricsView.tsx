@@ -1,10 +1,11 @@
 import { useAnnounce } from '@/components/ui/live-region'
 import { focusFirstAvailableTarget } from '@/lib/a11y/focus'
 import { ChevronDown, PanelRightOpen, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useReaderI18n as useI18n } from '../i18n'
 import { transcriptions, type ReadingLine } from '../lib/analyze'
 import { toTag } from '../lib/languages'
+import type { Provider } from '../lib/translate'
 import { LanguagePicker } from './LanguagePicker'
 import {
   DictionaryFootnote,
@@ -21,19 +22,53 @@ import {
 import { SegmentCard } from './WordCard'
 import { Card, CopyButton, IconButton, Skeleton, SpeakButton } from './ui'
 
+/** Number of lyric rows mounted initially and appended per progressive batch. */
+export const LYRICS_ROW_BATCH_SIZE = 20
+
 type LyricsRowData = {
   start: number
   source: ReadingLine[]
   rowReadings: ReturnType<typeof transcriptions>[]
   skeletonWidths: string[]
-  rowTranslation?: Translation
   speakText: string
   speakLabel: string
   wordIndices: Set<number>
 }
 
+type LyricsRowEntry = {
+  row: LyricsRowData
+  translationText?: string
+  translationProvider?: Provider
+}
+
+function buildLyricsRowData(
+  start: number,
+  source: ReadingLine[],
+  rowReadings: ReturnType<typeof transcriptions>[],
+  speakLabel: string,
+): LyricsRowData {
+  const wordIndices = new Set<number>()
+  for (const line of source) {
+    if (!line.text.trim()) continue
+    for (const segment of line.segments) {
+      if (segment.type === 'word') wordIndices.add(segment.index)
+    }
+  }
+  return {
+    start,
+    source,
+    rowReadings,
+    skeletonWidths: source.map((_, i) => ['90%', '65%', '78%'][i % 3]!),
+    speakText: source.map((line) => line.text).join('\n'),
+    speakLabel,
+    wordIndices,
+  }
+}
+
 export const LyricsRow = memo(function LyricsRow({
   row,
+  translationText,
+  translationProvider,
   readingOptions,
   showRomaji,
   pending,
@@ -44,6 +79,8 @@ export const LyricsRow = memo(function LyricsRow({
   onKanji,
 }: {
   row: LyricsRowData
+  translationText?: string
+  translationProvider?: Provider
   readingOptions: DisplayOptions
   showRomaji: boolean
   pending: boolean
@@ -55,6 +92,12 @@ export const LyricsRow = memo(function LyricsRow({
 }) {
   const { t } = useI18n()
   const rowRef = useRef<HTMLDivElement | null>(null)
+  const rowTranslation = useMemo<Translation | undefined>(
+    () => (translationText !== undefined && translationProvider !== undefined
+      ? { status: 'done', value: translationText, provider: translationProvider }
+      : undefined),
+    [translationText, translationProvider],
+  )
 
   const handleCloseWordDetails = (wordIndex: number) => {
     const detailsPanel = typeof document !== 'undefined' ? document.getElementById(`word-${wordIndex}`) : null
@@ -86,7 +129,8 @@ export const LyricsRow = memo(function LyricsRow({
     <div
       ref={rowRef}
       role="listitem"
-      className="border-b border-border px-4 py-4 last:border-b-0 sm:px-5"
+      data-lyrics-row-start={row.start}
+      className={`border-b border-border px-4 py-4 last:border-b-0 sm:px-5${selectedWordIndex === undefined ? ' reader-lyrics-row' : ''}`}
     >
       <div className="flex items-start gap-2">
         <div className={`grid min-w-0 flex-1 gap-3 ${showTranslationColumn ? 'md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:gap-8' : ''}`}>
@@ -130,9 +174,9 @@ export const LyricsRow = memo(function LyricsRow({
               <Skeleton widths={row.skeletonWidths} className="py-1" />
             </div>
           )}
-          {row.rowTranslation && (
+          {rowTranslation && (
             <div className="min-w-0 self-start pt-1 sm:pt-1.5" lang={translationLang} dir="auto">
-              <TranslationContent translation={row.rowTranslation} attribution={false} />
+              <TranslationContent translation={rowTranslation} attribution={false} />
             </div>
           )}
         </div>
@@ -164,14 +208,24 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   const { t } = useI18n()
   const announce = useAnnounce()
   const toolbarRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null)
+  const showMoreButtonRef = useRef<HTMLButtonElement>(null)
+  const pendingFocusRowStartRef = useRef<number | undefined>(undefined)
   const [transcriptionsOpen, setTranscriptionsOpen] = useState(false)
+  const [rowWindow, setRowWindow] = useState(() => ({
+    songText: text,
+    count: LYRICS_ROW_BATCH_SIZE,
+  }))
   const readings = useMemo(() => lines.map((line) => transcriptions(line.segments)), [lines])
   const fullTranscriptions = useMemo(
-    () => ({
-      hiragana: readings.map((line) => line.hiragana).join('\n'),
-      romaji: readings.map((line) => line.romaji).join('\n'),
-    }),
-    [readings],
+    () => (transcriptionsOpen
+      ? {
+          hiragana: readings.map((line) => line.hiragana).join('\n'),
+          romaji: readings.map((line) => line.romaji).join('\n'),
+        }
+      : null),
+    [readings, transcriptionsOpen],
   )
 
   useEffect(() => {
@@ -195,43 +249,116 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
       root.style.removeProperty('--sticky-header-offset')
     }
   }, [])
-  const readingOptions = useMemo(() => ({ ...options, romaji: false }), [options])
-  const groups = useMemo(
-    () => translation?.status === 'done'
-      ? translation.groups ?? (translation.lines
-        ? translation.lines.map((text, i) => ({ start: i, end: i, text }))
-        : [{ start: 0, end: lines.length - 1, text: translation.value }])
-      : lines.map((_, i) => ({ start: i, end: i, text: '' })),
-    [translation, lines],
+  const readingOptions = useMemo<DisplayOptions>(
+    () => ({ furigana: options.furigana, romaji: false }),
+    [options.furigana],
+  )
+  const baseRows = useMemo<(LyricsRowData | null)[]>(
+    () =>
+      lines.map((line, i) => {
+        if (!line.text.trim()) return null
+        return buildLyricsRowData(
+          i,
+          [line],
+          [readings[i]!],
+          t('reader.lyrics.listenLine', { line: i + 1 }),
+        )
+      }),
+    [lines, readings, t],
   )
 
-  const rows = useMemo<LyricsRowData[]>(() => {
-    const result: LyricsRowData[] = []
+  const doneTranslation = translation?.status === 'done' ? translation : undefined
+  const groups = useMemo(
+    () => doneTranslation
+      ? doneTranslation.groups ?? (doneTranslation.lines
+        ? doneTranslation.lines.map((lineText, i) => ({ start: i, end: i, text: lineText }))
+        : [{ start: 0, end: lines.length - 1, text: doneTranslation.value }])
+      : lines.map((_, i) => ({ start: i, end: i, text: '' })),
+    [doneTranslation, lines],
+  )
+
+  const rows = useMemo<LyricsRowEntry[]>(() => {
+    const result: LyricsRowEntry[] = []
     for (const group of groups) {
+      if (group.start === group.end) {
+        const baseRow = baseRows[group.start]
+        if (!baseRow) continue
+        result.push({
+          row: baseRow,
+          translationText: doneTranslation ? group.text : undefined,
+          translationProvider: doneTranslation?.provider,
+        })
+        continue
+      }
       const source = lines.slice(group.start, group.end + 1)
       if (source.every((line) => !line.text.trim())) continue
-      const wordIndices = new Set<number>()
-      for (const line of source) {
-        if (!line.text.trim()) continue
-        for (const segment of line.segments) {
-          if (segment.type === 'word') wordIndices.add(segment.index)
-        }
-      }
-      result.push({
-        start: group.start,
+      const row = buildLyricsRowData(
+        group.start,
         source,
-        rowReadings: readings.slice(group.start, group.end + 1),
-        skeletonWidths: source.map((_, i) => ['90%', '65%', '78%'][i % 3]!),
-        rowTranslation: translation?.status === 'done' ? { ...translation, value: group.text } : undefined,
-        speakText: source.map((line) => line.text).join('\n'),
-        speakLabel: group.start === group.end
-          ? t('reader.lyrics.listenLine', { line: group.start + 1 })
-          : t('reader.lyrics.listenLines', { start: group.start + 1, end: group.end + 1 }),
-        wordIndices,
+        readings.slice(group.start, group.end + 1),
+        t('reader.lyrics.listenLines', { start: group.start + 1, end: group.end + 1 }),
+      )
+      result.push({
+        row,
+        translationText: doneTranslation ? group.text : undefined,
+        translationProvider: doneTranslation?.provider,
       })
     }
     return result
-  }, [groups, lines, readings, translation, t])
+  }, [baseRows, doneTranslation, groups, lines, readings, t])
+
+  const baseVisibleRowCount = rowWindow.songText === text ? rowWindow.count : LYRICS_ROW_BATCH_SIZE
+  const selectedRowIndex = useMemo(() => {
+    if (selected === undefined) return -1
+    return rows.findIndex((entry) => entry.row.wordIndices.has(selected))
+  }, [rows, selected])
+  const visibleRowCount = Math.min(
+    rows.length,
+    Math.max(baseVisibleRowCount, selectedRowIndex >= 0 ? selectedRowIndex + 1 : 0),
+  )
+  const visibleRows = useMemo(() => rows.slice(0, visibleRowCount), [rows, visibleRowCount])
+  const remainingRowCount = Math.max(0, rows.length - visibleRowCount)
+
+  const handleShowMoreLines = useCallback(() => {
+    const nextVisible = Math.min(rows.length, visibleRowCount + LYRICS_ROW_BATCH_SIZE)
+    if (nextVisible >= rows.length && document.activeElement === showMoreButtonRef.current) {
+      pendingFocusRowStartRef.current = rows[visibleRowCount]?.row.start
+    }
+    setRowWindow({ songText: text, count: nextVisible })
+    announce(t('reader.lyrics.showingCount', { shown: nextVisible, total: rows.length }))
+  }, [announce, rows, t, text, visibleRowCount])
+
+  const shouldObserveMoreRows = remainingRowCount > 0
+  useEffect(() => {
+    if (!shouldObserveMoreRows || typeof IntersectionObserver === 'undefined') return
+    const sentinel = loadMoreSentinelRef.current
+    if (!sentinel) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          const nextVisible = Math.min(rows.length, visibleRowCount + LYRICS_ROW_BATCH_SIZE)
+          if (nextVisible > visibleRowCount) {
+            setRowWindow({ songText: text, count: nextVisible })
+            announce(t('reader.lyrics.showingCount', { shown: nextVisible, total: rows.length }))
+          }
+        }
+      },
+      { rootMargin: '200px 0px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [announce, rows.length, shouldObserveMoreRows, t, text, visibleRowCount])
+
+  useEffect(() => {
+    const focusRowStart = pendingFocusRowStartRef.current
+    if (focusRowStart === undefined) return
+    const el = listRef.current?.querySelector<HTMLDivElement>(`[data-lyrics-row-start="${focusRowStart}"]`)
+    if (!el) return
+    pendingFocusRowStartRef.current = undefined
+    el.setAttribute('tabindex', '-1')
+    el.focus()
+    el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
+  }, [visibleRowCount, rows])
 
   const pending = !translation || translation.status === 'loading'
   const showTranslationColumn = translation?.status === 'done' || pending
@@ -246,7 +373,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
 
   return (
     <Card>
-      <div ref={toolbarRef} className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-t-2xl border-b border-border bg-card/95 px-3 py-3 backdrop-blur-md sm:px-4">
+      <div ref={toolbarRef} className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-t-2xl border-b border-border bg-card px-3 py-3 sm:px-4">
         <div className="flex items-center gap-1">
           <LanguagePicker {...language} />
           {translation?.status === 'done' && <CopyButton text={translation.value} label={t('reader.translation.copy')} />}
@@ -270,11 +397,13 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           />
         </div>
       )}
-      <div role="list" aria-label={t('reader.lyrics.listLabel')}>
-        {rows.map((row) => (
+      <div ref={listRef} role="list" aria-label={t('reader.lyrics.listLabel')}>
+        {visibleRows.map(({ row, translationText, translationProvider }) => (
           <LyricsRow
             key={row.start}
             row={row}
+            translationText={translationText}
+            translationProvider={translationProvider}
             readingOptions={readingOptions}
             showRomaji={options.romaji}
             pending={pending}
@@ -286,6 +415,19 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           />
         ))}
       </div>
+      {remainingRowCount > 0 && (
+        <div ref={loadMoreSentinelRef} className="flex justify-center border-t border-border px-4 py-4">
+          <button
+            ref={showMoreButtonRef}
+            type="button"
+            onClick={handleShowMoreLines}
+            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-5 py-2 text-sm font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+          >
+            <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+            <span>{t('reader.lyrics.showMore', { remaining: remainingRowCount })}</span>
+          </button>
+        </div>
+      )}
       {translation?.status !== 'unavailable' && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 sm:px-4">
           <TranslationLinks text={text} target={language.target} />
@@ -302,7 +444,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           <span><span lang="ja">かな</span> / {t('reader.display.romaji')}</span>
           <ChevronDown className="size-4 transition group-open:rotate-180" />
         </summary>
-        {transcriptionsOpen && (
+        {transcriptionsOpen && fullTranscriptions && (
           <div className="divide-y divide-border border-t border-border">
             <TranscriptionRows
               hiragana={fullTranscriptions.hiragana}
