@@ -1,4 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test"
+import path from "node:path"
 import { ConsentRequired, WordsetAcquisition, WordsetError, normalizeLang, getWordsetCacheKey, wordsetAcquisition } from "../index"
 import { validateWordset } from "../build"
 import { wordsetAcquisition as ownedService } from "../acquisition"
@@ -7,6 +8,103 @@ import { recordConfirmation } from "../policy"
 describe("public dataset contract", () => {
     test("runtime and build validation expose the same error identity", () => {
         expect(() => validateWordset({ version: 0 })).toThrow(WordsetError)
+    })
+    test("lazy-initializes default wordsetAcquisition on first use and reuses the same instance", () => {
+        const indexPath = path.resolve(import.meta.dir, "../index.ts")
+        const probeScript = `
+import { pathToFileURL } from "node:url"
+
+const instances = []
+globalThis.__trackWordsetAcquisition = (instance) => {
+  instances.push(instance)
+}
+
+Bun.plugin({
+  name: "track-wordset-acquisition-construction",
+  setup(build) {
+    build.onLoad({ filter: /wordsets[\\\\/]acquisition\\.ts$/ }, async (args) => {
+      const source = await Bun.file(args.path).text()
+      const marker = "export class WordsetAcquisition {"
+      if (!source.includes(marker)) {
+        throw new Error("Expected WordsetAcquisition class declaration in acquisition.ts")
+      }
+      const instrumented = source.replace(
+        marker,
+        marker + "\\n  private readonly __tracked = (globalThis as { __trackWordsetAcquisition?: (instance: unknown) => void }).__trackWordsetAcquisition?.(this)",
+      )
+      const transpiler = new Bun.Transpiler({ loader: "ts" })
+      return { contents: transpiler.transformSync(instrumented), loader: "js" }
+    })
+  },
+})
+
+const { WordsetAcquisition, wordsetAcquisition } = await import(pathToFileURL(process.env.WORDSETS_INDEX_PATH).href)
+const countAfterImport = instances.length
+const isInstanceBeforeUse = wordsetAcquisition instanceof WordsetAcquisition
+const countAfterInstanceof = instances.length
+
+const firstEnState = wordsetAcquisition.state("en")
+const countAfterFirstUse = instances.length
+const firstInstance = instances[0]
+const firstInstanceIsWordsetAcquisition = firstInstance instanceof WordsetAcquisition
+
+const delegatedStateCalls = []
+const originalState = firstInstance.state.bind(firstInstance)
+firstInstance.state = (lang) => {
+  delegatedStateCalls.push(lang)
+  return originalState(lang)
+}
+
+const secondJaState = wordsetAcquisition.state("ja")
+const peekedMetadata = wordsetAcquisition.peekMetadata("en")
+const unsubscribe = wordsetAcquisition.subscribe(() => {})
+unsubscribe()
+const thirdEsState = wordsetAcquisition.state("es")
+const countAfterSubsequentUses = instances.length
+
+console.log(JSON.stringify({
+  countAfterImport,
+  isInstanceBeforeUse,
+  countAfterInstanceof,
+  countAfterFirstUse,
+  firstInstanceIsWordsetAcquisition,
+  countAfterSubsequentUses,
+  sameIdleSnapshot: firstEnState === secondJaState,
+  distinctEsSnapshot: thirdEsState !== firstEnState,
+  peekedMetadata,
+  delegatedStateCalls,
+}))
+`
+        const result = Bun.spawnSync([process.execPath, "-e", probeScript], {
+            cwd: process.cwd(),
+            env: { ...process.env, WORDSETS_INDEX_PATH: indexPath },
+            stdout: "pipe",
+            stderr: "pipe",
+        })
+        const stderr = result.stderr.toString().trim()
+        expect(result.exitCode, stderr || "Isolated probe subprocess failed").toBe(0)
+        const report = JSON.parse(result.stdout.toString()) as {
+            countAfterImport: number
+            isInstanceBeforeUse: boolean
+            countAfterInstanceof: number
+            countAfterFirstUse: number
+            firstInstanceIsWordsetAcquisition: boolean
+            countAfterSubsequentUses: number
+            sameIdleSnapshot: boolean
+            distinctEsSnapshot: boolean
+            peekedMetadata: unknown
+            delegatedStateCalls: string[]
+        }
+        expect(report.countAfterImport).toBe(0)
+        expect(report.isInstanceBeforeUse).toBe(true)
+        expect(report.countAfterInstanceof).toBe(0)
+        expect(report.countAfterFirstUse).toBe(1)
+        expect(report.firstInstanceIsWordsetAcquisition).toBe(true)
+        expect(report.countAfterSubsequentUses).toBe(1)
+        expect(report.sameIdleSnapshot).toBe(true)
+        expect(report.distinctEsSnapshot).toBe(true)
+        expect(report.peekedMetadata).toBeNull()
+        expect(report.delegatedStateCalls).toEqual(["ja", "es"])
     })
     test("one default service provides stable normalized idle snapshots", async () => {
         expect(wordsetAcquisition).toBe(ownedService)
