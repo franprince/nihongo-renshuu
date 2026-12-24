@@ -52,20 +52,61 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
   // A token shared once by chance ("THE" in a band name, "the" in an untranslated phrase) must not outvote
   // the anchors around it. Of two crossing anchors, drop the one that crosses more, then the one farther
   // from its own row; equally supported crossings are real reorders and still merge below.
-  const crosses = (a: Cut, b: Cut) => (a.source < b.source) !== (a.target < b.target)
-  const rank = (p: Cut) => [points.filter(q => crosses(p, q)).length, Math.abs(p.source - p.target)] as const
-  const worse = (a: Cut, b: Cut) => {
-    const [ac, ad] = rank(a)
-    const [bc, bd] = rank(b)
-    return ac > bc || ac === bc && ad > bd
+  const pointCount = points.length
+  const sources = new Int32Array(pointCount)
+  const targets = new Int32Array(pointCount)
+  const distances = new Int32Array(pointCount)
+  const active = new Uint8Array(pointCount)
+  const crossCount = new Int32Array(pointCount)
+  for (let i = 0; i < pointCount; i++) {
+    const point = points[i]!
+    sources[i] = point.source
+    targets[i] = point.target
+    distances[i] = Math.abs(point.source - point.target)
+    active[i] = 1
   }
-  for (let dropped = true; dropped;) {
-    const outlier = points.find(p => points.some(q => crosses(p, q) && worse(p, q)))
-    dropped = outlier !== undefined
-    if (outlier) points.splice(points.indexOf(outlier), 1)
+  for (let i = 0; i < pointCount; i++) {
+    const si = sources[i]!
+    const ti = targets[i]!
+    let count = 0
+    for (let j = 0; j < pointCount; j++) {
+      if ((si < sources[j]!) !== (ti < targets[j]!)) count++
+    }
+    crossCount[i] = count
   }
+  for (;;) {
+    let outlier = -1
+    for (let i = 0; i < pointCount; i++) {
+      if (!active[i] || !crossCount[i]) continue
+      const si = sources[i]!
+      const ti = targets[i]!
+      const ci = crossCount[i]!
+      const di = distances[i]!
+      for (let j = 0; j < pointCount; j++) {
+        if (!active[j]) continue
+        if ((si < sources[j]!) !== (ti < targets[j]!)) {
+          const cj = crossCount[j]!
+          if (ci > cj || ci === cj && di > distances[j]!) {
+            outlier = i
+            break
+          }
+        }
+      }
+      if (outlier !== -1) break
+    }
+    if (outlier === -1) break
+    active[outlier] = 0
+    const so = sources[outlier]!
+    const to = targets[outlier]!
+    for (let k = 0; k < pointCount; k++) {
+      if (active[k] && (sources[k]! < so) !== (targets[k]! < to)) {
+        crossCount[k] = crossCount[k]! - 1
+      }
+    }
+  }
+  const keptPoints = points.filter((_, i) => active[i] === 1)
   const blocks: Block[] = []
-  for (const point of points) {
+  for (const point of keptPoints) {
     const block = { start: point.source, end: point.source, from: point.target, to: point.target }
     // Overlapping or reordered evidence belongs to one contiguous span in both languages.
     while (blocks.length && (blocks.at(-1)!.end >= block.start || blocks.at(-1)!.to >= block.from)) {
@@ -137,18 +178,47 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
   section(s, source.length, t, target.length)
 
   // Local hints must not override a complete sentence that visibly crosses the proposed boundary.
-  const sourceEnds = source.map(row => endings(row.text))
-  const targetEnds = target.map(row => endings(row.text))
-  const sourceTotal = sourceEnds.reduce((sum, count) => sum + count, 0)
-  const targetTotal = targetEnds.reduce((sum, count) => sum + count, 0)
+  const sourcePrefix = new Int32Array(source.length + 1)
+  for (let i = 0; i < source.length; i++) {
+    sourcePrefix[i + 1] = sourcePrefix[i]! + endings(source[i]!.text)
+  }
+  const targetPrefix = new Int32Array(target.length + 1)
+  for (let i = 0; i < target.length; i++) {
+    targetPrefix[i + 1] = targetPrefix[i]! + endings(target[i]!.text)
+  }
+  const sourceTotal = sourcePrefix[source.length]!
+  const targetTotal = targetPrefix[target.length]!
+  const keptCount = keptPoints.length
+  const maxTargetPrefix = new Int32Array(keptCount)
+  const minTargetSuffix = new Int32Array(keptCount)
+  if (keptCount) {
+    maxTargetPrefix[0] = keptPoints[0]!.target
+    for (let i = 1; i < keptCount; i++) {
+      maxTargetPrefix[i] = Math.max(maxTargetPrefix[i - 1]!, keptPoints[i]!.target)
+    }
+    minTargetSuffix[keptCount - 1] = keptPoints[keptCount - 1]!.target
+    for (let i = keptCount - 2; i >= 0; i--) {
+      minTargetSuffix[i] = Math.min(minTargetSuffix[i + 1]!, keptPoints[i]!.target)
+    }
+  }
   const compatible = (cut: Cut) => {
     if (!cut.source && !cut.target || cut.source === source.length && cut.target === target.length) return true
-    if (points.some(point => (point.source < cut.source) !== (point.target < cut.target))) return false
+    if (keptCount) {
+      let lo = 0
+      let hi = keptCount
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (keptPoints[mid]!.source < cut.source) lo = mid + 1
+        else hi = mid
+      }
+      if (lo > 0 && maxTargetPrefix[lo - 1]! >= cut.target || lo < keptCount && minTargetSuffix[lo]! < cut.target) {
+        return false
+      }
+    }
     if (sourceTotal && targetTotal && sourceTotal === targetTotal) {
       // An unpunctuated line is no evidence of a crossing sentence; unequal counts before the cut are.
       return cut.source > 0 && cut.target > 0 && !continues(source[cut.source - 1]!, target[cut.target - 1]!) &&
-        sourceEnds.slice(0, cut.source).reduce((sum, count) => sum + count, 0) ===
-        targetEnds.slice(0, cut.target).reduce((sum, count) => sum + count, 0)
+        sourcePrefix[cut.source] === targetPrefix[cut.target]
     }
     return true
   }
