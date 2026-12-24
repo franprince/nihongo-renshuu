@@ -18,6 +18,7 @@ import type { WorkerRequest, WorkerResponse } from "../decode.worker"
 import { WordsetError } from "../errors"
 import {
   createWordsetEnvelope,
+  decodeWordsetEnvelope,
   LEGACY_STORED_WORDSET_FORMAT,
 } from "../storage"
 import { createWorkerWordsetDecoder, decodeDownloadedBytesSync, type WordsetDecoder } from "../worker-client"
@@ -831,7 +832,7 @@ describe("binary columnar wordset codec and worker transfer", () => {
     }
   }, 30000)
 
-  test("regression: warm-cache decodeEnvelope performs O(1) upfront work without full-column UTF-8 decoding and preserves word identity", async () => {
+  test("regression: warm-cache decodeEnvelope validates columns via TextDecoder without materializing words upfront and preserves word identity", async () => {
     const wordCount = 4000
     const hiraganaWords = Array.from({ length: wordCount }, (_, i) => ({
       kana: `あいう${i}`,
@@ -849,24 +850,21 @@ describe("binary columnar wordset codec and worker transfer", () => {
     const decoder = createWorkerWordsetDecoder()
 
     const originalDecode = TextDecoder.prototype.decode
-    let decodedBytesTotal = 0
     let decodeCallCount = 0
     const decodeSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
       decodeCallCount += 1
-      if (input && "byteLength" in input) {
-        decodedBytesTotal += input.byteLength
-      }
       return originalDecode.call(this, input, options)
     })
+    const createSpy = spyOn(Object, "create")
 
     try {
       const opened = await decoder.decodeEnvelope(envelope)
       expect(opened.hiraganaWords.length).toBe(wordCount)
       expect(opened.katakanaWords.length).toBe(1)
 
-      // Only the 64-byte checksum should be decoded upfront; no string column decode!
-      expect(decodeCallCount).toBe(1)
-      expect(decodedBytesTotal).toBe(64)
+      // O(1) upfront TextDecoder calls (1 checksum + 3 string columns) and zero upfront word allocations.
+      expect(decodeCallCount).toBe(4)
+      expect(createSpy).not.toHaveBeenCalled()
 
       // Accessing a single word decodes only that word's slices and memoizes identity for WeakMap caching.
       decodeCallCount = 0
@@ -875,12 +873,14 @@ describe("binary columnar wordset codec and worker transfer", () => {
       expect(firstRead.meaning).toBe("meaning-1234")
       expect(firstRead.kanji).toBe("漢字1234")
       expect(decodeCallCount).toBe(3) // kana + meaning + kanji
+      expect(createSpy).toHaveBeenCalledTimes(1)
 
       decodeCallCount = 0
       const secondRead = opened.hiraganaWords[1234]!
       expect(secondRead).toBe(firstRead)
       expect(decodeCallCount).toBe(0)
     } finally {
+      createSpy.mockRestore()
       decodeSpy.mockRestore()
       decoder.terminate()
     }
@@ -2043,18 +2043,89 @@ describe("binary columnar wordset codec and worker transfer", () => {
     expect(rejectedCases).toBeGreaterThan(200)
   })
 
-  test("regression: string column validator shares a single UTF-8 validation implementation with SWAR ASCII fast path", async () => {
-    const source = await Bun.file("src/lib/japanese/wordsets/compact.ts").text()
-    const countMatches = (pattern: RegExp) => [...source.matchAll(pattern)].length
+  test("regression: lazy binary reader validates string columns with the existing TextDecoder rather than a manual UTF-8 validator", async () => {
+    const checksum = "a".repeat(64)
+    for (const nulEmbed of ["", "\0"] as const) {
+      const sample = {
+        version: 2,
+        assetChecksum: checksum,
+        hiraganaWords: [
+          { kana: `あ${nulEmbed}`, type: "hiragana" as const, meaning: `m1${nulEmbed}`, kanji: `亜${nulEmbed}` },
+          { kana: "い", type: "hiragana" as const, meaning: "m2", kanji: "伊" },
+        ],
+        katakanaWords: [
+          { kana: "ア", type: "katakana" as const, meaning: "m3", kanji: "阿" },
+        ],
+      }
+      const bytes = encodeBinaryWordset(sample)
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      const expectedColumnBytes = view.getUint32(36, true) + view.getUint32(40, true) + view.getUint32(44, true)
+      const envelope = createWordsetEnvelope(sample, bytes)
 
-    // Multi-byte UTF-8 and whitespace checks must live in one shared helper rather than
-    // being duplicated across the NUL-separated and non-NUL-separated branches.
-    expect(countMatches(/!isThreeByteWhitespace\(/g)).toBe(1)
-    expect(countMatches(/b0 === 0xe0/g)).toBe(1)
-    expect(countMatches(/b0 === 0xed/g)).toBe(1)
-    expect(countMatches(/b0 >= 0xf0 && b0 <= 0xf4/g)).toBe(1)
-    // Preserve the 4-byte SWAR ASCII fast path.
-    expect(countMatches(/0x80808080/g)).toBeGreaterThanOrEqual(1)
+      const originalDecode = TextDecoder.prototype.decode
+      let decodedBytes = 0
+      let callCount = 0
+      const spy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+        callCount += 1
+        if (input && "byteLength" in input) {
+          decodedBytes += input.byteLength
+        }
+        return originalDecode.call(this, input, options)
+      })
+
+      try {
+        // Cache envelope integrity check must validate all string columns via TextDecoder.
+        decodeWordsetEnvelope(envelope)
+        expect(callCount).toBeGreaterThanOrEqual(4)
+        expect(decodedBytes).toBe(64 + expectedColumnBytes)
+
+        // Downloaded binary integrity check must also validate all string columns via TextDecoder.
+        callCount = 0
+        decodedBytes = 0
+        decodeDownloadedBytesSync(bytes, {
+          version: sample.version,
+          checksum,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+        })
+        expect(callCount).toBeGreaterThanOrEqual(4)
+        expect(decodedBytes).toBe(64 + expectedColumnBytes)
+      } finally {
+        spy.mockRestore()
+      }
+
+      // If TextDecoder rejects a string column (fatal UTF-8 error), both cache and download checks must reject with WordsetError("validation").
+      let seenCalls = 0
+      const failSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+        seenCalls += 1
+        // Allow the 64-byte checksum decode (call 1), fail on the first string column decode (call 2).
+        if (seenCalls === 2) {
+          throw new TypeError("The encoded data was not valid for encoding utf-8")
+        }
+        return originalDecode.call(this, input, options)
+      })
+      try {
+        expect(() => decodeWordsetEnvelope(envelope)).toThrow(WordsetError)
+        seenCalls = 0
+        expect(() => decodeDownloadedBytesSync(bytes, {
+          version: sample.version,
+          checksum,
+          format: COMPACT_WORDSET_BINARY_FORMAT,
+        })).toThrow(WordsetError)
+      } finally {
+        failSpy.mockRestore()
+      }
+    }
+
+    // Static check: compact.ts must not contain a manual UTF-8 validator replacing TextDecoder.
+    const source = await Bun.file("src/lib/japanese/wordsets/compact.ts").text()
+    expect(source).not.toMatch(/\bvalidateUtf8Range\b/)
+    expect(source).not.toMatch(/\bisThreeByteWhitespace\b/)
+    expect(source).not.toMatch(/b0 === 0xe0/)
+    expect(source).not.toMatch(/b0 === 0xed/)
+    expect(source).not.toMatch(/b0 >= 0xf0 && b0 <= 0xf4/)
+    const validateBlockMatch = source.match(/function validateStringColumn\([\s\S]*?\n\}/)
+    expect(validateBlockMatch).not.toBeNull()
+    expect(validateBlockMatch![0]).toContain("decodeUtf8(")
   })
 
   test("regression: full-column and sliced binary readers share a single decodeStringColumn implementation", async () => {
