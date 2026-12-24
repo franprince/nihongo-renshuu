@@ -26,6 +26,7 @@ import { resolveKanjiMeaning } from "@/lib/japanese/kanji"
 import type { WordQuestion } from "@/lib/japanese/words"
 import { normalizeLang } from "@/lib/japanese/wordsets"
 import type { KanjiEntry } from "@/types/japanese"
+import { ensureNotebookExtendedCjkFonts } from "@/lib/theme"
 import { cn } from "@/lib/core"
 
 type SourceFilter = "all" | ReviewItemSource
@@ -118,6 +119,15 @@ export function ReviewDeckManagerDialog({
   const activeDeck = activeKind === "words" ? wordsDeck : kanjiDeck
   const activeItems = activeDeck.items
   const activeStorageError = activeDeck.storageError
+  const hasRelevantKanji =
+    (kind !== "kanji" && wordsDeck.items.some((item) => Boolean(item.question.word?.kanji))) ||
+    (kind !== "words" && kanjiDeck.items.some((item) => Boolean(item.question.char)))
+
+  useEffect(() => {
+    if (open && hasRelevantKanji) {
+      ensureNotebookExtendedCjkFonts()
+    }
+  }, [open, hasRelevantKanji])
   const totalCount = activeItems.length
   const savedCount = activeItems.filter((item) => item.source === "saved").length
   const missedCount = activeItems.filter((item) => item.source === "missed").length
