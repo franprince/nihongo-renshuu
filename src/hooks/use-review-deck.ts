@@ -10,6 +10,7 @@ import {
   reviewItemKey,
   saveReviewItem,
   toggleReviewItem,
+  type ReviewDeckChangeDetail,
   type ReviewDeckItem,
   type ReviewDeckKind,
   type ReviewDeckMutationResult,
@@ -72,6 +73,15 @@ function setDeckStorageError(kind: ReviewDeckKind, error: ReviewDeckStorageError
   emitStoreListeners(store)
 }
 
+function buildStoreSnapshot<Kind extends ReviewDeckKind>(
+  raw: string,
+  items: readonly ReviewDeckItem<Kind>[],
+): DeckSnapshot<Kind> {
+  const keys = new Set(items.map((item) => item.key))
+  const questions = items.map((item) => item.question)
+  return { raw, items, keys, questions, storageError: null }
+}
+
 function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): DeckSnapshot<Kind> {
   if (typeof window === "undefined") {
     return emptyDeckSnapshot(store.kind)
@@ -94,9 +104,7 @@ function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>):
     return store.snapshot
   }
   const items = parseReviewDeck(store.kind, raw)
-  const keys = new Set(items.map((item) => item.key))
-  const questions = items.map((item) => item.question)
-  store.snapshot = { raw, items, keys, questions, storageError: null }
+  store.snapshot = buildStoreSnapshot(raw, items)
   return store.snapshot
 }
 
@@ -120,8 +128,18 @@ function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kin
       }
     },
     onCustom: (event: Event) => {
-      const detail = (event as CustomEvent<ReviewDeckKind>).detail
+      const detail = (event as CustomEvent<ReviewDeckKind | ReviewDeckChangeDetail<Kind> | undefined>).detail
       if (!detail || detail === store.kind) {
+        notifyStoreListeners(store)
+        return
+      }
+      if (typeof detail === "object" && detail.kind === store.kind) {
+        if (typeof detail.raw === "string" && Array.isArray(detail.items)) {
+          if (store.snapshot.raw === detail.raw) return
+          store.snapshot = buildStoreSnapshot(detail.raw, detail.items.slice())
+          emitStoreListeners(store)
+          return
+        }
         notifyStoreListeners(store)
       }
     },
@@ -279,6 +297,19 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
   const removeMissed = useCallback(
     (keyOrQuestion: string | DeckQuestion): ReviewDeckMutationResult => {
       if (!kind) return { items: [], persisted: false }
+      const store = getDeckStore(kind)
+      if (store.attached) {
+        const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
+        if (!key) {
+          return { items: store.snapshot.items.slice(), persisted: false }
+        }
+        const hasMissed =
+          store.snapshot.keys.has(key) &&
+          store.snapshot.items.some((item) => item.key === key && item.source === "missed")
+        if (!hasMissed) {
+          return { items: store.snapshot.items.slice(), persisted: true, wrote: false }
+        }
+      }
       return applyMutationResult(kind, removeReviewItem(kind, keyOrQuestion, "missed"), false)
     },
     [kind],

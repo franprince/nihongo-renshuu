@@ -14,7 +14,7 @@ import {
   toggleReviewItem,
 } from "../review-deck"
 import { createKanjiReviewEntry, createWordReviewQuestion } from "../review-deck-analyzer"
-import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
+import { mockLocalStorageGetItem, mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { WordQuestion } from "@/lib/japanese/words"
 import type { KanjiEntry } from "@/types/japanese"
 
@@ -213,6 +213,109 @@ describe("review-deck storage", () => {
         failMock.restore()
         window.removeEventListener("nihongo-review-deck-updated", onDeckChange)
       }
+    }
+  })
+
+  it("caches parsed 100-item decks by raw storage string so warm reads and mutations execute 0 JSON.parse calls", () => {
+    for (let i = 0; i < MAX_REVIEW_DECK_ITEMS; i++) {
+      saveReviewItem("words", wordQuestion(`ことば${i}`, `kotoba${i}`, `詞${i}`), i % 2 === 0 ? "saved" : "missed", i)
+    }
+
+    const getMock = mockLocalStorageGetItem()
+    const parseSpy = spyOn(JSON, "parse")
+    try {
+      // Warm read hits the cache populated by the last write
+      const warmItems = readReviewDeck("words")
+      expect(warmItems).toHaveLength(MAX_REVIEW_DECK_ITEMS)
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Caller mutations to the returned array must not corrupt the module cache
+      warmItems.pop()
+      expect(readReviewDeck("words")).toHaveLength(MAX_REVIEW_DECK_ITEMS)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Warm save triggers 1 getItem and 0 JSON.parse
+      getMock.reset()
+      parseSpy.mockClear()
+      const extra = wordQuestion("あたらしい", "atarashii", "新しい")
+      expect(saveReviewItem("words", extra, "missed", 1000).persisted).toBe(true)
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Warm remove triggers 1 getItem and 0 JSON.parse
+      getMock.reset()
+      parseSpy.mockClear()
+      expect(removeReviewItem("words", extra).persisted).toBe(true)
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Warm toggle (add + remove) triggers 1 getItem and 0 JSON.parse per toggle
+      getMock.reset()
+      parseSpy.mockClear()
+      expect(toggleReviewItem("words", extra, "saved", 1001).saved).toBe(true)
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      getMock.reset()
+      parseSpy.mockClear()
+      expect(toggleReviewItem("words", extra, "saved", 1002).saved).toBe(false)
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+    } finally {
+      getMock.restore()
+      parseSpy.mockRestore()
+    }
+  })
+
+  it("invalidates the parse cache immediately on out-of-band localStorage writes, clears, or read errors", () => {
+    const q1 = wordQuestion("としょかん", "toshokan", "図書館")
+    const q2 = wordQuestion("つき", "tsuki", "月")
+    saveReviewItem("words", q1, "saved", 100)
+
+    // Direct localStorage overwrite in the same tab is detected on the next read
+    const externalPayload = JSON.stringify({
+      version: 1,
+      items: [{ key: "hiragana:つき:月", source: "missed", addedAt: 200, question: q2 }],
+    })
+    localStorage.setItem(reviewDeckKey("words"), externalPayload)
+
+    const parseSpy = spyOn(JSON, "parse")
+    try {
+      const refreshed = readReviewDeck("words")
+      expect(refreshed.map((item) => item.key)).toEqual(["hiragana:つき:月"])
+      expect(parseSpy).toHaveBeenCalledTimes(1)
+
+      // Second read with unchanged raw hits the cache
+      parseSpy.mockClear()
+      expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:つき:月"])
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Direct localStorage.clear() invalidates the cache immediately
+      localStorage.clear()
+      expect(readReviewDeck("words")).toEqual([])
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+    } finally {
+      parseSpy.mockRestore()
+    }
+
+    // Storage read error invalidates cache so recovery reparses cleanly
+    saveReviewItem("words", q1, "saved", 300)
+    const getMock = mockLocalStorageGetItem(() => {
+      throw new Error("blocked")
+    })
+    try {
+      expect(readReviewDeck("words")).toEqual([])
+    } finally {
+      getMock.restore()
+    }
+
+    const recoveryParseSpy = spyOn(JSON, "parse")
+    try {
+      expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+      expect(recoveryParseSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      recoveryParseSpy.mockRestore()
     }
   })
 })

@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import { act, renderHook } from "@testing-library/react"
 import { useReviewDeck } from "../use-review-deck"
-import { readReviewDeck } from "@/lib/review-deck"
+import { MAX_REVIEW_DECK_ITEMS, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey } from "@/lib/review-deck"
 import type { WordQuestion } from "@/lib/japanese/words"
-import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
+import { mockLocalStorageGetItem, mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 
 afterEach(() => {
   localStorage.clear()
@@ -117,5 +117,100 @@ describe("useReviewDeck", () => {
     } finally {
       failMock.restore()
     }
+  })
+
+  it("short-circuits removeMissed for non-missed items and avoids JSON.parse on warm 100-item mutations", () => {
+    const { result } = renderHook(() => useReviewDeck("words"))
+
+    act(() => {
+      for (let i = 0; i < MAX_REVIEW_DECK_ITEMS; i++) {
+        result.current.save(
+          wordQuestion(`ことば${i}`, `kotoba${i}`, `word ${i}`),
+          i % 2 === 0 ? "saved" : "missed",
+        )
+      }
+    })
+    expect(result.current.count).toBe(MAX_REVIEW_DECK_ITEMS)
+
+    const savedItem = wordQuestion("ことば0", "kotoba0", "word 0")
+    const missedItem = wordQuestion("ことば1", "kotoba1", "word 1")
+    const absentItem = wordQuestion("みとうろく", "mitouroku", "unregistered")
+    const extraItem = wordQuestion("あたらしい", "atarashii", "new")
+
+    const getMock = mockLocalStorageGetItem()
+    const parseSpy = spyOn(JSON, "parse")
+    try {
+      // No-op removeMissed on absent item -> 0 getItem, 0 JSON.parse
+      act(() => {
+        expect(result.current.removeMissed(absentItem)).toMatchObject({ persisted: true, wrote: false })
+      })
+      expect(getMock.calls).toHaveLength(0)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // No-op removeMissed on manually saved item -> 0 getItem, 0 JSON.parse
+      act(() => {
+        expect(result.current.removeMissed(savedItem)).toMatchObject({ persisted: true, wrote: false })
+      })
+      expect(getMock.calls).toHaveLength(0)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Real removeMissed on missed item -> 1 getItem, 0 JSON.parse
+      act(() => {
+        expect(result.current.removeMissed(missedItem)).toMatchObject({ persisted: true })
+      })
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+      expect(result.current.count).toBe(MAX_REVIEW_DECK_ITEMS - 1)
+
+      // Warm save -> 1 getItem, 0 JSON.parse
+      getMock.reset()
+      parseSpy.mockClear()
+      act(() => {
+        expect(result.current.save(extraItem, "missed").persisted).toBe(true)
+      })
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Warm remove -> 1 getItem, 0 JSON.parse
+      getMock.reset()
+      parseSpy.mockClear()
+      act(() => {
+        expect(result.current.remove(extraItem).persisted).toBe(true)
+      })
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Warm toggle -> 1 getItem, 0 JSON.parse
+      getMock.reset()
+      parseSpy.mockClear()
+      act(() => {
+        expect(result.current.toggle(extraItem, "saved").saved).toBe(true)
+      })
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+    } finally {
+      getMock.restore()
+      parseSpy.mockRestore()
+    }
+  })
+
+  it("still syncs mounted stores when a legacy kind-only REVIEW_DECK_EVENT is dispatched", () => {
+    const { result } = renderHook(() => useReviewDeck("words"))
+    expect(result.current.count).toBe(0)
+
+    const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
+    localStorage.setItem(
+      reviewDeckKey("words"),
+      JSON.stringify({
+        version: 1,
+        items: [{ key: "hiragana:れんしゅう:", source: "saved", addedAt: 1, question: q1 }],
+      }),
+    )
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: "words" }))
+    })
+    expect(result.current.count).toBe(1)
+    expect(result.current.items[0]?.key).toBe("hiragana:れんしゅう:")
   })
 })
