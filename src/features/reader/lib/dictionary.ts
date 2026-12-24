@@ -4,6 +4,7 @@ import {
   type DictionaryWorkerDecoderOptions,
   type RawWord,
 } from './dictionary-worker-client'
+import { clearRomajiCache } from './japanese'
 
 type Sense = { pos: string[]; glosses: string[]; notes: string[] }
 export type Word = {
@@ -330,6 +331,8 @@ export function resetDictionary(): void {
   core = undefined
   restCount = undefined
   strokeBuckets.clear()
+  wordClassesCache = new WeakMap<Word, Set<WordClass>>()
+  clearRomajiCache()
 }
 
 export function getStrokes(char: string): Promise<string[] | undefined> {
@@ -351,14 +354,20 @@ export type WordClass =
   | 'noun' | 'verb' | 'adjective' | 'adverb' | 'particle' | 'auxiliary' | 'conjunction'
   | 'interjection' | 'prenoun' | 'prefix' | 'suffix' | 'expression'
 
-function classesOf(word: Word): Set<WordClass> {
+const NOUN_POS = /noun|numeric|counter|na-adjective|no-adjective|pronoun/
+let wordClassesCache = new WeakMap<Word, Set<WordClass>>()
+
+/** Returns the coarse word classes for a dictionary entry, cached per Word. */
+export function classesOf(word: Word): Set<WordClass> {
+  const cached = wordClassesCache.get(word)
+  if (cached) return cached
   const out = new Set<WordClass>()
   for (const s of word.senses) {
     for (const p of s.pos) {
       if (p.includes('auxiliary')) out.add('auxiliary')
       else if (p.includes('verb') && !p.startsWith('adverb')) out.add('verb')
       if (p === 'i-adjective' || p.startsWith('i-adjective')) out.add('adjective')
-      if (/noun|numeric|counter|na-adjective|no-adjective|pronoun/.test(p) && !p.includes('pre-noun')) out.add('noun')
+      if (NOUN_POS.test(p) && !p.includes('pre-noun')) out.add('noun')
       if (p.startsWith('adverb')) out.add('adverb')
       if (p === 'particle') out.add('particle')
       if (p === 'conjunction') out.add('conjunction')
@@ -370,11 +379,13 @@ function classesOf(word: Word): Set<WordClass> {
       if (p === 'copula') out.add('auxiliary')
     }
   }
+  wordClassesCache.set(word, out)
   return out
 }
 
 /** Orders dictionary entries for a token: matching word class, then reading, then commonness. */
 export function rankEntries(entries: Word[], wanted: { reading?: string; cls?: WordClass; form: string }): Word[] {
+  if (entries.length <= 1) return entries.slice()
   const score = (w: Word) => {
     let s = 0
     if (wanted.cls && classesOf(w).has(wanted.cls)) s += 4
