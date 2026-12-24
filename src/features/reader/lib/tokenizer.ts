@@ -1,5 +1,8 @@
 import type { IpadicFeatures } from 'kuromoji'
 import type { Phrase } from './convert'
+import { getReaderDictHash, setReaderDictHash } from './dict-hash'
+
+export { setReaderDictHash } from './dict-hash'
 
 // kuromoji runs in a worker: building its dictionary takes a moment and
 // would otherwise block typing. The worker also converts kana to kanji for the input method.
@@ -39,7 +42,7 @@ export function setTokenizerTimeoutForTests(ms?: number) {
 
 /** Terminates and clears the cached worker (for tests). */
 export function resetTokenizerForTests() {
-  configuredDictHash = undefined
+  setReaderDictHash(undefined)
   failWorker(new Error('Text analyzer worker reset'))
 }
 
@@ -63,20 +66,6 @@ function getWorker(): Worker {
     }
   }
   return worker
-}
-
-const DICT_HASH_RE = /^[a-f0-9]{8,64}$/i
-let configuredDictHash: string | undefined
-
-/** Configures the pre-resolved Kuromoji dictionary hash for the worker. */
-export function setReaderDictHash(hash?: string) {
-  configuredDictHash = typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
-}
-
-function getReaderDictHash(): string | undefined {
-  if (configuredDictHash) return configuredDictHash
-  const hash = process.env.NEXT_PUBLIC_READER_DICT_HASH
-  return typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
 }
 
 function send(

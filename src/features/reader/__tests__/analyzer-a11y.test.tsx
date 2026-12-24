@@ -164,6 +164,59 @@ describe('JapaneseTextarea accessibility', () => {
     expect(listbox.contains(nextButton)).toBe(false)
     expect(listbox.closest('.ime-candidates')?.contains(prevButton)).toBe(true)
   })
+
+  it('preserves textarea element, focus, caret position, and typed text when toggling IME on and off', async () => {
+    const user = userEvent.setup()
+    function ToggleHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('abc')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme((prev) => !prev)
+              ref.current?.focus()
+            }}
+          >
+            Toggle IME
+          </button>
+        </>
+      )
+    }
+
+    render(<ToggleHarness />)
+    const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+    textarea.focus()
+    textarea.setSelectionRange(3, 3)
+    expect(document.activeElement).toBe(textarea)
+
+    await user.click(screen.getByRole('button', { name: 'Toggle IME' }))
+    const combobox = screen.getByRole('combobox', { name: 'Japanese text' }) as HTMLTextAreaElement
+    expect(combobox).toBe(textarea)
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.selectionStart).toBe(3)
+    expect(textarea.selectionEnd).toBe(3)
+
+    await user.type(textarea, 'ka')
+    expect(textarea).toHaveValue('abcか')
+
+    await user.click(screen.getByRole('button', { name: 'Toggle IME' }))
+    const plain = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+    expect(plain).toBe(textarea)
+    expect(document.activeElement).toBe(textarea)
+    expect(plain).toHaveValue('abcか')
+    expect(plain).not.toHaveAttribute('role')
+    expect(plain).not.toHaveAttribute('aria-expanded')
+  })
 })
 
 describe('LanguagePicker accessibility and focus', () => {

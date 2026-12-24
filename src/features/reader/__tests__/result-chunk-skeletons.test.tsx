@@ -84,12 +84,15 @@ describe('ReaderApp dynamic result view loading fallbacks and preloading', () =>
       'LyricsView',
       'SegmentCard',
       'SentenceView',
+      'StudyBridgeBar',
       'Transcriptions',
     ])
 
     for (const call of dynamicCalls) {
       expect(call.hasSsrFalse, `${call.name} must preserve ssr: false`).toBe(true)
-      expect(call.hasLoadingFallback, `${call.name} must define a loading fallback`).toBe(true)
+      if (call.name !== 'StudyBridgeBar') {
+        expect(call.hasLoadingFallback, `${call.name} must define a loading fallback`).toBe(true)
+      }
     }
   })
 

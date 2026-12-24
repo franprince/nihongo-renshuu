@@ -205,12 +205,32 @@ describe("RootLayout and WordsLayout scoping", () => {
     expect(readerAppImports).not.toContain("./components/KanjiDetails")
     expect(readerAppImports).not.toContain("./components/LyricsView")
     expect(readerAppImports).not.toContain("./components/SentenceView")
+    expect(readerAppImports).not.toContain("./components/StudyBridgeBar")
     expect(readerAppImports).not.toContain("./components/WordCard")
     expect(readerAppImports).not.toContain("./lib/analyze")
+    expect(readerAppImports).not.toContain("./lib/dictionary")
     expect(readerAppImports).not.toContain("./lib/glyph-normalize")
     expect(readerAppImports).not.toContain("./lib/glyph-map")
+    expect(readerAppImports).not.toContain("./lib/japanese")
+    expect(readerAppImports).not.toContain("./lib/romaji")
     expect(readerAppImports).not.toContain("./lib/spotify")
+    expect(readerAppImports).not.toContain("./lib/tokenizer")
     expect(readerAppImports).not.toContain("./lib/translate")
+    expect(readerAppImports).not.toContain("wanakana")
+
+    const japaneseTextareaImports = parseStaticValueImports("src/features/reader/components/JapaneseTextarea.tsx")
+    expect(japaneseTextareaImports).not.toContain("wanakana")
+    expect(japaneseTextareaImports).not.toContain("../lib/ime")
+    expect(japaneseTextareaImports).not.toContain("../lib/tokenizer")
+    expect(japaneseTextareaImports).not.toContain("../lib/japanese")
+    expect(japaneseTextareaImports).not.toContain("../lib/romaji")
+    expect(japaneseTextareaImports).not.toContain("./JapaneseTextareaIme")
+
+    const dictHashHydratorImports = parseStaticValueImports("src/features/reader/components/ReaderDictHashHydrator.tsx")
+    expect(dictHashHydratorImports).not.toContain("../lib/tokenizer")
+
+    const japaneseScriptImports = parseStaticValueImports("src/features/reader/lib/japanese-script.ts")
+    expect(japaneseScriptImports).not.toContain("wanakana")
 
     const japaneseLibImports = parseStaticValueImports("src/features/reader/lib/japanese.ts")
     expect(japaneseLibImports).not.toContain("./glyph-map")
@@ -268,6 +288,23 @@ describe("RootLayout and WordsLayout scoping", () => {
     }
 
     expect(leaks).toEqual([])
+  })
+
+  it("does not transitively reach deferred dictionary, IME, tokenizer, wanakana, or StudyBridgeBar modules from app/analyzer", () => {
+    const forbiddenAnalyzerRuntime = new Set([
+      "src/features/reader/lib/dictionary.ts",
+      "src/features/reader/lib/dictionary-worker-client.ts",
+      "src/features/reader/lib/ime.ts",
+      "src/features/reader/lib/tokenizer.ts",
+      "src/features/reader/lib/romaji.ts",
+      "src/features/reader/components/JapaneseTextareaIme.tsx",
+      "src/features/reader/components/StudyBridgeBar.tsx",
+    ])
+
+    const analyzerEntries = collectNonTestSourceFiles("app/analyzer")
+    expect(analyzerEntries.length).toBeGreaterThan(0)
+    const leakPath = findTransitiveValueImportPath(analyzerEntries, forbiddenAnalyzerRuntime)
+    expect(leakPath).toBeNull()
   })
 
   it("renders children without mounting Toaster initially, and mounts a theme-synced Toaster on wordset update events", async () => {
