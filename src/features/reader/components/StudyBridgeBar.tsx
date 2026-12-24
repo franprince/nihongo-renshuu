@@ -372,9 +372,21 @@ export function StudyBridgeBar({
 
     if (target) {
       focusedInlineControlRef.current = target === backLinkRef.current ? "back" : dockControl
-      target.focus({ preventScroll: true })
+      const inlineRect = inlineSectionRef.current?.getBoundingClientRect()
+      const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 0
+      const isInlineBarVisible =
+        !isScrolledPastInline &&
+        (!inlineRect ||
+          inlineRect.height <= 0 ||
+          viewportHeight <= 0 ||
+          (inlineRect.bottom > 0 && inlineRect.top < viewportHeight))
+      if (isInlineBarVisible) {
+        target.focus({ preventScroll: true })
+      } else {
+        target.focus()
+      }
     }
-  }, [showFloatingDock, hasInlineBar])
+  }, [showFloatingDock, hasInlineBar, isScrolledPastInline])
 
   if (!hasInlineBar && !managerMounted) return null
 

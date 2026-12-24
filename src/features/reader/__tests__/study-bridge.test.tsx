@@ -1,6 +1,7 @@
 import { Profiler, useState } from "react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { canFocusElement } from "@/lib/a11y/focus"
@@ -1854,6 +1855,208 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       expect(scrollIntoViewMock).toHaveBeenCalledTimes(1)
       expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" })
     } finally {
+      globalThis.IntersectionObserver = originalObserver
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight })
+      document.documentElement.style.removeProperty("--study-dock-offset")
+    }
+  })
+
+  it("scrolls the off-screen back link into view when dismissing a dock storage error via keyboard with an empty deck and fromModule, while preserving preventScroll when undocking with a visible inline bar", async () => {
+    const observersByTarget = new Map<
+      Element,
+      { callback: IntersectionObserverCallback; observer: IntersectionObserver }
+    >()
+    const originalObserver = globalThis.IntersectionObserver
+    const originalInnerHeight = window.innerHeight
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ""
+      readonly thresholds = [0]
+      private readonly cb: IntersectionObserverCallback
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb
+      }
+      observe(target: Element) {
+        observersByTarget.set(target, { callback: this.cb, observer: this })
+      }
+      unobserve(target: Element) {
+        observersByTarget.delete(target)
+      }
+      disconnect() {
+        for (const [el, entry] of observersByTarget.entries()) {
+          if (entry.observer === this) observersByTarget.delete(el)
+        }
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    globalThis.IntersectionObserver = MockIntersectionObserver
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 })
+
+    const triggerIntersection = (target: Element, isIntersecting: boolean, bottom: number) => {
+      const entry = observersByTarget.get(target)
+      act(() => {
+        entry?.callback(
+          [
+            {
+              target,
+              isIntersecting,
+              intersectionRatio: isIntersecting ? 1 : 0,
+              boundingClientRect: {
+                top: bottom - 48,
+                bottom,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 48,
+                x: 0,
+                y: bottom - 48,
+                toJSON: () => ({}),
+              },
+              rootBounds: {
+                top: 0,
+                bottom: 800,
+                left: 0,
+                right: 1280,
+                width: 1280,
+                height: 800,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              intersectionRect: {
+                top: 0,
+                bottom: 0,
+                left: 0,
+                right: 0,
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+              },
+              time: 0,
+            },
+          ],
+          entry.observer,
+        )
+      })
+    }
+
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+
+    try {
+      const user = userEvent.setup()
+      render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <main id="main-content" tabIndex={-1}>
+              <StudyBridgeBar fromModule="words" />
+              <EntryCard word={sampleWord} onKanji={() => {}} />
+            </main>
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      // 1. Trigger storage error with an empty deck and fromModule="words", then dock while scrolled down
+      const inlineBar = screen.getByTestId("study-bridge-bar")
+      const backLink = within(inlineBar).getByRole("link", { name: /Back to Words Practice/i })
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      inlineBar.getBoundingClientRect = () => ({
+        top: -168,
+        bottom: -120,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 48,
+        x: 0,
+        y: -168,
+        toJSON: () => ({}),
+      })
+      triggerIntersection(inlineBar, false, -120)
+
+      const dock = await screen.findByTestId("study-bridge-dock")
+      expect(inlineBar.hasAttribute("inert")).toBe(true)
+      const dockDismissBtn = within(dock).getByRole("button", { name: "Dismiss storage warning" })
+
+      const originalBackFocus = backLink.focus.bind(backLink)
+      const backFocusCalls: Array<FocusOptions | undefined> = []
+      Object.defineProperty(backLink, "focus", {
+        configurable: true,
+        value: (options?: FocusOptions) => {
+          backFocusCalls.push(options)
+          originalBackFocus(options)
+        },
+      })
+
+      act(() => {
+        dockDismissBtn.focus()
+      })
+      expect(document.activeElement === dockDismissBtn).toBe(true)
+
+      // Dismiss with keyboard -> dock disappears and focus moves to the off-screen back link without preventScroll
+      await user.keyboard("{Enter}")
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+        expect(document.activeElement === backLink).toBe(true)
+      })
+      expect(inlineBar.hasAttribute("inert")).toBe(false)
+      expect(inlineBar.getAttribute("aria-hidden")).toBeNull()
+      expect(backFocusCalls.length).toBeGreaterThan(0)
+      expect(backFocusCalls.at(-1)?.preventScroll).not.toBe(true)
+
+      // 2. Contrast: when undocking because the user scrolled back up and the inline bar IS visible,
+      // focus transfer to the inline control MUST preserve preventScroll: true
+      setMock.restore()
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
+      triggerIntersection(inlineBar, false, -120)
+      const dockWithItem = await screen.findByTestId("study-bridge-dock")
+      const dockManageBtn = within(dockWithItem).getByRole("button", { name: "Manage" })
+
+      const originalManageFocus = inlineManageBtn.focus.bind(inlineManageBtn)
+      const manageFocusCalls: Array<FocusOptions | undefined> = []
+      Object.defineProperty(inlineManageBtn, "focus", {
+        configurable: true,
+        value: (options?: FocusOptions) => {
+          manageFocusCalls.push(options)
+          originalManageFocus(options)
+        },
+      })
+
+      act(() => {
+        dockManageBtn.focus()
+      })
+      expect(document.activeElement === dockManageBtn).toBe(true)
+
+      inlineBar.getBoundingClientRect = () => ({
+        top: 72,
+        bottom: 120,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 48,
+        x: 0,
+        y: 72,
+        toJSON: () => ({}),
+      })
+      triggerIntersection(inlineBar, true, 120)
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+        expect(document.activeElement === inlineManageBtn).toBe(true)
+      })
+      expect(manageFocusCalls.at(-1)).toEqual({ preventScroll: true })
+    } finally {
+      setMock.restore()
       globalThis.IntersectionObserver = originalObserver
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight })
       document.documentElement.style.removeProperty("--study-dock-offset")
