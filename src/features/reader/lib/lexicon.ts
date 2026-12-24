@@ -95,7 +95,282 @@ const DEFAULT_CHUNK_SIZE = 16_384
 const utf8Encoder = new TextEncoder()
 const NOUN_POS_BYTES = utf8Encoder.encode('名詞')
 const GENERAL_SUB_BYTES = utf8Encoder.encode('一般')
-const PROPER_NOUN_BYTES = utf8Encoder.encode('固有名詞')
+
+// Compact binary reading index format ("NRLX" v1):
+// Header (32 bytes, little-endian uint32):
+//   0..3:   magic "NRLX" (0x4e, 0x52, 0x4c, 0x58)
+//   4..7:   version (1)
+//   8..11:  readingCount (R)
+//   12..15: postingCount (P)
+//   16..19: nounId (byte offset into token_info_dictionary.dictionary, or NO_NOUN_ID)
+//   20..23: readingsByteLength (B)
+//   24..31: reserved (0, 0)
+// Sections (all Uint32Array sections are 4-byte aligned, followed by UTF-8 reading bytes):
+//   readingOffsets: Uint32Array(R + 1) at offset 32
+//   postingOffsets: Uint32Array(R + 1) at offset 32 + (R + 1) * 4
+//   postings:       Uint32Array(P)     at offset 32 + (R + 1) * 8
+//   readingsBytes:  Uint8Array(B)      at offset 32 + (R + 1) * 8 + P * 4
+const INDEX_MAGIC_0 = 0x4e // 'N'
+const INDEX_MAGIC_1 = 0x52 // 'R'
+const INDEX_MAGIC_2 = 0x4c // 'L'
+const INDEX_MAGIC_3 = 0x58 // 'X'
+const INDEX_VERSION = 1
+const INDEX_HEADER_BYTES = 32
+const NO_NOUN_ID = 0xffffffff
+const LOOKUP_SCRATCH_BYTES = 256
+
+function isArrayBuffer(value: unknown): value is ArrayBuffer {
+  return (
+    value instanceof ArrayBuffer ||
+    (typeof value === 'object' && value !== null && Object.prototype.toString.call(value) === '[object ArrayBuffer]')
+  )
+}
+
+function compareUtf8Bytes(a: Uint8Array, b: Uint8Array): number {
+  const len = Math.min(a.length, b.length)
+  for (let i = 0; i < len; i++) {
+    const diff = a[i]! - b[i]!
+    if (diff !== 0) return diff
+  }
+  return a.length - b.length
+}
+
+function compareByteSlices(
+  bytes: Uint8Array,
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): number {
+  const aLen = aEnd - aStart
+  const bLen = bEnd - bStart
+  const len = Math.min(aLen, bLen)
+  for (let i = 0; i < len; i++) {
+    const diff = bytes[aStart + i]! - bytes[bStart + i]!
+    if (diff !== 0) return diff
+  }
+  return aLen - bLen
+}
+
+function compareQueryToSlice(
+  query: Uint8Array,
+  queryLen: number,
+  haystack: Uint8Array,
+  start: number,
+  end: number,
+): number {
+  const sliceLen = end - start
+  const len = Math.min(queryLen, sliceLen)
+  for (let i = 0; i < len; i++) {
+    const diff = query[i]! - haystack[start + i]!
+    if (diff !== 0) return diff
+  }
+  return queryLen - sliceLen
+}
+
+interface ParsedLexiconIndex {
+  readingCount: number
+  postingCount: number
+  noun: number | undefined
+  readingOffsets: Uint32Array
+  postingOffsets: Uint32Array
+  postings: Uint32Array
+  readingsBytes: Uint8Array
+}
+
+function parseLexiconIndexBuffer(value: unknown): ParsedLexiconIndex | undefined {
+  if (!isArrayBuffer(value) || value.byteLength < INDEX_HEADER_BYTES) return undefined
+  const header = new DataView(value, 0, INDEX_HEADER_BYTES)
+  if (
+    header.getUint8(0) !== INDEX_MAGIC_0 ||
+    header.getUint8(1) !== INDEX_MAGIC_1 ||
+    header.getUint8(2) !== INDEX_MAGIC_2 ||
+    header.getUint8(3) !== INDEX_MAGIC_3
+  ) {
+    return undefined
+  }
+  if (header.getUint32(4, true) !== INDEX_VERSION) return undefined
+  if (header.getUint32(24, true) !== 0 || header.getUint32(28, true) !== 0) return undefined
+
+  const readingCount = header.getUint32(8, true)
+  const postingCount = header.getUint32(12, true)
+  const rawNounId = header.getUint32(16, true)
+  const readingsByteLength = header.getUint32(20, true)
+
+  if (rawNounId !== NO_NOUN_ID && rawNounId % RECORD !== 0) return undefined
+  if (readingCount === 0 && (postingCount !== 0 || readingsByteLength !== 0)) return undefined
+
+  const readingOffsetsStart = INDEX_HEADER_BYTES
+  const readingOffsetsLen = (readingCount + 1) * 4
+  const postingOffsetsStart = readingOffsetsStart + readingOffsetsLen
+  const postingOffsetsLen = (readingCount + 1) * 4
+  const postingsStart = postingOffsetsStart + postingOffsetsLen
+  const postingsLen = postingCount * 4
+  const readingsStart = postingsStart + postingsLen
+  const expectedByteLength = readingsStart + readingsByteLength
+
+  if (value.byteLength !== expectedByteLength) return undefined
+
+  const readingOffsets = new Uint32Array(value, readingOffsetsStart, readingCount + 1)
+  const postingOffsets = new Uint32Array(value, postingOffsetsStart, readingCount + 1)
+  const postings = new Uint32Array(value, postingsStart, postingCount)
+  const readingsBytes = new Uint8Array(value, readingsStart, readingsByteLength)
+
+  if (readingOffsets[0] !== 0 || readingOffsets[readingCount] !== readingsByteLength) return undefined
+  if (postingOffsets[0] !== 0 || postingOffsets[readingCount] !== postingCount) return undefined
+
+  let prevReadingStart = 0
+  let prevReadingEnd = 0
+  for (let i = 0; i < readingCount; i++) {
+    const rStart = readingOffsets[i]!
+    const rEnd = readingOffsets[i + 1]!
+    if (rStart >= rEnd || rEnd > readingsByteLength) return undefined
+    if (i > 0 && compareByteSlices(readingsBytes, prevReadingStart, prevReadingEnd, rStart, rEnd) >= 0) {
+      return undefined
+    }
+    prevReadingStart = rStart
+    prevReadingEnd = rEnd
+
+    const pStart = postingOffsets[i]!
+    const pEnd = postingOffsets[i + 1]!
+    if (pStart >= pEnd || pEnd > postingCount) return undefined
+  }
+
+  for (let i = 0; i < postingCount; i++) {
+    if (postings[i]! % RECORD !== 0) return undefined
+  }
+
+  return {
+    readingCount,
+    postingCount,
+    noun: rawNounId === NO_NOUN_ID ? undefined : rawNounId,
+    readingOffsets,
+    postingOffsets,
+    postings,
+    readingsBytes,
+  }
+}
+
+/** Validates the header, offset tables, reading sort order, and posting record alignment of a serialized lexicon index. */
+export function isValidLexiconIndexBuffer(value: unknown): value is ArrayBuffer {
+  return parseLexiconIndexBuffer(value) !== undefined
+}
+
+function hasSurrogateCodeUnit(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c >= 0xd800 && c <= 0xdfff) return true
+  }
+  return false
+}
+
+function serializeReadingIndex(byReading: Map<string, number | number[]>, noun: number | undefined): ArrayBuffer {
+  const readingCount = byReading.size
+  const readings = new Array<string>(readingCount)
+  let postingCount = 0
+  let maxUtf8Bytes = 0
+  let anySurrogate = false
+  let idx = 0
+
+  for (const [reading, stored] of byReading) {
+    readings[idx++] = reading
+    postingCount += typeof stored === 'number' ? 1 : stored.length
+    maxUtf8Bytes += reading.length * 3
+    if (!anySurrogate && hasSurrogateCodeUnit(reading)) anySurrogate = true
+  }
+
+  let sortedBytes: Uint8Array[] | undefined
+  let readingsByteLength = 0
+  let encodedBuf: Uint8Array | undefined
+  let encodedOffsets: Uint32Array | undefined
+
+  if (anySurrogate) {
+    const entries = new Array<{ reading: string; bytes: Uint8Array }>(readingCount)
+    for (let i = 0; i < readingCount; i++) {
+      const reading = readings[i]!
+      const bytes = utf8Encoder.encode(reading)
+      entries[i] = { reading, bytes }
+      readingsByteLength += bytes.length
+    }
+    entries.sort((a, b) => compareUtf8Bytes(a.bytes, b.bytes))
+    sortedBytes = new Array<Uint8Array>(readingCount)
+    for (let i = 0; i < readingCount; i++) {
+      readings[i] = entries[i]!.reading
+      sortedBytes[i] = entries[i]!.bytes
+    }
+  } else {
+    // For BMP-only strings, UTF-16 code unit order is identical to UTF-8 byte order.
+    readings.sort()
+    encodedBuf = new Uint8Array(maxUtf8Bytes)
+    encodedOffsets = new Uint32Array(readingCount + 1)
+    let cursor = 0
+    for (let i = 0; i < readingCount; i++) {
+      encodedOffsets[i] = cursor
+      const { written } = utf8Encoder.encodeInto(readings[i]!, encodedBuf.subarray(cursor))
+      cursor += written
+    }
+    encodedOffsets[readingCount] = cursor
+    readingsByteLength = cursor
+  }
+
+  const readingOffsetsStart = INDEX_HEADER_BYTES
+  const readingOffsetsLen = (readingCount + 1) * 4
+  const postingOffsetsStart = readingOffsetsStart + readingOffsetsLen
+  const postingOffsetsLen = (readingCount + 1) * 4
+  const postingsStart = postingOffsetsStart + postingOffsetsLen
+  const postingsLen = postingCount * 4
+  const readingsStart = postingsStart + postingsLen
+  const totalBytes = readingsStart + readingsByteLength
+
+  const buffer = new ArrayBuffer(totalBytes)
+  const header = new DataView(buffer, 0, INDEX_HEADER_BYTES)
+  header.setUint8(0, INDEX_MAGIC_0)
+  header.setUint8(1, INDEX_MAGIC_1)
+  header.setUint8(2, INDEX_MAGIC_2)
+  header.setUint8(3, INDEX_MAGIC_3)
+  header.setUint32(4, INDEX_VERSION, true)
+  header.setUint32(8, readingCount, true)
+  header.setUint32(12, postingCount, true)
+  header.setUint32(16, noun === undefined ? NO_NOUN_ID : noun, true)
+  header.setUint32(20, readingsByteLength, true)
+  header.setUint32(24, 0, true)
+  header.setUint32(28, 0, true)
+
+  const readingOffsets = new Uint32Array(buffer, readingOffsetsStart, readingCount + 1)
+  const postingOffsets = new Uint32Array(buffer, postingOffsetsStart, readingCount + 1)
+  const postings = new Uint32Array(buffer, postingsStart, postingCount)
+  const readingsBytes = new Uint8Array(buffer, readingsStart, readingsByteLength)
+
+  if (sortedBytes) {
+    let rCursor = 0
+    for (let i = 0; i < readingCount; i++) {
+      const bytes = sortedBytes[i]!
+      readingOffsets[i] = rCursor
+      readingsBytes.set(bytes, rCursor)
+      rCursor += bytes.length
+    }
+    readingOffsets[readingCount] = rCursor
+  } else {
+    readingOffsets.set(encodedOffsets!)
+    readingsBytes.set(encodedBuf!.subarray(0, readingsByteLength))
+  }
+
+  let pCursor = 0
+  for (let i = 0; i < readingCount; i++) {
+    postingOffsets[i] = pCursor
+    const stored = byReading.get(readings[i]!)!
+    if (typeof stored === 'number') {
+      postings[pCursor++] = stored
+    } else {
+      for (let j = 0; j < stored.length; j++) {
+        postings[pCursor++] = stored[j]!
+      }
+    }
+  }
+  postingOffsets[readingCount] = pCursor
+
+  return buffer
+}
 
 function bytesEqual(bytes: Uint8Array, start: number, end: number, target: Uint8Array): boolean {
   const len = target.length
@@ -194,11 +469,14 @@ function createYielder(): { yieldTurn: () => Promise<void>; close: () => void } 
   }
 }
 
-function createLexiconBuilder(tokenizer: Tokenizer<IpadicFeatures>, common: CommonWords) {
+function createLexicon(
+  tokenizer: Tokenizer<IpadicFeatures>,
+  noun: number | undefined,
+  common: CommonWords,
+  pushIpadicEntries: (reading: string, entries: Entry[], decodeEntry: (id: number) => Entry) => void,
+): Lexicon {
   const { token_info_dictionary: info, viterbi_searcher: searcher } = tokenizer as unknown as Internals
   const { dictionary, pos_buffer: features } = info
-  // Feature strings are UTF-8 ending in a 0 byte; scanning bytes directly avoids decoding the
-  // entire 40 MB buffer or allocating per-record field arrays during indexing.
   const bytes = features.buffer
   const bytesLen = bytes.length
   const utf8 = new TextDecoder()
@@ -208,19 +486,101 @@ function createLexiconBuilder(tokenizer: Tokenizer<IpadicFeatures>, common: Comm
     return utf8.decode(bytes.subarray(start, end === -1 ? bytesLen : end))
   }
 
-  const totalLimit = Math.floor(dictionary.buffer.length / RECORD) * RECORD
-  // Precompute readings of common nouns so surface/SUB extraction only runs for matching records.
-  const commonNounReadings = new Set<string>()
-  for (const [k, word] of common) {
-    if (!word.noun) continue
-    const tab = k.indexOf('\t')
-    if (tab !== -1) commonNounReadings.add(k.slice(tab + 1))
+  const commonNounsByReading = new Map<string, string[]>()
+  let nounLeft = 0
+  let nounRight = 0
+  if (noun !== undefined) {
+    nounLeft = dictionary.getShort(noun)
+    nounRight = dictionary.getShort(noun + 2)
+    for (const [k, word] of common) {
+      if (!word.noun) continue
+      const tab = k.indexOf('\t')
+      if (tab === -1) continue
+      const surface = k.slice(0, tab)
+      const reading = k.slice(tab + 1)
+      const list = commonNounsByReading.get(reading)
+      if (list) list.push(surface)
+      else commonNounsByReading.set(reading, [surface])
+    }
   }
-  const hasCommonNouns = commonNounReadings.size > 0
 
+  const decoded = new Map<string, Entry[]>()
+  const costs = searcher.connection_costs
+  const bonusOf = (surface: string, reading: string) => common.get(key(surface, reading))?.bonus ?? 0
+  const decodeEntry = (id: number): Entry => {
+    const f = featuresAt(id).split(',')
+    return {
+      surface: f[0]!,
+      left: dictionary.getShort(id),
+      right: dictionary.getShort(id + 2),
+      cost: dictionary.getShort(id + 4),
+      pos: f[POS]!,
+      sub: f[SUB]!,
+      base: f[BASE]!,
+    }
+  }
+
+  return {
+    lookup(reading) {
+      let entries = decoded.get(reading)
+      if (!entries) {
+        entries = []
+        pushIpadicEntries(reading, entries, decodeEntry)
+        const candidates = commonNounsByReading.get(reading)
+        if (candidates) {
+          const ipadicCount = entries.length
+          for (let i = 0; i < candidates.length; i++) {
+            const surface = candidates[i]!
+            let hasNonProper = false
+            for (let j = 0; j < ipadicCount; j++) {
+              const existing = entries[j]!
+              if (existing.surface === surface && existing.sub !== '固有名詞') {
+                hasNonProper = true
+                break
+              }
+            }
+            if (!hasNonProper) {
+              entries.push({
+                surface,
+                left: nounLeft,
+                right: nounRight,
+                cost: ADDED_NOUN_COST,
+                pos: '名詞',
+                sub: '一般',
+                base: surface,
+              })
+            }
+          }
+        }
+        decoded.set(reading, entries)
+      }
+      return entries
+    },
+    connect: (right, left) => costs.get(right, left),
+    bonus: (entry, reading) => bonusOf(entry.surface, reading),
+    // JMdict lists dictionary forms, so a conjugated verb is looked up as one: 弾き/ひき as 弾く/ひく.
+    verbBonus({ surface, base }, reading) {
+      const read = baseReading(surface, base, reading)
+      const bonus = bonusOf(base, read)
+      const u = POTENTIAL[base.at(-2) ?? '']
+      if (!u || !base.endsWith('る') || read.at(-2) !== base.at(-2)) return bonus
+      return Math.max(bonus, bonusOf(base.slice(0, -2) + u, read.slice(0, -2) + u))
+    },
+  }
+}
+
+function createLexiconBuilder(tokenizer: Tokenizer<IpadicFeatures>) {
+  const { token_info_dictionary: info } = tokenizer as unknown as Internals
+  const { dictionary, pos_buffer: features } = info
+  // Feature strings are UTF-8 ending in a 0 byte; scanning bytes directly avoids decoding the
+  // entire 40 MB buffer or allocating per-record field arrays during indexing.
+  const bytes = features.buffer
+  const bytesLen = bytes.length
+  const utf8 = new TextDecoder()
+
+  const totalLimit = Math.floor(dictionary.buffer.length / RECORD) * RECORD
   // Reading → single record offset or array of offsets. Records are decoded once they are looked up.
   const byReading = new Map<string, number | number[]>()
-  const known = new Set<string>()
   const codes = new Array<number>(MAX_DIRECT_CODE_UNITS)
   let noun: number | undefined
 
@@ -270,14 +630,6 @@ function createLexiconBuilder(tokenizer: Tokenizer<IpadicFeatures>, common: Comm
         existing.push(id)
       }
 
-      if (hasCommonNouns && commonNounReadings.has(hira)) {
-        if (!bytesEqual(bytes, posEnd + 1, subEnd, PROPER_NOUN_BYTES)) {
-          const surface = utf8.decode(bytes.subarray(start, surfaceEnd))
-          const k = key(surface, hira)
-          if (common.get(k)?.noun) known.add(k)
-        }
-      }
-
       if (
         noun === undefined &&
         bytesEqual(bytes, surfaceEnd + 1, posEnd, NOUN_POS_BYTES) &&
@@ -289,81 +641,104 @@ function createLexiconBuilder(tokenizer: Tokenizer<IpadicFeatures>, common: Comm
     return true
   }
 
-  function finalize(): Lexicon {
-    const added = new Map<string, Entry[]>()
-    if (noun !== undefined) {
-      const nounLeft = dictionary.getShort(noun)
-      const nounRight = dictionary.getShort(noun + 2)
-      for (const [k, word] of common) {
-        if (!word.noun || known.has(k)) continue
-        const [surface, reading] = k.split('\t') as [string, string]
-        const entry = { surface, left: nounLeft, right: nounRight, cost: ADDED_NOUN_COST, pos: '名詞', sub: '一般', base: surface }
-        const list = added.get(reading)
-        if (list) list.push(entry)
-        else added.set(reading, [entry])
+  function finalize(common: CommonWords): Lexicon {
+    return createLexicon(tokenizer, noun, common, (reading, entries, decodeEntry) => {
+      const stored = byReading.get(reading)
+      if (typeof stored === 'number') {
+        entries.push(decodeEntry(stored))
+      } else if (stored !== undefined) {
+        for (let i = 0; i < stored.length; i++) entries.push(decodeEntry(stored[i]!))
       }
-    }
-    const decoded = new Map<string, Entry[]>()
-    const costs = searcher.connection_costs
-    const bonusOf = (surface: string, reading: string) => common.get(key(surface, reading))?.bonus ?? 0
-    const decodeEntry = (id: number): Entry => {
-      const f = featuresAt(id).split(',')
-      return {
-        surface: f[0]!,
-        left: dictionary.getShort(id),
-        right: dictionary.getShort(id + 2),
-        cost: dictionary.getShort(id + 4),
-        pos: f[POS]!,
-        sub: f[SUB]!,
-        base: f[BASE]!,
-      }
-    }
-    return {
-      lookup(reading) {
-        let entries = decoded.get(reading)
-        if (!entries) {
-          const stored = byReading.get(reading)
-          entries = []
-          if (typeof stored === 'number') {
-            entries.push(decodeEntry(stored))
-          } else if (stored !== undefined) {
-            for (let i = 0; i < stored.length; i++) entries.push(decodeEntry(stored[i]!))
-          }
-          const extra = added.get(reading)
-          if (extra) entries.push(...extra)
-          decoded.set(reading, entries)
-        }
-        return entries
-      },
-      connect: (right, left) => costs.get(right, left),
-      bonus: (entry, reading) => bonusOf(entry.surface, reading),
-      // JMdict lists dictionary forms, so a conjugated verb is looked up as one: 弾き/ひき as 弾く/ひく.
-      verbBonus({ surface, base }, reading) {
-        const read = baseReading(surface, base, reading)
-        const bonus = bonusOf(base, read)
-        const u = POTENTIAL[base.at(-2) ?? '']
-        if (!u || !base.endsWith('る') || read.at(-2) !== base.at(-2)) return bonus
-        return Math.max(bonus, bonusOf(base.slice(0, -2) + u, read.slice(0, -2) + u))
-      },
-    }
+    })
   }
 
-  return { totalLimit, indexRange, finalize }
+  function serializeIndex(): ArrayBuffer {
+    return serializeReadingIndex(byReading, noun)
+  }
+
+  return { totalLimit, indexRange, finalize, serializeIndex }
+}
+
+/** Constructs a conversion lexicon directly from a compact serialized reading index without scanning IPADIC. */
+export function kuromojiLexiconFromIndex(
+  tokenizer: Tokenizer<IpadicFeatures>,
+  indexBuffer: ArrayBuffer,
+  common: CommonWords = new Map(),
+): Lexicon {
+  const parsed = parseLexiconIndexBuffer(indexBuffer)
+  if (!parsed) {
+    throw new Error('Invalid lexicon index buffer')
+  }
+  const { token_info_dictionary: info } = tokenizer as unknown as Internals
+  const { dictionary, pos_buffer: features } = info
+  const dictLen = dictionary.buffer.length
+  const posBytesLen = features.buffer.length
+  const maxRecordId = dictLen - RECORD
+
+  const isValidRecordId = (id: number): boolean => {
+    if (id > maxRecordId) return false
+    const featureOffset = dictionary.getInt(id + 6)
+    return !(id > 0 && featureOffset === 0) && featureOffset >= 0 && featureOffset < posBytesLen
+  }
+
+  if (parsed.noun !== undefined && !isValidRecordId(parsed.noun)) {
+    throw new Error('Lexicon index noun record offset is out of range')
+  }
+
+  const { readingCount, readingOffsets, postingOffsets, postings, readingsBytes } = parsed
+  for (let i = 0; i < postings.length; i++) {
+    if (!isValidRecordId(postings[i]!)) {
+      throw new Error('Lexicon index posting record offset is out of range')
+    }
+  }
+  const scratch = new Uint8Array(LOOKUP_SCRATCH_BYTES)
+
+  return createLexicon(tokenizer, parsed.noun, common, (reading, entries, decodeEntry) => {
+    if (readingCount === 0) return
+    let queryBytes: Uint8Array
+    let queryLen: number
+    if (reading.length * 3 <= LOOKUP_SCRATCH_BYTES) {
+      queryBytes = scratch
+      queryLen = utf8Encoder.encodeInto(reading, scratch).written
+    } else {
+      queryBytes = utf8Encoder.encode(reading)
+      queryLen = queryBytes.length
+    }
+
+    let lo = 0
+    let hi = readingCount - 1
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1
+      const rStart = readingOffsets[mid]!
+      const rEnd = readingOffsets[mid + 1]!
+      if (rStart > rEnd || rEnd > readingsBytes.length) return
+      const cmp = compareQueryToSlice(queryBytes, queryLen, readingsBytes, rStart, rEnd)
+      if (cmp === 0) {
+        const pStart = postingOffsets[mid]!
+        const pEnd = postingOffsets[mid + 1]!
+        if (pStart > pEnd || pEnd > postings.length) return
+        for (let i = pStart; i < pEnd; i++) {
+          entries.push(decodeEntry(postings[i]!))
+        }
+        return
+      }
+      if (cmp < 0) hi = mid - 1
+      else lo = mid + 1
+    }
+  })
 }
 
 export function kuromojiLexicon(tokenizer: Tokenizer<IpadicFeatures>, common: CommonWords = new Map()): Lexicon {
-  const builder = createLexiconBuilder(tokenizer, common)
+  const builder = createLexiconBuilder(tokenizer)
   builder.indexRange(0, builder.totalLimit)
-  return builder.finalize()
+  return builder.finalize(common)
 }
 
-/** Builds the conversion lexicon in cooperative chunks so worker messages can interleave. */
-export async function kuromojiLexiconAsync(
+async function runLexiconBuilderAsync(
   tokenizer: Tokenizer<IpadicFeatures>,
-  common: CommonWords = new Map(),
   options: AsyncLexiconOptions = {},
-): Promise<Lexicon> {
-  const builder = createLexiconBuilder(tokenizer, common)
+) {
+  const builder = createLexiconBuilder(tokenizer)
   const chunkBytes = Math.max(1, Math.floor(options.chunkSize ?? DEFAULT_CHUNK_SIZE)) * RECORD
   const yielder = options.yieldToEventLoop ? undefined : createYielder()
   const yieldTurn = options.yieldToEventLoop ?? yielder!.yieldTurn
@@ -376,5 +751,28 @@ export async function kuromojiLexiconAsync(
   } finally {
     yielder?.close()
   }
-  return builder.finalize()
+  return builder
+}
+
+/** Builds the conversion lexicon in cooperative chunks so worker messages can interleave. */
+export async function kuromojiLexiconAsync(
+  tokenizer: Tokenizer<IpadicFeatures>,
+  common: CommonWords = new Map(),
+  options: AsyncLexiconOptions = {},
+): Promise<Lexicon> {
+  const builder = await runLexiconBuilderAsync(tokenizer, options)
+  return builder.finalize(common)
+}
+
+/** Builds the conversion lexicon asynchronously and returns a lazy serializer for caching the compact reading index. */
+export async function kuromojiLexiconWithIndexAsync(
+  tokenizer: Tokenizer<IpadicFeatures>,
+  common: CommonWords = new Map(),
+  options: AsyncLexiconOptions = {},
+): Promise<{ lexicon: Lexicon; serializeIndex: () => ArrayBuffer }> {
+  const builder = await runLexiconBuilderAsync(tokenizer, options)
+  return {
+    lexicon: builder.finalize(common),
+    serializeIndex: builder.serializeIndex,
+  }
 }

@@ -477,4 +477,31 @@ describe("Words GameCard", () => {
       setMock.restore()
     }
   })
+
+  it("renders revealed word kanji with font-hand and lang='ja'", async () => {
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <GameCard
+            mode="hiragana"
+            gameType="words"
+            filter={defaultFilter}
+            sessionId={21}
+            onSessionEvent={mock()}
+            reviewQuestions={[reviewQuestion]}
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId("question-display")).toBeTruthy())
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check" }))
+    })
+
+    const kanjiEl = await screen.findByText("愛")
+    expect(kanjiEl).toHaveAttribute("lang", "ja")
+    expect(kanjiEl).toHaveClass("font-hand")
+  })
 })

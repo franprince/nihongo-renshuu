@@ -2,11 +2,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { IpadicFeatures } from 'kuromoji'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { SpeakButton } from '@/components/ui/speak-button'
 import { I18nProvider, useI18n, type Language as AppLanguage } from '@/lib/i18n'
 import { KanjiDetails } from '../components/KanjiSheet'
 import { LanguagePicker } from '../components/LanguagePicker'
-import { LyricsRow, LyricsView } from '../components/LyricsView'
+import { LYRICS_ROW_BATCH_SIZE, LyricsRow, LyricsView } from '../components/LyricsView'
 import {
   DictionaryFootnote,
   DisplayControls,
@@ -30,6 +31,20 @@ const LYRICS_TEXT = '本を読む\n猫を見る'
 
 function I18nWrapper({ children }: { children: ReactNode }) {
   return <I18nProvider initialLang="en">{children}</I18nProvider>
+}
+
+function LiveRegionWrapper({ children }: { children: ReactNode }) {
+  return (
+    <I18nProvider initialLang="en">
+      <LiveAnnouncerProvider>{children}</LiveAnnouncerProvider>
+    </I18nProvider>
+  )
+}
+
+function politeSlots() {
+  return Array.from(document.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+    (slot) => slot.textContent,
+  )
 }
 
 function makeToken(
@@ -137,37 +152,43 @@ function stubReaderFetch(restPromise?: Promise<dictionary.RawWord[]>, options?: 
   }) as typeof fetch)
 }
 
-function makeLyricsLines(count: number): analyzeLib.ReadingLine[] {
+function makeLyricsLines(count: number, prefix = '本', wordsPerLine = 2): analyzeLib.ReadingLine[] {
   const lines: analyzeLib.ReadingLine[] = []
   let index = 0
   for (let i = 0; i < count; i++) {
-    const firstWord: analyzeLib.Segment = {
-      type: 'word',
-      index: index++,
-      surface: `本${i}`,
-      base: '本',
-      reading: 'ほん',
-      romaji: 'hon',
-      furigana: [{ text: '本', rt: 'ほん' }, { text: String(i) }],
-      posLabel: 'noun',
-      parts: [],
-      entries: [],
-    }
-    const secondWord: analyzeLib.Segment = {
-      type: 'word',
-      index: index++,
-      surface: `読む${i}`,
-      base: '読む',
-      reading: 'よむ',
-      romaji: 'yomu',
-      furigana: [{ text: '読', rt: 'よ' }, { text: `む${i}` }],
-      posLabel: 'verb',
-      parts: [],
-      entries: [],
+    const segments: analyzeLib.Segment[] = []
+    for (let w = 0; w < wordsPerLine; w++) {
+      if (w % 2 === 0) {
+        segments.push({
+          type: 'word',
+          index: index++,
+          surface: `${prefix}${i}${w > 0 ? `_${w}` : ''}`,
+          base: prefix,
+          reading: 'ほん',
+          romaji: 'hon',
+          furigana: [{ text: prefix, rt: 'ほん' }, { text: `${i}${w > 0 ? `_${w}` : ''}` }],
+          posLabel: 'noun',
+          parts: [],
+          entries: [],
+        })
+      } else {
+        segments.push({
+          type: 'word',
+          index: index++,
+          surface: `読む${i}${w > 1 ? `_${w}` : ''}`,
+          base: '読む',
+          reading: 'よむ',
+          romaji: 'yomu',
+          furigana: [{ text: '読', rt: 'よ' }, { text: `む${i}${w > 1 ? `_${w}` : ''}` }],
+          posLabel: 'verb',
+          parts: [],
+          entries: [],
+        })
+      }
     }
     lines.push({
-      text: `${firstWord.surface}${secondWord.surface}`,
-      segments: [firstWord, secondWord],
+      text: segments.map((s) => s.surface).join(''),
+      segments,
     })
   }
   return lines
@@ -178,13 +199,15 @@ function StatefulLyricsHarness({
   translation,
   detected,
   target,
+  initialSelected,
 }: {
   lines: analyzeLib.ReadingLine[]
   translation?: Translation
   detected?: string
   target?: string
+  initialSelected?: number
 }) {
-  const [selected, setSelected] = useState<number>()
+  const [selected, setSelected] = useState<number | undefined>(initialSelected)
   const [options, setOptions] = useState({ furigana: true, romaji: true })
   const text = useMemo(() => lines.map((line) => line.text).join('\n'), [lines])
   const language = useMemo(
@@ -402,7 +425,7 @@ describe('Reader memoization and prop stability', () => {
 
     render(<StatefulLyricsHarness lines={lines} />, { wrapper: I18nWrapper })
 
-    expect(readingSpy).toHaveBeenCalledTimes(60)
+    expect(readingSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE)
     expect(hiraToKataSpy).toHaveBeenCalledTimes(0)
 
     readingSpy.mockClear()
@@ -509,10 +532,10 @@ describe('Reader memoization and prop stability', () => {
         { wrapper: I18nWrapper },
       )
 
-      expect(lyricsRowSpy).toHaveBeenCalledTimes(50)
-      expect(readingSpy).toHaveBeenCalledTimes(50)
-      expect(translationContentSpy).toHaveBeenCalledTimes(50)
-      expect(speakButtonSpy).toHaveBeenCalledTimes(51)
+      expect(lyricsRowSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE)
+      expect(readingSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE)
+      expect(translationContentSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE)
+      expect(speakButtonSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE + 1)
       expect(languagePickerSpy).toHaveBeenCalledTimes(1)
       expect(displayControlsSpy).toHaveBeenCalledTimes(1)
       expect(translationLinksSpy).toHaveBeenCalledTimes(1)
@@ -533,7 +556,7 @@ describe('Reader memoization and prop stability', () => {
       expect(readingSpy).toHaveBeenCalledTimes(1)
       expect(translationContentSpy).toHaveBeenCalledTimes(0)
       expect(speakButtonSpy).toHaveBeenCalledTimes(1)
-      // Only the newly mounted SegmentCard SpeakButton invokes useSyncExternalStore (0 calls from the 51 persistent buttons)
+      // Only the newly mounted SegmentCard SpeakButton invokes useSyncExternalStore (0 calls from persistent buttons)
       expect(getVoicesSpy.mock.calls.length).toBeLessThanOrEqual(3)
       expect(languagePickerSpy).toHaveBeenCalledTimes(0)
       expect(displayControlsSpy).toHaveBeenCalledTimes(0)
@@ -541,6 +564,11 @@ describe('Reader memoization and prop stability', () => {
       expect(providerBadgeSpy).toHaveBeenCalledTimes(0)
       expect(dictionaryFootnoteSpy).toHaveBeenCalledTimes(0)
       expect(encodeSpy).toHaveBeenCalledTimes(0)
+
+      // Expand to load line 25 (index 24), then clear spies to test switching selection across batches
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Show more lines (30 remaining)' }))
+      })
 
       clearAllSpies()
 
@@ -735,6 +763,66 @@ describe('Reader memoization and prop stability', () => {
     }
   })
 
+  it('defers transcriptions in LyricsView until romaji is toggled on or the transcription disclosure opens', async () => {
+    const lines = makeLyricsLines(4)
+    const transcriptionsSpy = vi.spyOn(analyzeLib, 'transcriptions')
+
+    function ClosedRomajiLyricsHarness() {
+      const [options, setOptions] = useState({ furigana: true, romaji: false })
+      const text = useMemo(() => lines.map((line) => line.text).join('\n'), [])
+      const language = useMemo(
+        () => ({ languages: [], choice: { mode: 'auto' as const }, onChoice: () => {} }),
+        [],
+      )
+      const handleSelect = useCallback(() => {}, [])
+      const handleKanji = useCallback(() => {}, [])
+      return (
+        <LyricsView
+          text={text}
+          lines={lines}
+          options={options}
+          onOptions={setOptions}
+          language={language}
+          onSelect={handleSelect}
+          onKanji={handleKanji}
+        />
+      )
+    }
+
+    // 1. Initial render with romaji off and disclosure closed: 0 calls to transcriptions()
+    const { container, unmount } = render(<ClosedRomajiLyricsHarness />, { wrapper: I18nWrapper })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(0)
+    expect(screen.queryByText('hon yomu')).toBeNull()
+
+    // 2. Toggling romaji on computes exact per-line romaji
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Romaji' }))
+    })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(lines.length)
+    expect(screen.getAllByText('hon yomu')).toHaveLength(lines.length)
+    unmount()
+
+    // 3. Separate mount with romaji off: opening the <details> disclosure computes exact transcriptions
+    transcriptionsSpy.mockClear()
+    const lyricsRowSpy = vi.spyOn(LyricsRow as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const rendered = render(<ClosedRomajiLyricsHarness />, { wrapper: I18nWrapper })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(0)
+
+    lyricsRowSpy.mockClear()
+    const details = rendered.container.querySelector('details') as HTMLDetailsElement
+    expect(details).not.toBeNull()
+    await act(async () => {
+      details.open = true
+      fireEvent(details, new Event('toggle'))
+    })
+    expect(transcriptionsSpy).toHaveBeenCalledTimes(lines.length)
+    // Opening the transcription panel with romaji off does not re-render LyricsRow items
+    expect(lyricsRowSpy).toHaveBeenCalledTimes(0)
+    expect(screen.getByRole('button', { name: 'Copy hiragana' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy romaji' })).toBeInTheDocument()
+    expect(container).toBeDefined()
+  })
+
   it('skips LyricsView and hiraToKata re-renders while typing when translation is unconfigured', async () => {
     stubReaderFetch(undefined, { configured: false })
     const lyricsViewSpy = vi.spyOn(LyricsView as unknown as { type: (...args: unknown[]) => unknown }, 'type')
@@ -759,5 +847,584 @@ describe('Reader memoization and prop stability', () => {
     expect(textarea.value).toBe(`${LYRICS_TEXT}あいう`)
     expect(lyricsViewSpy).toHaveBeenCalledTimes(0)
     expect(hiraToKataSpy).toHaveBeenCalledTimes(0)
+  })
+
+  it('mounts at most 20 rows initially and stays under 2,400 DOM nodes for 60-line and 80-line 10-word songs', () => {
+    const lines60 = makeLyricsLines(60, '本', 10)
+    const translated60 = lines60.map((_, i) => `Translation line ${i + 1}`)
+    const translation60: Translation = {
+      status: 'done',
+      value: translated60.join('\n'),
+      provider: 'DeepL',
+      lines: translated60,
+    }
+
+    const { container, unmount } = render(
+      <StatefulLyricsHarness lines={lines60} translation={translation60} detected="EN-US" target="EN-US" />,
+      { wrapper: I18nWrapper },
+    )
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(LYRICS_ROW_BATCH_SIZE)
+    expect(LYRICS_ROW_BATCH_SIZE).toBeLessThanOrEqual(20)
+    expect(container.querySelectorAll('*').length).toBeLessThan(2400)
+    expect(screen.getByText('Show more lines (40 remaining)').closest('button')).not.toBeNull()
+
+    // Sticky toolbar avoids backdrop-blur-md compositing over the ruby list
+    const stickyToolbar = container.querySelector('.sticky')
+    expect(stickyToolbar).not.toBeNull()
+    expect(stickyToolbar).toHaveClass('bg-card')
+    expect(stickyToolbar).not.toHaveClass('backdrop-blur-md')
+
+    unmount()
+
+    const lines80 = makeLyricsLines(80, '猫', 10)
+    const { container: container80 } = render(
+      <StatefulLyricsHarness lines={lines80} />,
+      { wrapper: I18nWrapper },
+    )
+    expect(container80.querySelectorAll('[role="listitem"]').length).toBe(LYRICS_ROW_BATCH_SIZE)
+    expect(screen.getByText('Show more lines (60 remaining)').closest('button')).not.toBeNull()
+  })
+
+  it('appends batches via IntersectionObserver and Show more lines button, announces progress, and hands focus on completion', async () => {
+    type ObserverCallback = (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void
+    const observerInstances: {
+      callback: ObserverCallback
+      elements: Set<Element>
+      disconnected: boolean
+    }[] = []
+
+    class MockIntersectionObserver {
+      private record: (typeof observerInstances)[number]
+      constructor(callback: ObserverCallback) {
+        this.record = { callback, elements: new Set(), disconnected: false }
+        observerInstances.push(this.record)
+      }
+      observe(el: Element) {
+        this.record.elements.add(el)
+      }
+      unobserve(el: Element) {
+        this.record.elements.delete(el)
+      }
+      disconnect() {
+        this.record.disconnected = true
+        this.record.elements.clear()
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const lines50 = makeLyricsLines(50)
+    const { container } = render(<StatefulLyricsHarness lines={lines50} />, { wrapper: LiveRegionWrapper })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    expect(screen.getByRole('button', { name: 'Show more lines (30 remaining)' })).toBeInTheDocument()
+
+    // 1. Trigger IntersectionObserver sentinel -> appends next batch (40 rows) and announces progress
+    const active = [...observerInstances].reverse().find((inst) => !inst.disconnected && inst.elements.size > 0)
+    expect(active).toBeDefined()
+    const sentinelTarget = Array.from(active!.elements)[0]!
+    await act(async () => {
+      active!.callback(
+        [{ isIntersecting: true, target: sentinelTarget } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(40)
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 40 of 50 lines')).toBe(true)
+    })
+
+    // 2. Focus and click "Show more lines (10 remaining)" -> loads final batch, announces, and focuses first newly revealed row
+    const showMoreBtn = screen.getByRole('button', { name: 'Show more lines (10 remaining)' })
+    showMoreBtn.focus()
+    expect(document.activeElement === showMoreBtn).toBe(true)
+
+    await act(async () => {
+      fireEvent.click(showMoreBtn)
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(50)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 50 of 50 lines')).toBe(true)
+    })
+
+    const firstNewRow = container.querySelector<HTMLDivElement>('[data-lyrics-row-start="40"]')
+    expect(firstNewRow).not.toBeNull()
+    expect(document.activeElement === firstNewRow).toBe(true)
+  })
+
+  it('hands focus to the first newly revealed row when IntersectionObserver mounts the final batch while Show more lines has focus', async () => {
+    type ObserverCallback = (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void
+    const observerInstances: {
+      callback: ObserverCallback
+      elements: Set<Element>
+      disconnected: boolean
+    }[] = []
+
+    class MockIntersectionObserver {
+      private record: (typeof observerInstances)[number]
+      constructor(callback: ObserverCallback) {
+        this.record = { callback, elements: new Set(), disconnected: false }
+        observerInstances.push(this.record)
+      }
+      observe(el: Element) {
+        this.record.elements.add(el)
+      }
+      unobserve(el: Element) {
+        this.record.elements.delete(el)
+      }
+      disconnect() {
+        this.record.disconnected = true
+        this.record.elements.clear()
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const lines30 = makeLyricsLines(30)
+    const { container } = render(<StatefulLyricsHarness lines={lines30} />, { wrapper: LiveRegionWrapper })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    const showMoreBtn = screen.getByRole('button', { name: 'Show more lines (10 remaining)' })
+    showMoreBtn.focus()
+    expect(document.activeElement === showMoreBtn).toBe(true)
+
+    const active = [...observerInstances].reverse().find((inst) => !inst.disconnected && inst.elements.size > 0)
+    expect(active).toBeDefined()
+    const sentinelTarget = Array.from(active!.elements)[0]!
+
+    await act(async () => {
+      active!.callback(
+        [{ isIntersecting: true, target: sentinelTarget } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 30 of 30 lines')).toBe(true)
+    })
+
+    const firstNewRow = container.querySelector<HTMLDivElement>('[data-lyrics-row-start="20"]')
+    expect(firstNewRow).not.toBeNull()
+    expect(document.activeElement === firstNewRow).toBe(true)
+    expect(firstNewRow?.getAttribute('tabindex')).toBe('-1')
+
+    await act(async () => {
+      fireEvent.blur(firstNewRow!)
+    })
+    expect(firstNewRow?.hasAttribute('tabindex')).toBe(false)
+  })
+
+  it('resets visible batch count on a new song and auto-expands when selected falls beyond the current batch', async () => {
+    const songA = makeLyricsLines(60, '本')
+    const songB = makeLyricsLines(60, '猫')
+    const language = { languages: [], choice: { mode: 'auto' as const }, onChoice: () => {} }
+    const options = { furigana: true, romaji: true }
+    const onOptions = () => {}
+    const onSelect = () => {}
+    const onKanji = () => {}
+
+    const { container, rerender } = render(
+      <LyricsView
+        text={songA.map((l) => l.text).join('\n')}
+        lines={songA}
+        options={options}
+        onOptions={onOptions}
+        language={language}
+        selected={undefined}
+        onSelect={onSelect}
+        onKanji={onKanji}
+      />,
+      { wrapper: I18nWrapper },
+    )
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+
+    // Expand song A to 40 rows
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show more lines (40 remaining)' }))
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(40)
+
+    // Submit a new song B -> resets visible batch count back to 20
+    await act(async () => {
+      rerender(
+        <LyricsView
+          text={songB.map((l) => l.text).join('\n')}
+          lines={songB}
+          options={options}
+          onOptions={onOptions}
+          language={language}
+          selected={undefined}
+          onSelect={onSelect}
+          onKanji={onKanji}
+        />,
+      )
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+
+    // Select a word on row 45 (word index 90) -> auto-expands window to include row 45
+    await act(async () => {
+      rerender(
+        <LyricsView
+          text={songB.map((l) => l.text).join('\n')}
+          lines={songB}
+          options={options}
+          onOptions={onOptions}
+          language={language}
+          selected={90}
+          onSelect={onSelect}
+          onKanji={onKanji}
+        />,
+      )
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(46)
+    expect(document.getElementById('word-90')).not.toBeNull()
+
+    // Deselecting keeps the expanded window mounted so closing a word never unmounts its row
+    await act(async () => {
+      rerender(
+        <LyricsView
+          text={songB.map((l) => l.text).join('\n')}
+          lines={songB}
+          options={options}
+          onOptions={onOptions}
+          language={language}
+          selected={undefined}
+          onSelect={onSelect}
+          onKanji={onKanji}
+        />,
+      )
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(46)
+    expect(container.querySelector('[data-lyrics-row-start="45"]')).not.toBeNull()
+  })
+
+  it('preserves visible lines across grouped-to-loading translation transitions and keeps closed word row mounted with focus restored', async () => {
+    const lines = makeLyricsLines(60)
+    const groups = Array.from({ length: 30 }, (_, i) => ({
+      start: i * 2,
+      end: i * 2 + 1,
+      text: `Grouped lines ${i * 2 + 1}-${i * 2 + 2}`,
+    }))
+    const groupedTranslation: Translation = {
+      status: 'done',
+      value: groups.map((g) => g.text).join('\n'),
+      provider: 'DeepL',
+      groups,
+    }
+
+    const { container, rerender } = render(
+      <StatefulLyricsHarness lines={lines} translation={groupedTranslation} detected="EN-US" target="EN-US" />,
+      { wrapper: I18nWrapper },
+    )
+
+    // Initially 20 grouped rows are mounted (lines 0..39); expand to show all 30 grouped rows (lines 0..59)
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show more lines (20 remaining)' }))
+    })
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
+
+    // Open a word on line 50 (word index 100)
+    const word100Btn = container.querySelector<HTMLButtonElement>('button[data-word-index="100"]')
+    expect(word100Btn).not.toBeNull()
+    await act(async () => {
+      fireEvent.click(word100Btn!)
+    })
+    expect(document.getElementById('word-100')).not.toBeNull()
+
+    // Switch translation language -> enters loading state with 1 row per line (60 rows)
+    await act(async () => {
+      rerender(
+        <StatefulLyricsHarness lines={lines} translation={{ status: 'loading' }} detected="EN-US" target="ES" />,
+      )
+    })
+
+    // All 60 already-visible lines must stay mounted (lines 0..59, including the final line)
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(60)
+    expect(container.querySelector('[data-lyrics-row-start="59"]')).not.toBeNull()
+    expect(document.getElementById('word-100')).not.toBeNull()
+
+    // Close the open word details from inside the panel -> row 50 stays mounted and focus returns to word 100
+    const closeBtn = screen.getByRole('button', { name: 'Close word details' })
+    closeBtn.focus()
+    await act(async () => {
+      fireEvent.click(closeBtn)
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(60)
+    expect(container.querySelector('[data-lyrics-row-start="50"]')).not.toBeNull()
+    expect(document.getElementById('word-100')).toBeNull()
+    const restoredWord100Btn = container.querySelector<HTMLButtonElement>('button[data-word-index="100"]')
+    expect(restoredWord100Btn).not.toBeNull()
+    await waitFor(() => {
+      expect(document.activeElement === restoredWord100Btn).toBe(true)
+    })
+  })
+
+  it('counts source lines rather than grouped rows in the Show more lines button and live-region announcements', async () => {
+    // 60 source lines grouped in pairs (30 rows): initial 20 rows show 40 lines -> 20 remaining; final batch announces 60 of 60
+    const lines60 = makeLyricsLines(60)
+    const groups30 = Array.from({ length: 30 }, (_, i) => ({
+      start: i * 2,
+      end: i * 2 + 1,
+      text: `Pair ${i + 1}`,
+    }))
+    const grouped60: Translation = {
+      status: 'done',
+      value: groups30.map((g) => g.text).join('\n'),
+      provider: 'DeepL',
+      groups: groups30,
+    }
+
+    const { container, unmount } = render(
+      <StatefulLyricsHarness lines={lines60} translation={grouped60} detected="EN-US" target="EN-US" />,
+      { wrapper: LiveRegionWrapper },
+    )
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    const showMore60 = screen.getByRole('button', { name: 'Show more lines (20 remaining)' })
+    expect(showMore60).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(showMore60)
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 60 of 60 lines')).toBe(true)
+    })
+
+    unmount()
+
+    // 90 source lines grouped in pairs (45 rows) with an extra blank separator line inside group 0 (still 90 non-blank lines):
+    // batch 1: 20 rows (40 lines) -> 50 remaining; batch 2: 40 rows (80 lines) -> announces 80 of 90 & 10 remaining; batch 3: 45 rows -> announces 90 of 90
+    const base90 = makeLyricsLines(90)
+    const linesWithBlank: analyzeLib.ReadingLine[] = [
+      base90[0]!,
+      { text: '', segments: [] },
+      ...base90.slice(1),
+    ]
+    const groups45 = [
+      { start: 0, end: 2, text: 'Pair 1 with blank' },
+      ...Array.from({ length: 44 }, (_, i) => ({
+        start: 3 + i * 2,
+        end: 3 + i * 2 + 1,
+        text: `Pair ${i + 2}`,
+      })),
+    ]
+    const grouped90: Translation = {
+      status: 'done',
+      value: groups45.map((g) => g.text).join('\n'),
+      provider: 'DeepL',
+      groups: groups45,
+    }
+
+    const { container: container90 } = render(
+      <StatefulLyricsHarness lines={linesWithBlank} translation={grouped90} detected="EN-US" target="EN-US" />,
+      { wrapper: LiveRegionWrapper },
+    )
+
+    expect(container90.querySelectorAll('[role="listitem"]').length).toBe(20)
+    const firstShowMore = screen.getByRole('button', { name: 'Show more lines (50 remaining)' })
+    await act(async () => {
+      fireEvent.click(firstShowMore)
+    })
+
+    expect(container90.querySelectorAll('[role="listitem"]').length).toBe(40)
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 80 of 90 lines')).toBe(true)
+    })
+
+    const secondShowMore = screen.getByRole('button', { name: 'Show more lines (10 remaining)' })
+    await act(async () => {
+      fireEvent.click(secondShowMore)
+    })
+
+    expect(container90.querySelectorAll('[role="listitem"]').length).toBe(45)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 90 of 90 lines')).toBe(true)
+    })
+  })
+
+  it('applies .reader-lyrics-row to collapsed rows and omits it on any row showing an open SegmentCard', async () => {
+    const lines = makeLyricsLines(25)
+    const { container } = render(<StatefulLyricsHarness lines={lines} />, { wrapper: I18nWrapper })
+
+    const initialItems = Array.from(container.querySelectorAll('[role="listitem"]'))
+    expect(initialItems).toHaveLength(20)
+    for (const item of initialItems) {
+      expect(item).toHaveClass('reader-lyrics-row')
+    }
+
+    // Open SegmentCard on row 0
+    const row0Word = container.querySelector<HTMLButtonElement>('button[data-word-index="0"]')!
+    await act(async () => {
+      fireEvent.click(row0Word)
+    })
+
+    const itemsAfterOpen = Array.from(container.querySelectorAll('[role="listitem"]'))
+    expect(itemsAfterOpen[0]).not.toHaveClass('reader-lyrics-row')
+    for (const item of itemsAfterOpen.slice(1)) {
+      expect(item).toHaveClass('reader-lyrics-row')
+    }
+
+    // Close SegmentCard -> row 0 regains .reader-lyrics-row
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close word details' }))
+    })
+    expect(container.querySelectorAll('[role="listitem"]')[0]).toHaveClass('reader-lyrics-row')
+  })
+
+  it('invokes Reading, TranslationContent, and SpeakButton zero times when toggling options.romaji', async () => {
+    const lines = makeLyricsLines(30)
+    const translatedLines = lines.map((_, i) => `Translation ${i + 1}`)
+    const translation: Translation = {
+      status: 'done',
+      value: translatedLines.join('\n'),
+      provider: 'DeepL',
+      lines: translatedLines,
+    }
+
+    const readingSpy = vi.spyOn(Reading as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const translationContentSpy = vi.spyOn(TranslationContent as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const speakButtonSpy = vi.spyOn(SpeakButton as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+
+    render(
+      <StatefulLyricsHarness lines={lines} translation={translation} detected="EN-US" target="EN-US" />,
+      { wrapper: I18nWrapper },
+    )
+
+    expect(screen.getAllByText('hon yomu')).toHaveLength(LYRICS_ROW_BATCH_SIZE)
+
+    readingSpy.mockClear()
+    translationContentSpy.mockClear()
+    speakButtonSpy.mockClear()
+
+    // Toggle romaji off
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Romaji' }))
+    })
+    expect(screen.queryByText('hon yomu')).toBeNull()
+    expect(readingSpy).toHaveBeenCalledTimes(0)
+    expect(translationContentSpy).toHaveBeenCalledTimes(0)
+    expect(speakButtonSpy).toHaveBeenCalledTimes(0)
+
+    // Toggle romaji back on
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Romaji' }))
+    })
+    expect(screen.getAllByText('hon yomu')).toHaveLength(LYRICS_ROW_BATCH_SIZE)
+    expect(readingSpy).toHaveBeenCalledTimes(0)
+    expect(translationContentSpy).toHaveBeenCalledTimes(0)
+    expect(speakButtonSpy).toHaveBeenCalledTimes(0)
+  })
+
+  it('decouples stable row reading data from translation updates and skips unrelated rows', async () => {
+    const lines = makeLyricsLines(30)
+    const lyricsRowSpy = vi.spyOn(LyricsRow as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const readingSpy = vi.spyOn(Reading as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const translationContentSpy = vi.spyOn(TranslationContent as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+    const speakButtonSpy = vi.spyOn(SpeakButton as unknown as { type: (...args: unknown[]) => unknown }, 'type')
+
+    const { rerender } = render(
+      <StatefulLyricsHarness lines={lines} translation={undefined} detected="EN-US" target="EN-US" />,
+      { wrapper: I18nWrapper },
+    )
+
+    lyricsRowSpy.mockClear()
+    readingSpy.mockClear()
+    translationContentSpy.mockClear()
+    speakButtonSpy.mockClear()
+
+    // 1. undefined -> loading: pending & row data are unchanged, so 0 rows re-render
+    await act(async () => {
+      rerender(
+        <StatefulLyricsHarness lines={lines} translation={{ status: 'loading' }} detected="EN-US" target="EN-US" />,
+      )
+    })
+    expect(lyricsRowSpy).toHaveBeenCalledTimes(0)
+    expect(readingSpy).toHaveBeenCalledTimes(0)
+
+    // 2. loading -> done: only mounted batch rows update for translations, with 0 Reading or SpeakButton re-renders
+    const translatedLines = lines.map((_, i) => `Line ${i + 1}`)
+    await act(async () => {
+      rerender(
+        <StatefulLyricsHarness
+          lines={lines}
+          translation={{ status: 'done', value: translatedLines.join('\n'), provider: 'DeepL', lines: translatedLines }}
+          detected="EN-US"
+          target="EN-US"
+        />,
+      )
+    })
+    expect(lyricsRowSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE)
+    expect(readingSpy).toHaveBeenCalledTimes(0)
+    expect(speakButtonSpy).toHaveBeenCalledTimes(0)
+    expect(translationContentSpy).toHaveBeenCalledTimes(LYRICS_ROW_BATCH_SIZE)
+
+    lyricsRowSpy.mockClear()
+    readingSpy.mockClear()
+    translationContentSpy.mockClear()
+    speakButtonSpy.mockClear()
+
+    // 3. Partial translation update affecting only row 1: only row 1 re-renders LyricsRow and TranslationContent
+    const updatedLines = translatedLines.map((line, i) => (i === 1 ? 'Line 2 revised' : line))
+    await act(async () => {
+      rerender(
+        <StatefulLyricsHarness
+          lines={lines}
+          translation={{ status: 'done', value: updatedLines.join('\n'), provider: 'DeepL', lines: updatedLines }}
+          detected="EN-US"
+          target="EN-US"
+        />,
+      )
+    })
+    expect(lyricsRowSpy).toHaveBeenCalledTimes(1)
+    expect(translationContentSpy).toHaveBeenCalledTimes(1)
+    expect(readingSpy).toHaveBeenCalledTimes(0)
+    expect(speakButtonSpy).toHaveBeenCalledTimes(0)
+    expect(screen.getByText('Line 2 revised')).toBeInTheDocument()
+  })
+
+  it('does not join fullTranscriptions hiragana or romaji strings while transcriptionsOpen is false', async () => {
+    const lines = makeLyricsLines(60)
+    let fullSongNewlineJoins = 0
+    const origJoin = Array.prototype.join
+    const joinSpy = vi.spyOn(Array.prototype, 'join').mockImplementation(function (this: unknown[], separator?: string) {
+      if (separator === '\n' && this.length === 60 && (this[0] === 'ほんよむ' || this[0] === 'hon yomu')) {
+        fullSongNewlineJoins++
+      }
+      return origJoin.call(this, separator)
+    })
+
+    try {
+      const { container } = render(<StatefulLyricsHarness lines={lines} />, { wrapper: I18nWrapper })
+      expect(fullSongNewlineJoins).toBe(0)
+
+      const details = container.querySelector('details') as HTMLDetailsElement
+      expect(details).not.toBeNull()
+      await act(async () => {
+        details.open = true
+        fireEvent(details, new Event('toggle'))
+      })
+      expect(fullSongNewlineJoins).toBe(2)
+    } finally {
+      joinSpy.mockRestore()
+    }
   })
 })
