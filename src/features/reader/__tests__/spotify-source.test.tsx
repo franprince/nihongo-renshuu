@@ -147,6 +147,48 @@ describe('SpotifySource', () => {
     expect(assertive()).toContain('Could not load lyrics')
   })
 
+  it('resets track and lyrics announcement state on done/idle so retries and missing lyrics re-announce', () => {
+    const { container, rerender } = render(
+      withI18n(<SpotifySource state={{ status: 'loading', link }} />),
+    )
+
+    const polite = () =>
+      Array.from(container.querySelectorAll('[data-live-announcer] [role="status"]')).map((el) => el.textContent)
+
+    expect(polite()).toEqual(['Loading Spotify track…', ''])
+
+    // Re-rendering in the same loading state does not duplicate the announcement.
+    rerender(withI18n(<SpotifySource state={{ status: 'loading', link }} />))
+    expect(polite()).toEqual(['Loading Spotify track…', ''])
+
+    // Transitioning to done resets the track announcement ref without announcing.
+    rerender(withI18n(<SpotifySource state={song()} onRequestLyrics={() => {}} />))
+    expect(polite()).toEqual(['Loading Spotify track…', ''])
+
+    // Retrying track load re-announces politely.
+    rerender(withI18n(<SpotifySource state={{ status: 'loading', link }} />))
+    expect(polite()).toEqual(['', 'Loading Spotify track…'])
+
+    // Missing lyrics announces politely, deduplicates on re-render, and re-announces after returning to idle.
+    rerender(withI18n(<SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} />))
+    expect(polite()).toEqual(['No lyrics found', 'Loading Spotify track…'])
+
+    rerender(withI18n(<SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} />))
+    expect(polite()).toEqual(['No lyrics found', 'Loading Spotify track…'])
+
+    rerender(withI18n(<SpotifySource state={song()} onRequestLyrics={() => {}} />))
+    rerender(withI18n(<SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} />))
+    expect(polite()).toEqual(['', 'No lyrics found'])
+
+    // Lyrics loading also re-announces after resetting through idle.
+    rerender(withI18n(<SpotifySource state={song({ status: 'loading' })} onRequestLyrics={() => {}} />))
+    expect(polite()).toEqual(['Loading lyrics…', 'No lyrics found'])
+
+    rerender(withI18n(<SpotifySource state={song()} onRequestLyrics={() => {}} />))
+    rerender(withI18n(<SpotifySource state={song({ status: 'loading' })} onRequestLyrics={() => {}} />))
+    expect(polite()).toEqual(['', 'Loading lyrics…'])
+  })
+
   it('updates localized Spotify and lyrics errors immediately when switching UI language', async () => {
     function SwitchableSpotifyErrors() {
       const { setLang } = useI18n()
