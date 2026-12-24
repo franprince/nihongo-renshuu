@@ -1,3 +1,10 @@
+## [3.32.1](https://github.com/franprince/nihongo-renshuu/compare/v3.32.0...v3.32.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **security:** enforce CSP on static 404s and strip client nonce/CSP headers ([#382](https://github.com/franprince/nihongo-renshuu/issues/382)) ([a194140](https://github.com/franprince/nihongo-renshuu/commit/a19414082759b44869bb6ad674084e489512c37e))
+
 # [3.32.0](https://github.com/franprince/nihongo-renshuu/compare/v3.31.0...v3.32.0) (2026-12-23)
 
 
