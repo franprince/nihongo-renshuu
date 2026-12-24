@@ -2056,4 +2056,42 @@ describe("binary columnar wordset codec and worker transfer", () => {
     // Preserve the 4-byte SWAR ASCII fast path.
     expect(countMatches(/0x80808080/g)).toBeGreaterThanOrEqual(1)
   })
+
+  test("regression: full-column and sliced binary readers share a single decodeStringColumn implementation", async () => {
+    const source = await Bun.file("src/lib/japanese/wordsets/compact.ts").text()
+    const countMatches = (pattern: RegExp) => [...source.matchAll(pattern)].length
+
+    // Both eager full-column reads and lazy bulk-kana slice reads must share one column decoder.
+    expect(countMatches(/\bfunction decode(?:StringColumn|ColumnSlice)\(/g)).toBe(1)
+    expect(countMatches(/\.split\("\\0"\)/g)).toBe(1)
+    expect(countMatches(/\bdecodeStringColumn\(/g)).toBeGreaterThanOrEqual(5)
+
+    // Verify full-column (eager) and bulk-promoted slice (lazy) parity across leading, middle,
+    // and trailing slices for both NUL-separated and non-NUL-separated columns.
+    for (const nulEmbed of ["", "\0"] as const) {
+      const makeList = (prefix: string, type: "hiragana" | "katakana", count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          kana: `${prefix}${i === 0 ? nulEmbed : ""}${i}`,
+          type,
+          meaning: `m-${prefix}-${i}`,
+          kanji: `漢-${prefix}-${i}`,
+        }))
+
+      const binaryBytes = encodeBinaryWordset({
+        version: 1,
+        hiraganaWords: makeList("あ", "hiragana", 40),
+        katakanaWords: makeList("ア", "katakana", 40),
+        bothForms: makeList("イ", "katakana", 40),
+      })
+
+      const eager = decodeBinaryWordset(binaryBytes)
+      const lazy = decodeBinaryWordsetLazy(binaryBytes)
+
+      // Sequential scans over >32 entries trigger bulk slice promotion on all three lists.
+      expect(lazy.hiraganaWords.map(w => w.kana)).toEqual(eager.hiraganaWords.map(w => w.kana))
+      expect(lazy.katakanaWords.map(w => w.kana)).toEqual(eager.katakanaWords.map(w => w.kana))
+      expect(lazy.bothForms!.map(w => w.kana)).toEqual(eager.bothForms!.map(w => w.kana))
+      expect(lazy).toEqual(eager)
+    }
+  })
 })

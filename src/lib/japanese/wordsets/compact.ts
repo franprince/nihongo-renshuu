@@ -702,46 +702,59 @@ function packStringColumn(strings: string[], hasInternalNul: boolean): PackedStr
 }
 
 function decodeStringColumn(
-  bytes: Uint8Array,
+  colBytes: Uint8Array,
   offsets: Uint32Array,
+  baseIndex: number,
   count: number,
+  totalWords: number,
   nulSeparated: boolean,
 ): string[] {
-  if (count === 0) {
-    if (offsets.length !== 1 || offsets[0] !== 0 || bytes.byteLength !== 0) {
-      throw new WordsetError("validation")
-    }
-    return []
-  }
-  if (offsets.length !== count + 1 || offsets[0] !== 0 || offsets[count] !== bytes.byteLength) {
+  validateColumnBounds(colBytes, offsets, totalWords)
+  if (baseIndex < 0 || count < 0 || baseIndex + count > totalWords) {
     throw new WordsetError("validation")
   }
+  if (count === 0) return []
   if (nulSeparated) {
-    let prev = 0
+    const firstStart = offsets[baseIndex]!
+    const lastIdx = baseIndex + count - 1
+    const lastRawEnd = offsets[baseIndex + count]!
+    let prev = firstStart
     for (let i = 1; i < count; i += 1) {
-      const next = offsets[i]!
-      if (next <= prev || next > bytes.byteLength || bytes[next - 1] !== 0) {
+      const next = offsets[baseIndex + i]!
+      if (next <= prev || next > colBytes.byteLength || colBytes[next - 1] !== 0) {
         throw new WordsetError("validation")
       }
       prev = next
     }
-    if (offsets[count]! < prev) {
-      throw new WordsetError("validation")
+    let endByte: number
+    if (lastIdx + 1 < totalWords) {
+      if (lastRawEnd <= prev || lastRawEnd > colBytes.byteLength || colBytes[lastRawEnd - 1] !== 0) {
+        throw new WordsetError("validation")
+      }
+      endByte = lastRawEnd - 1
+    } else {
+      if (lastRawEnd < prev || lastRawEnd > colBytes.byteLength) {
+        throw new WordsetError("validation")
+      }
+      endByte = lastRawEnd
     }
-    const parts = decodeUtf8(bytes).split("\0")
+    const slice = firstStart === 0 && endByte === colBytes.byteLength
+      ? colBytes
+      : colBytes.subarray(firstStart, endByte)
+    const parts = decodeUtf8(slice).split("\0")
     if (parts.length !== count) {
       throw new WordsetError("validation")
     }
     return parts
   }
   const out = new Array<string>(count)
-  let prev = 0
+  let prev = offsets[baseIndex]!
   for (let i = 0; i < count; i += 1) {
-    const next = offsets[i + 1]!
-    if (next < prev || next > bytes.byteLength) {
+    const next = offsets[baseIndex + i + 1]!
+    if (next < prev || next > colBytes.byteLength) {
       throw new WordsetError("validation")
     }
-    out[i] = decodeUtf8(bytes.subarray(prev, next))
+    out[i] = decodeUtf8(colBytes.subarray(prev, next))
     prev = next
   }
   return out
@@ -1682,58 +1695,6 @@ function createLazyColumnAccessors(views: ParsedBinaryWordsetViews): LazyColumnA
   return { meaningDescriptor, kanjiDescriptor }
 }
 
-function decodeColumnSlice(
-  colBytes: Uint8Array,
-  offsets: Uint32Array,
-  baseIndex: number,
-  count: number,
-  totalWords: number,
-  nulSeparated: boolean,
-): string[] {
-  if (count === 0) return []
-  if (nulSeparated) {
-    const firstStart = offsets[baseIndex]!
-    const lastIdx = baseIndex + count - 1
-    const lastRawEnd = offsets[baseIndex + count]!
-    let prev = firstStart
-    for (let i = 1; i < count; i += 1) {
-      const next = offsets[baseIndex + i]!
-      if (next <= prev || next > colBytes.byteLength || colBytes[next - 1] !== 0) {
-        throw new WordsetError("validation")
-      }
-      prev = next
-    }
-    let endByte: number
-    if (lastIdx + 1 < totalWords) {
-      if (lastRawEnd <= prev || lastRawEnd > colBytes.byteLength || colBytes[lastRawEnd - 1] !== 0) {
-        throw new WordsetError("validation")
-      }
-      endByte = lastRawEnd - 1
-    } else {
-      if (lastRawEnd < prev || lastRawEnd > colBytes.byteLength) {
-        throw new WordsetError("validation")
-      }
-      endByte = lastRawEnd
-    }
-    const parts = decodeUtf8(colBytes.subarray(firstStart, endByte)).split("\0")
-    if (parts.length !== count) {
-      throw new WordsetError("validation")
-    }
-    return parts
-  }
-  const out = new Array<string>(count)
-  let prev = offsets[baseIndex]!
-  for (let i = 0; i < count; i += 1) {
-    const next = offsets[baseIndex + i + 1]!
-    if (next < prev || next > colBytes.byteLength) {
-      throw new WordsetError("validation")
-    }
-    out[i] = decodeUtf8(colBytes.subarray(prev, next))
-    prev = next
-  }
-  return out
-}
-
 function materializeBinaryWord(
   views: ParsedBinaryWordsetViews,
   accessors: LazyColumnAccessors,
@@ -1883,7 +1844,7 @@ function createLazyWordList(
   let sequentialHits = 0
 
   const promoteToBulk = (): void => {
-    bulkKana = decodeColumnSlice(
+    bulkKana = decodeStringColumn(
       views.kanaBytes,
       views.kanaOffsets,
       baseIndex,
@@ -2068,9 +2029,9 @@ export function decodeBinaryWordset(
     overrideStringBytes,
   } = views
 
-  const kanaStrings = decodeStringColumn(kanaBytes, kanaOffsets, totalWords, kanaNulSeparated)
-  const meaningStrings = decodeStringColumn(meaningBytes, meaningOffsets, totalWords, meaningNulSeparated)
-  const kanjiStrings = decodeStringColumn(kanjiBytes, kanjiOffsets, totalWords, kanjiNulSeparated)
+  const kanaStrings = decodeStringColumn(kanaBytes, kanaOffsets, 0, totalWords, totalWords, kanaNulSeparated)
+  const meaningStrings = decodeStringColumn(meaningBytes, meaningOffsets, 0, totalWords, totalWords, meaningNulSeparated)
+  const kanjiStrings = decodeStringColumn(kanjiBytes, kanjiOffsets, 0, totalWords, totalWords, kanjiNulSeparated)
 
   let romajiCursor = 0
   let groupsCursor = 0
