@@ -7,56 +7,12 @@ import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
 import en from "@/locales/en.json"
 import { PracticePageShell } from "./practice-page-shell"
-import { PracticeReady } from "./practice-ready"
 
 afterEach(() => {
   localStorage.clear()
 })
 
-describe("PracticeReady", () => {
-  const ui = (
-    <ThemeProvider>
-      <I18nProvider initialLang="en">
-        <PracticeReady>
-          <div data-testid="hydrated-session">Practice Content</div>
-        </PracticeReady>
-      </I18nProvider>
-    </ThemeProvider>
-  )
-
-  it("renders children directly on SSR without aria-busy loading placeholders", () => {
-    const html = renderToString(ui)
-    const container = document.createElement("div")
-    container.innerHTML = html
-
-    expect(container.querySelector("header.site-header")).toBeNull()
-    expect(container.querySelector("main")).toBeNull()
-    expect(container.querySelector('[aria-busy="true"]')).toBeNull()
-    expect(container.querySelector('[data-testid="hydrated-session"]')?.textContent).toBe("Practice Content")
-  })
-
-  it("hydrates cleanly to children without recoverable hydration errors", async () => {
-    const container = document.createElement("div")
-    container.innerHTML = renderToString(ui)
-    document.body.appendChild(container)
-
-    const errors: unknown[] = []
-    let root!: Root
-    try {
-      await act(async () => {
-        root = hydrateRoot(container, ui, {
-          onRecoverableError: (error) => errors.push(error),
-        })
-      })
-
-      expect(container.querySelector('[data-testid="hydrated-session"]')?.textContent).toBe("Practice Content")
-      expect(errors).toEqual([])
-    } finally {
-      act(() => root?.unmount())
-      container.remove()
-    }
-  })
-
+describe("PracticePageShell SSR and hydration", () => {
   const buildShellUi = () => (
     <ThemeProvider>
       <I18nProvider initialLang="en">
