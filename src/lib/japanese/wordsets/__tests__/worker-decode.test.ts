@@ -359,10 +359,19 @@ describe("WordsetAcquisition worker decoder delegation", () => {
     service.subscribeUpdates(event => events.push(event))
 
     // 1. Cold acquire delegates download decoding to async decoder
+    const durable = new Promise<void>(resolve => {
+      const unsub = service.subscribe(state => {
+        if (state.status === "ready" && state.persistence === "durable") {
+          unsub()
+          resolve()
+        }
+      })
+    })
     const acquired = await service.acquire("en")
     expect(acquired.version).toBe(1)
     expect(decodeDownloadedBytes).toHaveBeenCalledTimes(1)
     expect(decodeEnvelope).toHaveBeenCalledTimes(0)
+    await durable
 
     // 2. Cache read delegates envelope decoding to async decoder
     const cached = await service.readCache("en")

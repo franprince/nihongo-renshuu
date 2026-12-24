@@ -127,10 +127,10 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
     }, [datasetLang])
 
     const awaitingConsent = isMobile && desiredType === "words" && (mobileConfirmOpen || currentState.status === "awaiting-consent")
-    const busy = !dismissed && ["checking-cache", "downloading", "persisting"].includes(currentState.status)
+    const busy = !dismissed && (currentState.status === "checking-cache" || currentState.status === "downloading")
     const downloadProgress = !dismissed && currentState.status === "downloading" && currentState.total
         ? Math.min(99, Math.floor(currentState.received / currentState.total * 100))
-        : !dismissed && currentState.status === "persisting" ? 99 : null
+        : null
     const cachedMetadata = isMobile ? acquisition.peekMetadata(datasetLang, "mobile") : null
     const knownBytes = size?.lang === datasetLang ? size.bytes : cachedMetadata?.bytes ?? null
     const defaultBytes = isMobile ? 90 * 1024 : (datasetLang === "es" ? 2.5 : 13) * 1024 * 1024

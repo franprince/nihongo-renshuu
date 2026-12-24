@@ -135,7 +135,7 @@ describe("mobile Save-Data consent UI", () => {
         expect(result.current.downloadError).toBeNull()
         expect(result.current.mobileConfirmOpen).toBe(false)
         expect(result.current.gameType).toBe("words")
-        expect(h.saved.get("en")).toMatchObject({ format: "compact-bin-v1", version: data.version })
+        await waitFor(() => expect(h.saved.get("en")).toMatchObject({ format: "compact-bin-v1", version: data.version }))
         expect(await h.service.readCache("en")).toMatchObject(data)
     })
     test("cancels a pending download and ignores a late response", async () => {
@@ -173,7 +173,7 @@ describe("mobile Save-Data consent UI", () => {
         expect(result.current.gameType).toBe("characters")
         expect(result.current.wordsetSizeMB).toBe(0)
         await act(async () => { await result.current.confirmWordMode() })
-        expect(h.saved.has("es")).toBe(true)
+        await waitFor(() => expect(h.saved.has("es")).toBe(true))
         expect(h.saved.has("en")).toBe(false)
         expect(result.current.gameType).toBe("words")
     })
@@ -465,5 +465,63 @@ describe("manifest coordination and post-hydration preference reconciliation", (
         expect(openHistory.slice(openHistory.indexOf(true)).every(Boolean)).toBe(true)
         expect(manifestFetch).toHaveBeenCalledTimes(1)
         expect(manifestFetch.mock.calls.every(([, init]) => !init?.signal?.aborted)).toBe(true)
+    })
+
+    test("closes consent modal and enables words mode immediately while IndexedDB write is still deferred, and stays playable on write rejection", async () => {
+        const manifest = fixtureManifest(data)
+        const saved = new Map<string, unknown>()
+        let resolveWriteStarted!: () => void
+        const writeStarted = new Promise<void>(resolve => { resolveWriteStarted = resolve })
+        let resolveWrite!: () => void
+        let rejectWrite!: (reason: unknown) => void
+        const writeGate = new Promise<void>((resolve, reject) => {
+            resolveWrite = resolve
+            rejectWrite = reject
+        })
+        const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+        const service = new WordsetAcquisition({
+            storage: {
+                read: async lang => saved.get(lang),
+                write: async (lang, value) => {
+                    resolveWriteStarted()
+                    await writeGate
+                    saved.set(lang, value)
+                },
+                remove: async lang => { saved.delete(lang) },
+            },
+            fetch: input => String(input).endsWith("manifest.json")
+                ? Promise.resolve(new Response(JSON.stringify(manifest)))
+                : Promise.resolve(new Response(JSON.stringify(data))),
+            mobile: () => true,
+            saveData: () => true,
+            confirmation,
+        })
+
+        const { result } = renderHook(() => useMobileWordset("en", service))
+        await waitForConsentModal(result)
+
+        // Confirm download: modal closes and words mode activates while storage.write is still pending.
+        await act(async () => { await result.current.confirmWordMode() })
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.busy).toBe(false)
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.downloadError).toBeNull()
+        expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+        // Background write failure keeps words mode active and clears storage confirmation.
+        await writeStarted
+        act(() => {
+            rejectWrite(new DOMException("quota", "QuotaExceededError"))
+        })
+        await waitFor(() => {
+            expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.busy).toBe(false)
+        expect(result.current.downloadError).toBeNull()
+        expect(confirmation).toHaveBeenCalledWith("en", false)
+        expect(await service.acquire("en")).toMatchObject(data)
+        void resolveWrite
     })
 })
