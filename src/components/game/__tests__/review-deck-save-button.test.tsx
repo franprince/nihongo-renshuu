@@ -49,7 +49,7 @@ describe("ReviewDeckSaveButton", () => {
       )
 
       const button = screen.getByRole("button", { name: "Save to review" })
-      expect(button.getAttribute("aria-pressed")).toBe("false")
+      expect(button).not.toHaveAttribute("aria-pressed")
       if (variant === "icon") {
         expect(button.getAttribute("aria-label")).toBe("Save to review")
         expect(button.getAttribute("title")).toBe("Save to review")
@@ -62,7 +62,7 @@ describe("ReviewDeckSaveButton", () => {
 
       fireEvent.click(button)
 
-      expect(button.getAttribute("aria-pressed")).toBe("true")
+      expect(button).not.toHaveAttribute("aria-pressed")
       expect(screen.getByRole("button", { name: "Remove from review" })).toBe(button)
       if (variant === "icon") {
         expect(button.getAttribute("aria-label")).toBe("Remove from review")
@@ -79,7 +79,7 @@ describe("ReviewDeckSaveButton", () => {
 
       fireEvent.click(button)
 
-      expect(button.getAttribute("aria-pressed")).toBe("false")
+      expect(button).not.toHaveAttribute("aria-pressed")
       expect(screen.getByRole("button", { name: "Save to review" })).toBe(button)
       expect(readReviewDeck("words")).toHaveLength(0)
 
@@ -108,17 +108,17 @@ describe("ReviewDeckSaveButton", () => {
       )
 
       const button = await screen.findByRole("button", { name: save })
-      expect(button.getAttribute("aria-pressed")).toBe("false")
+      expect(button).not.toHaveAttribute("aria-pressed")
 
       fireEvent.click(button)
 
-      expect(button.getAttribute("aria-pressed")).toBe("true")
+      expect(button).not.toHaveAttribute("aria-pressed")
       expect(screen.getByRole("button", { name: remove })).toBe(button)
       expect(readReviewDeck("kanji")).toHaveLength(1)
     }
   })
 
-  it("keeps aria-pressed false and announces storage errors assertively", () => {
+  it("keeps Save to review label without aria-pressed and announces storage errors assertively", () => {
     const errorCases = [
       {
         errorName: "QuotaExceededError",
@@ -152,7 +152,8 @@ describe("ReviewDeckSaveButton", () => {
         const button = screen.getByRole("button", { name: "Save to review" })
         fireEvent.click(button)
 
-        expect(button.getAttribute("aria-pressed")).toBe("false")
+        expect(button).not.toHaveAttribute("aria-pressed")
+        expect(screen.getByRole("button", { name: "Save to review" })).toBe(button)
         expect(screen.queryByText("Saved to review")).toBeNull()
         const assertiveText = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]'))
           .map((el) => el.textContent)

@@ -1,11 +1,20 @@
 import { describe, expect, it, mock } from "bun:test"
-import { fireEvent, render, screen } from "@testing-library/react"
-import { I18nProvider } from "@/lib/i18n"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { I18nProvider, seedTranslationCacheForTests } from "@/lib/i18n"
 import en from "@/locales/en.json"
+import es from "@/locales/es.json"
+import ja from "@/locales/ja.json"
+import { getCharacterGroups } from "@/lib/japanese/shared"
 import type { CharacterGroup, WordFilter } from "@/types/japanese"
 import { ModeSection } from "./mode-section"
 import { SessionSection } from "@/components/game/session-settings-section"
 import { FilterSection } from "./filter-section"
+
+seedTranslationCacheForTests("en", en)
+seedTranslationCacheForTests("es", es)
+seedTranslationCacheForTests("ja", ja)
+
+const allKanaGroups = await getCharacterGroups()
 
 const groups: CharacterGroup[] = [
   { id: "a", label: "A", labelJp: "あ", type: "hiragana", characters: ["あ"] },
@@ -49,7 +58,7 @@ describe("settings sections", () => {
     const { onFilterChange, changes } = captureFilterUpdates()
     const ref = { current: null }
     render(wrap(<FilterSection mode="custom" gameType="characters" filter={initialFilter} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
-    fireEvent.click(screen.getByRole("button", { name: "か" }))
+    fireEvent.click(screen.getByRole("button", { name: "Hiragana · Ka (か)" }))
     const toggled = changes[0]!
     expect(toggled.selectedGroups).toEqual(["a", "ka"])
     expect(toggled).not.toBe(initialFilter)
@@ -95,20 +104,20 @@ describe("settings sections", () => {
     const headings = screen.getAllByRole("heading", { level: 4 }).map(heading => heading.textContent)
     expect(headings.slice(-2)).toEqual(["Hiragana", "Katakana"])
 
-    const katakanaButton = screen.getByRole("button", { name: "ア" })
+    const katakanaButton = screen.getByRole("button", { name: "Katakana · A (ア)" })
     expect(katakanaButton).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(katakanaButton)
     expect(changes[0]!.selectedGroups).toEqual(["a", "a-k"])
 
     rerender(wrap(<FilterSection mode="custom" gameType="words" filter={changes[0]!} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
-    expect(screen.getByRole("button", { name: "ア" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Katakana · A (ア)" })).toHaveAttribute("aria-pressed", "true")
 
-    fireEvent.click(screen.getByRole("button", { name: "ア" }))
+    fireEvent.click(screen.getByRole("button", { name: "Katakana · A (ア)" }))
     expect(changes[1]!.selectedGroups).toEqual(["a"])
 
     rerender(wrap(<FilterSection mode="custom" gameType="words" filter={changes[1]!} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
-    expect(screen.getByRole("button", { name: "ア" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Katakana · A (ア)" })).toHaveAttribute("aria-pressed", "false")
   })
 
   it("hides the Any reset button when length is unlimited and reveals it for finite ranges", () => {
@@ -136,8 +145,124 @@ describe("settings sections", () => {
     expect(charactersHeading.className).not.toContain("tracking-[0.2em]")
     expect(screen.queryByRole("heading", { level: 3 })).toBeNull()
 
-    const selectedKana = screen.getByRole("button", { name: "あ" })
+    const selectedKana = screen.getByRole("button", { name: "Hiragana · A (あ)" })
     expect(selectedKana).toHaveAttribute("aria-pressed", "true")
     expect(selectedKana.className).not.toContain("z-10")
+  })
+
+  it("categorizes all 59 kana groups into 3 Hiragana and 5 Katakana localized subgroups across en, es, and ja", () => {
+    const cases = [
+      { lang: "en" as const, dict: en },
+      { lang: "es" as const, dict: es },
+      { lang: "ja" as const, dict: ja },
+    ]
+
+    for (const { lang, dict } of cases) {
+      const { unmount } = render(
+        <I18nProvider initialLang={lang}>
+          <FilterSection
+            mode="custom"
+            gameType="guess"
+            filter={{ selectedGroups: ["h1", "h2"], minLength: 1, maxLength: 100 }}
+            characterGroups={allKanaGroups}
+            onFilterChange={mock()}
+            sectionRef={{ current: null }}
+          />
+        </I18nProvider>,
+      )
+
+      const subgroupHeadings = screen.getAllByRole("heading", { level: 5 }).map(h => h.textContent)
+      expect(subgroupHeadings).toEqual([
+        `${dict["kanaGroups.basic"]} (10)`,
+        `${dict["kanaGroups.dakuten"]} (5)`,
+        `${dict["kanaGroups.yoon"]} (11)`,
+        `${dict["kanaGroups.basic"]} (10)`,
+        `${dict["kanaGroups.lookAlikes"]} (2)`,
+        `${dict["kanaGroups.dakuten"]} (5)`,
+        `${dict["kanaGroups.yoon"]} (11)`,
+        `${dict["kanaGroups.extended"]} (5)`,
+      ])
+      unmount()
+    }
+  })
+
+  it("gives all 59 group buttons localized aria-label, title, aria-pressed, and separates kana lang='ja' from romaji/count cues", () => {
+    const { container } = render(
+      wrap(
+        <FilterSection
+          mode="custom"
+          gameType="guess"
+          filter={{ selectedGroups: ["h1", "k11_s", "k30_a"], minLength: 1, maxLength: 100 }}
+          characterGroups={allKanaGroups}
+          onFilterChange={mock()}
+          sectionRef={{ current: null }}
+        />,
+      ),
+    )
+
+    const tileButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"))
+    expect(tileButtons).toHaveLength(59)
+
+    for (const button of tileButtons) {
+      const ariaLabel = button.getAttribute("aria-label")
+      const title = button.getAttribute("title")
+      expect(ariaLabel?.trim().length).toBeGreaterThan(0)
+      expect(title).toBe(ariaLabel)
+      expect(["true", "false"]).toContain(button.getAttribute("aria-pressed") ?? "")
+
+      const jaSpan = button.querySelector('span[lang="ja"]')
+      expect(jaSpan?.textContent?.trim().length).toBeGreaterThan(0)
+
+      const cueSpan = button.querySelector(".kana-tile-cue")
+      expect(cueSpan?.textContent?.trim().length).toBeGreaterThan(0)
+      expect(cueSpan?.getAttribute("lang")).toBeNull()
+      expect(jaSpan?.contains(cueSpan)).toBe(false)
+    }
+
+    // Look-alike sets render in their own Katakana subgroup with multi-character previews and counts.
+    const lookAlikesSection = container.querySelector<HTMLElement>('[data-kana-subgroup="katakana-lookAlikes"]')!
+    expect(lookAlikesSection).toBeTruthy()
+    const k11Button = within(lookAlikesSection).getByRole("button", {
+      name: "Katakana · Look-alike set (シ / ツ / ソ / ン / ノ)",
+    })
+    expect(k11Button).toHaveAttribute("aria-pressed", "true")
+    expect(k11Button.textContent).toContain("シ・ツ…")
+    expect(k11Button.textContent).toContain("5 chars")
+
+    const k12Button = within(lookAlikesSection).getByRole("button", {
+      name: "Katakana · Look-alike set (ウ / フ / ワ / ラ / ス / ヌ / ヲ)",
+    })
+    expect(k12Button).toHaveAttribute("aria-pressed", "false")
+    expect(k12Button.textContent).toContain("ウ・フ…")
+    expect(k12Button.textContent).toContain("7 chars")
+
+    // Extended digraph sets render in their own Katakana subgroup with member counts and full tooltips.
+    const extendedSection = container.querySelector<HTMLElement>('[data-kana-subgroup="katakana-extended"]')!
+    expect(extendedSection).toBeTruthy()
+    const k30Button = within(extendedSection).getByRole("button", {
+      name: "Katakana · wi (ウィ / ウェ / ウォ / ヴァ / ヴィ / ヴェ / ヴォ)",
+    })
+    expect(k30Button).toHaveAttribute("aria-pressed", "true")
+    expect(k30Button.textContent).toContain("ウィ")
+    expect(k30Button.textContent).toContain("wi · 7")
+
+    // Toggling preserves exact kanaDictionary group IDs.
+    const { onFilterChange, changes } = captureFilterUpdates()
+    const { container: toggleContainer } = render(
+      wrap(
+        <FilterSection
+          mode="custom"
+          gameType="guess"
+          filter={{ selectedGroups: ["h1"], minLength: 1, maxLength: 100 }}
+          characterGroups={allKanaGroups}
+          onFilterChange={onFilterChange}
+          sectionRef={{ current: null }}
+        />,
+      ),
+    )
+    fireEvent.click(within(toggleContainer).getByRole("button", { name: "Hiragana · ga (が / ぎ / ぐ / げ / ご)" }))
+    fireEvent.click(within(toggleContainer).getByRole("button", { name: "Katakana · Look-alike set (シ / ツ / ソ / ン / ノ)" }))
+    expect(changes[0]?.selectedGroups).toEqual(["a", "h11_a"])
+    expect(changes[1]?.selectedGroups).toEqual(["a", "h11_a", "k11_s"])
   })
 })

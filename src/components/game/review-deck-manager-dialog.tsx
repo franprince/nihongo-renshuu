@@ -24,8 +24,9 @@ import { useI18n } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
 import { resolveKanjiMeaning } from "@/lib/japanese/kanji"
 import type { WordQuestion } from "@/lib/japanese/words"
-import { normalizeLang } from "@/lib/japanese/wordsets"
+import { normalizeLang } from "@/lib/japanese/shared"
 import type { KanjiEntry } from "@/types/japanese"
+import { ensureNotebookExtendedCjkFonts } from "@/lib/theme"
 import { cn } from "@/lib/core"
 
 type SourceFilter = "all" | ReviewItemSource
@@ -118,6 +119,15 @@ export function ReviewDeckManagerDialog({
   const activeDeck = activeKind === "words" ? wordsDeck : kanjiDeck
   const activeItems = activeDeck.items
   const activeStorageError = activeDeck.storageError
+  const hasRelevantKanji =
+    (kind !== "kanji" && wordsDeck.items.some((item) => Boolean(item.question.word?.kanji))) ||
+    (kind !== "words" && kanjiDeck.items.some((item) => Boolean(item.question.char)))
+
+  useEffect(() => {
+    if (open && hasRelevantKanji) {
+      ensureNotebookExtendedCjkFonts()
+    }
+  }, [open, hasRelevantKanji])
   const totalCount = activeItems.length
   const savedCount = activeItems.filter((item) => item.source === "saved").length
   const missedCount = activeItems.filter((item) => item.source === "missed").length
@@ -399,7 +409,7 @@ export function ReviewDeckManagerDialog({
                                 {word.kana}
                               </span>
                               {word.kanji && (
-                                <span lang="ja" className="text-sm font-medium text-foreground/85">
+                                <span lang="ja" className="font-hand text-sm font-medium text-foreground/85">
                                   {word.kanji}
                                 </span>
                               )}
@@ -440,7 +450,7 @@ export function ReviewDeckManagerDialog({
                         <li key={item.key} className="flex items-center justify-between gap-4 py-3.5">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                              <span lang="ja" className="text-lg font-bold text-foreground">
+                              <span lang="ja" className="font-hand text-lg font-bold text-foreground">
                                 {entry.char}
                               </span>
                               {entry.reading && (
