@@ -2,6 +2,7 @@
 // Lightweight textarea shell with paste detection; the romaji IME controller loads lazily only when `ime` is enabled.
 import dynamic from 'next/dynamic'
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -27,7 +28,7 @@ const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/
 
 export type TextChangeSource = 'discrete' | 'typing'
 
-export function JapaneseTextarea({
+export const JapaneseTextarea = memo(function JapaneseTextarea({
   value,
   onValueChange,
   ime,
@@ -147,4 +148,5 @@ export function JapaneseTextarea({
       />
     </div>
   )
-}
+})
+JapaneseTextarea.displayName = 'JapaneseTextarea'

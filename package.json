@@ -8,7 +8,6 @@
     "start": "bun --bun next start",
     "lint": "eslint .",
     "typecheck": "rm -rf .next/types .next/dev/types && bun --bun next typegen && tsc --noEmit",
-    "check:analyzer-bundle": "bun scripts/check-analyzer-bundle.ts",
     "check:boundaries": "bun scripts/check-feature-boundaries.ts",
     "check:head-css": "bun scripts/check-head-css.ts",
     "check:live-regions": "bun scripts/check-live-regions.ts",

@@ -5,6 +5,7 @@ import { useAnnounce } from '@/components/ui/live-region'
 import { writeJson } from '@/lib/safe-storage'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -94,6 +95,7 @@ export function JapaneseTextareaIme({
   const request = useRef(0)
   const overlay = useRef<HTMLDivElement>(null)
   const marked = useRef<HTMLSpanElement>(null)
+  const placeFrame = useRef<number | null>(null)
   const [popup, setPopup] = useState<{ left: number; top: number }>()
   const mountedRef = useRef(true)
 
@@ -305,29 +307,71 @@ export function JapaneseTextareaIme({
   const composed = composition && !conversion ? value.slice(composition.start, composition.end) : ''
   const hint = !converting && hasJapanese(composed)
   const open = !!conversion || converting || hint
+  const syncScroll = useCallback(() => {
+    if (!overlay.current || !textareaRef.current) return
+    const nextScrollTop = textareaRef.current.scrollTop
+    if (overlay.current.scrollTop !== nextScrollTop) {
+      overlay.current.scrollTop = nextScrollTop
+    }
+  }, [textareaRef])
+
+  useIsomorphicLayoutEffect(() => {
+    if (!marking) return
+    void value
+    syncScroll()
+  }, [marking, value, syncScroll])
+
+  const place = useCallback(() => {
+    const span = marked.current
+    if (!span) return
+    const rect = span.getClientRects()[0] ?? span.getBoundingClientRect()
+    const left = Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - POPUP_WIDTH - 8)))
+    const top = Math.round(rect.bottom + 4)
+    setPopup((p) => (p && p.left === left && p.top === top ? p : { left, top }))
+  }, [])
+
   useIsomorphicLayoutEffect(() => {
     if (!open) return
-    const place = () => {
-      const span = marked.current
-      if (!span) return
-      const rect = span.getClientRects()[0] ?? span.getBoundingClientRect()
-      const left = Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - POPUP_WIDTH - 8)))
-      const top = Math.round(rect.bottom + 4)
-      setPopup((p) => (p && p.left === left && p.top === top ? p : { left, top }))
-    }
+    void conversion
+    void value
     place()
-    window.addEventListener('scroll', place, true)
-    window.addEventListener('resize', place)
-    return () => {
-      window.removeEventListener('scroll', place, true)
-      window.removeEventListener('resize', place)
-    }
-  }, [open, conversion, value])
+  }, [open, conversion, value, place])
 
-  const syncScroll = () => {
-    if (overlay.current && textareaRef.current) overlay.current.scrollTop = textareaRef.current.scrollTop
-  }
-  useIsomorphicLayoutEffect(syncScroll)
+  useEffect(() => {
+    if (!open) return
+    const schedulePlace = () => {
+      if (placeFrame.current !== null) return
+      placeFrame.current = requestAnimationFrame(() => {
+        placeFrame.current = null
+        place()
+      })
+    }
+    const onScroll = (event: Event) => {
+      const target = event.target
+      const textarea = textareaRef.current
+      if (
+        target !== window &&
+        target !== event.currentTarget &&
+        target !== document &&
+        target !== document.documentElement &&
+        target !== textarea &&
+        !(textarea && target instanceof Node && target.contains(textarea))
+      ) {
+        return
+      }
+      schedulePlace()
+    }
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    window.addEventListener('resize', schedulePlace, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll, { capture: true })
+      window.removeEventListener('resize', schedulePlace)
+      if (placeFrame.current !== null) {
+        cancelAnimationFrame(placeFrame.current)
+        placeFrame.current = null
+      }
+    }
+  }, [open, place, textareaRef])
 
   useIsomorphicLayoutEffect(() => {
     controllerRef.current = {
