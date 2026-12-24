@@ -321,7 +321,12 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
 
   const handleShowMoreLines = useCallback(() => {
     const nextVisible = Math.min(rows.length, visibleRowCount + LYRICS_ROW_BATCH_SIZE)
-    if (nextVisible >= rows.length && document.activeElement === showMoreButtonRef.current) {
+    if (nextVisible <= visibleRowCount) return
+    if (
+      nextVisible >= rows.length
+      && showMoreButtonRef.current !== null
+      && document.activeElement === showMoreButtonRef.current
+    ) {
       pendingFocusRowStartRef.current = rows[visibleRowCount]?.row.start
     }
     setRowWindow({ songText: text, count: nextVisible })
@@ -336,18 +341,14 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          const nextVisible = Math.min(rows.length, visibleRowCount + LYRICS_ROW_BATCH_SIZE)
-          if (nextVisible > visibleRowCount) {
-            setRowWindow({ songText: text, count: nextVisible })
-            announce(t('reader.lyrics.showingCount', { shown: nextVisible, total: rows.length }))
-          }
+          handleShowMoreLines()
         }
       },
       { rootMargin: '200px 0px' },
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [announce, rows.length, shouldObserveMoreRows, t, text, visibleRowCount])
+  }, [handleShowMoreLines, shouldObserveMoreRows])
 
   useEffect(() => {
     const focusRowStart = pendingFocusRowStartRef.current

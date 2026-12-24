@@ -899,6 +899,73 @@ describe('Reader memoization and prop stability', () => {
     expect(document.activeElement === firstNewRow).toBe(true)
   })
 
+  it('hands focus to the first newly revealed row when IntersectionObserver mounts the final batch while Show more lines has focus', async () => {
+    type ObserverCallback = (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void
+    const observerInstances: {
+      callback: ObserverCallback
+      elements: Set<Element>
+      disconnected: boolean
+    }[] = []
+
+    class MockIntersectionObserver {
+      private record: (typeof observerInstances)[number]
+      constructor(callback: ObserverCallback) {
+        this.record = { callback, elements: new Set(), disconnected: false }
+        observerInstances.push(this.record)
+      }
+      observe(el: Element) {
+        this.record.elements.add(el)
+      }
+      unobserve(el: Element) {
+        this.record.elements.delete(el)
+      }
+      disconnect() {
+        this.record.disconnected = true
+        this.record.elements.clear()
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const lines30 = makeLyricsLines(30)
+    const { container } = render(<StatefulLyricsHarness lines={lines30} />, { wrapper: LiveRegionWrapper })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(20)
+    const showMoreBtn = screen.getByRole('button', { name: 'Show more lines (10 remaining)' })
+    showMoreBtn.focus()
+    expect(document.activeElement === showMoreBtn).toBe(true)
+
+    const active = [...observerInstances].reverse().find((inst) => !inst.disconnected && inst.elements.size > 0)
+    expect(active).toBeDefined()
+    const sentinelTarget = Array.from(active!.elements)[0]!
+
+    await act(async () => {
+      active!.callback(
+        [{ isIntersecting: true, target: sentinelTarget } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    })
+
+    expect(container.querySelectorAll('[role="listitem"]').length).toBe(30)
+    expect(screen.queryByRole('button', { name: /Show more lines/i })).toBeNull()
+    await waitFor(() => {
+      expect(politeSlots().some((text) => text === 'Showing 30 of 30 lines')).toBe(true)
+    })
+
+    const firstNewRow = container.querySelector<HTMLDivElement>('[data-lyrics-row-start="20"]')
+    expect(firstNewRow).not.toBeNull()
+    expect(document.activeElement === firstNewRow).toBe(true)
+    expect(firstNewRow?.getAttribute('tabindex')).toBe('-1')
+
+    await act(async () => {
+      fireEvent.blur(firstNewRow!)
+    })
+    expect(firstNewRow?.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('resets visible batch count on a new song and auto-expands when selected falls beyond the current batch', async () => {
     const songA = makeLyricsLines(60, '本')
     const songB = makeLyricsLines(60, '猫')
