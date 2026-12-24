@@ -183,8 +183,8 @@ describe('dictionary worker batched streaming', () => {
 
       // Verify kanji index parity.
       for (const ch of ['日', '本', '食', '行']) {
-        expect(workerDict.wordsWithKanji(ch).map((w) => w.id)).toEqual(
-          refDict.wordsWithKanji(ch).map((w) => w.id),
+        expect((await workerDict.wordsWithKanjiAsync(ch)).map((w) => w.id)).toEqual(
+          (await refDict.wordsWithKanjiAsync(ch)).map((w) => w.id),
         )
       }
 

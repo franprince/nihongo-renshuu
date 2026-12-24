@@ -307,7 +307,6 @@ describe("ReaderApp SSR and hydration", () => {
     vi.spyOn(dictionary, "getKanji").mockImplementation((char) =>
       char === "本" ? { char: "本", meanings: ["book"], onyomi: ["ホン"], kunyomi: ["もと"], strokeCount: 5, grade: 1, jlpt: "N5" } : undefined,
     )
-    vi.spyOn(dictionary, "wordsWithKanji").mockReturnValue([])
     vi.spyOn(tokenizer, "warmUp").mockResolvedValue(undefined)
     vi.spyOn(tokenizer, "tokenize").mockResolvedValue([
       makeToken("本", "名詞", "ホン"),

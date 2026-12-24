@@ -237,9 +237,8 @@ describe('Reader memoization and prop stability', () => {
     dictionary.resetDictionary()
   })
 
-  it('skips wordsWithKanji, transcriptions while typing in sentence mode', async () => {
+  it('skips wordsWithKanjiAsync, transcriptions while typing in sentence mode', async () => {
     stubReaderFetch()
-    const wordsWithKanjiSpy = vi.spyOn(dictionary, 'wordsWithKanji')
     const wordsWithKanjiAsyncSpy = vi.spyOn(dictionary, 'wordsWithKanjiAsync')
     const transcriptionsSpy = vi.spyOn(analyzeLib, 'transcriptions')
 
@@ -250,7 +249,6 @@ describe('Reader memoization and prop stability', () => {
     await screen.findByRole('complementary', { name: 'Kanji' })
 
     // Reset counters after initial load and debounced analysis settle
-    wordsWithKanjiSpy.mockClear()
     wordsWithKanjiAsyncSpy.mockClear()
     transcriptionsSpy.mockClear()
 
@@ -264,14 +262,12 @@ describe('Reader memoization and prop stability', () => {
     })
 
     expect(textarea.value).toBe(`${SENTENCE_TEXT}あいう`)
-    expect(wordsWithKanjiSpy).toHaveBeenCalledTimes(0)
     expect(wordsWithKanjiAsyncSpy).toHaveBeenCalledTimes(0)
     expect(transcriptionsSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('skips wordsWithKanji, transcriptions while typing in lyrics mode', async () => {
+  it('skips wordsWithKanjiAsync, transcriptions while typing in lyrics mode', async () => {
     stubReaderFetch()
-    const wordsWithKanjiSpy = vi.spyOn(dictionary, 'wordsWithKanji')
     const wordsWithKanjiAsyncSpy = vi.spyOn(dictionary, 'wordsWithKanjiAsync')
     const transcriptionsSpy = vi.spyOn(analyzeLib, 'transcriptions')
 
@@ -281,7 +277,6 @@ describe('Reader memoization and prop stability', () => {
     await screen.findByRole('list', { name: 'Lyrics' })
     await screen.findByRole('complementary', { name: 'Kanji' })
 
-    wordsWithKanjiSpy.mockClear()
     wordsWithKanjiAsyncSpy.mockClear()
     transcriptionsSpy.mockClear()
 
@@ -292,14 +287,12 @@ describe('Reader memoization and prop stability', () => {
       fireEvent.change(textarea, { target: { value: `${LYRICS_TEXT}あい` } })
     })
 
-    expect(wordsWithKanjiSpy).toHaveBeenCalledTimes(0)
     expect(wordsWithKanjiAsyncSpy).toHaveBeenCalledTimes(0)
     expect(transcriptionsSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('does not invoke wordsWithKanji when selecting words while panelKanji is unchanged', async () => {
+  it('does not invoke wordsWithKanjiAsync when selecting words while panelKanji is unchanged', async () => {
     stubReaderFetch()
-    const wordsWithKanjiSpy = vi.spyOn(dictionary, 'wordsWithKanji')
     const wordsWithKanjiAsyncSpy = vi.spyOn(dictionary, 'wordsWithKanjiAsync')
 
     window.history.replaceState(null, '', `/?q=${encodeURIComponent(SENTENCE_TEXT)}`)
@@ -308,7 +301,6 @@ describe('Reader memoization and prop stability', () => {
     await screen.findByRole('heading', { name: 'Words' })
     await screen.findByRole('complementary', { name: 'Kanji' })
 
-    wordsWithKanjiSpy.mockClear()
     wordsWithKanjiAsyncSpy.mockClear()
 
     // Click a word button in SentenceView (読む renders with furigana/romaji as 読(よ)むyomu)
@@ -319,13 +311,11 @@ describe('Reader memoization and prop stability', () => {
       fireEvent.click(wordButtons[0]!)
     })
 
-    expect(wordsWithKanjiSpy).toHaveBeenCalledTimes(0)
     expect(wordsWithKanjiAsyncSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('does not invoke wordsWithKanji when selecting words in lyrics mode while panelKanji is unchanged', async () => {
+  it('does not invoke wordsWithKanjiAsync when selecting words in lyrics mode while panelKanji is unchanged', async () => {
     stubReaderFetch()
-    const wordsWithKanjiSpy = vi.spyOn(dictionary, 'wordsWithKanji')
     const wordsWithKanjiAsyncSpy = vi.spyOn(dictionary, 'wordsWithKanjiAsync')
 
     window.history.replaceState(null, '', `/?q=${encodeURIComponent(LYRICS_TEXT)}`)
@@ -334,7 +324,6 @@ describe('Reader memoization and prop stability', () => {
     await screen.findByRole('list', { name: 'Lyrics' })
     await screen.findByRole('complementary', { name: 'Kanji' })
 
-    wordsWithKanjiSpy.mockClear()
     wordsWithKanjiAsyncSpy.mockClear()
 
     // Click a word button in LyricsView (猫 renders with furigana as 猫(ねこ))
@@ -345,7 +334,6 @@ describe('Reader memoization and prop stability', () => {
       fireEvent.click(catButton!)
     })
 
-    expect(wordsWithKanjiSpy).toHaveBeenCalledTimes(0)
     expect(wordsWithKanjiAsyncSpy).toHaveBeenCalledTimes(0)
   })
 
@@ -354,7 +342,6 @@ describe('Reader memoization and prop stability', () => {
     stubReaderFetch()
     await dictionary.loadCore()
 
-    const wordsWithKanjiSpy = vi.spyOn(dictionary, 'wordsWithKanji')
     const wordsWithKanjiAsyncSpy = vi.spyOn(dictionary, 'wordsWithKanjiAsync')
     const onKanji = vi.fn()
 
@@ -364,7 +351,6 @@ describe('Reader memoization and prop stability', () => {
       rerender = rendered.rerender
     })
 
-    expect(wordsWithKanjiSpy).toHaveBeenCalledTimes(0)
     expect(wordsWithKanjiAsyncSpy).toHaveBeenCalledTimes(1)
 
     // Re-rendering with unchanged props skips KanjiDetails completely
@@ -385,7 +371,6 @@ describe('Reader memoization and prop stability', () => {
     await waitFor(() => {
       expect(screen.getByText(uniqueReading)).toBeInTheDocument()
     })
-    expect(wordsWithKanjiSpy).toHaveBeenCalledTimes(0)
     expect(wordsWithKanjiAsyncSpy).toHaveBeenCalledTimes(2)
 
     // Subsequent re-render with the same dictVersion remains memoized
