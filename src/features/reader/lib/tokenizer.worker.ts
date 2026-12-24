@@ -24,10 +24,10 @@ function isRemoteDicPath(dicPath: string): boolean {
   return /^https?:\/\//i.test(dicPath)
 }
 
-function build(dicPath: string) {
+function build(dicPath: string, dictHash?: string) {
   tokenizer ??= (
     isRemoteDicPath(dicPath)
-      ? buildBrowserTokenizerWithHash(dicPath)
+      ? buildBrowserTokenizerWithHash(dicPath, dictHash ? { dictHash } : undefined)
       : new Promise<BrowserTokenizerResult>((resolve, reject) =>
           kuromoji.builder({ dicPath }).build((err, t) =>
             err ? reject(err) : resolve({ tokenizer: t, dictHash: undefined }),
@@ -65,19 +65,19 @@ async function loadCommonWords(imeCommonUrl: string): Promise<CommonWords> {
 }
 
 // Built cooperatively in chunks once the input method is used so tokenize requests are not blocked.
-function buildLexicon(dicPath: string, imeCommonUrl?: string) {
+function buildLexicon(dicPath: string, imeCommonUrl?: string, dictHash?: string) {
   if (!lexicon) {
     if (!imeCommonUrl) {
       return Promise.reject(new Error('IME common words URL is required to initialize conversion'))
     }
     const commonPromise = loadCommonWords(imeCommonUrl)
-    // Prevent unhandled rejection if build(dicPath) rejects before commonPromise is awaited.
+    // Prevent unhandled rejection if build(dicPath, dictHash) rejects before commonPromise is awaited.
     commonPromise.catch(() => undefined)
-    lexicon = build(dicPath)
-      .then(async ({ tokenizer: t, dictHash }) => {
+    lexicon = build(dicPath, dictHash)
+      .then(async ({ tokenizer: t, dictHash: resolvedDictHash }) => {
         const [common, cachedIndex] = await Promise.all([
           commonPromise,
-          dictHash ? readCachedLexiconIndex(dictHash) : Promise.resolve(undefined),
+          resolvedDictHash ? readCachedLexiconIndex(resolvedDictHash) : Promise.resolve(undefined),
         ])
         if (cachedIndex) {
           try {
@@ -86,11 +86,11 @@ function buildLexicon(dicPath: string, imeCommonUrl?: string) {
             // Fall back to scanning IPADIC if the cached index cannot be hydrated.
           }
         }
-        if (dictHash) {
+        if (resolvedDictHash) {
           const { lexicon: built, serializeIndex } = await kuromojiLexiconWithIndexAsync(t, common)
           setTimeout(() => {
             try {
-              void writeCachedLexiconIndex(dictHash, serializeIndex())
+              void writeCachedLexiconIndex(resolvedDictHash, serializeIndex())
             } catch {
               // Cache writeback is best-effort and must not disrupt worker execution.
             }
@@ -110,6 +110,7 @@ function buildLexicon(dicPath: string, imeCommonUrl?: string) {
 type Request = {
   id: number
   dicPath: string
+  dictHash?: string
   text?: string
   convert?: string
   lexicon?: boolean
@@ -117,15 +118,15 @@ type Request = {
 }
 
 self.onmessage = async (e: MessageEvent<Request>) => {
-  const { id, dicPath, text, convert: kana, lexicon: useLexicon, imeCommonUrl } = e.data
+  const { id, dicPath, dictHash, text, convert: kana, lexicon: useLexicon, imeCommonUrl } = e.data
   const isLexiconRequest = Boolean(useLexicon || imeCommonUrl !== undefined || kana !== undefined)
   try {
     if (isLexiconRequest) {
-      const lex = await buildLexicon(dicPath, imeCommonUrl)
+      const lex = await buildLexicon(dicPath, imeCommonUrl, dictHash)
       self.postMessage({ id, phrases: kana ? convert(kana, lex) : [] })
       return
     }
-    const { tokenizer: t } = await build(dicPath)
+    const { tokenizer: t } = await build(dicPath, dictHash)
     self.postMessage({ id, tokens: text === undefined ? [] : t.tokenize(text) })
   } catch (err) {
     if (isLexiconRequest) lexicon = undefined

@@ -61,6 +61,114 @@ describe('convert', () => {
   it('returns nothing for empty input', () => {
     expect(convert('', fake())).toEqual([])
   })
+
+  it('evaluates connect(right, entry.left) once per (position, entry.left) in bestPath', () => {
+    const LEFT_HEAD = 10
+    const RIGHT_A = 11
+    const RIGHT_B = 12
+    const LEFT_PART = 20
+    const entriesByReading: Record<string, Entry[]> = {
+      あ: [
+        { surface: '亜', left: LEFT_HEAD, right: RIGHT_A, cost: 100, pos: '名詞', sub: '一般', base: '亜' },
+        { surface: '阿', left: LEFT_HEAD, right: RIGHT_B, cost: 150, pos: '名詞', sub: '一般', base: '阿' },
+      ],
+      い: [
+        { surface: 'い1', left: LEFT_PART, right: 21, cost: 100, pos: '助詞', sub: '格助詞', base: 'い1' },
+        { surface: 'い2', left: LEFT_PART, right: 21, cost: 90, pos: '助詞', sub: '格助詞', base: 'い2' },
+        { surface: 'い3', left: LEFT_PART, right: 21, cost: 110, pos: '助詞', sub: '格助詞', base: 'い3' },
+        { surface: 'い4', left: LEFT_PART, right: 21, cost: 120, pos: '助詞', sub: '格助詞', base: 'い4' },
+      ],
+      いう: [
+        { surface: 'いう1', left: LEFT_PART, right: 22, cost: 80, pos: '助詞', sub: '格助詞', base: 'いう1' },
+        { surface: 'いう2', left: LEFT_PART, right: 22, cost: 70, pos: '助詞', sub: '格助詞', base: 'いう2' },
+        { surface: 'いう3', left: LEFT_PART, right: 22, cost: 95, pos: '助詞', sub: '格助詞', base: 'いう3' },
+      ],
+    }
+    const pairCounts = new Map<string, number>()
+    const spyLex: Lexicon = {
+      lookup: (r) => entriesByReading[r] ?? [],
+      connect: (right, left) => {
+        const k = `${right}->${left}`
+        pairCounts.set(k, (pairCounts.get(k) ?? 0) + 1)
+        return right === RIGHT_B && left === LEFT_PART ? 50 : 0
+      },
+    }
+
+    const phrases = convert('あいう', spyLex)
+    expect(phrases).toHaveLength(1)
+    expect(phrases[0]!.candidates[0]).toBe('亜いう2')
+
+    // At i=1, best[1] has {RIGHT_A, RIGHT_B} and 7 entries across 'い' and 'いう' share LEFT_PART.
+    // Caching by (i, entry.left) evaluates each (RIGHT_*, LEFT_PART) once in bestPath, plus once
+    // during head candidate scoring for 'あ' (2 total, instead of 7 + 1 = 8 without caching).
+    expect(pairCounts.get(`${RIGHT_A}->${LEFT_PART}`)).toBe(2)
+    expect(pairCounts.get(`${RIGHT_B}->${LEFT_PART}`)).toBe(2)
+    // At i=0, both 'あ' entries share LEFT_HEAD: 1 call in bestPath + 2 in candidate scoring = 3.
+    expect(pairCounts.get(`0->${LEFT_HEAD}`)).toBe(3)
+  })
+
+  it('treats single-character astral kanji as one code point for bonus halving', () => {
+    const entriesByReading: Record<string, Entry[]> = {
+      しか: [
+        word('𠮟', 500),
+        word('鹿', 250),
+      ],
+      しかる: [
+        word('𠮟る', 500),
+        word('叱る', 250),
+      ],
+    }
+    const lex: Lexicon = {
+      lookup: (r) => entriesByReading[r] ?? [],
+      connect: () => 0,
+      bonus: (entry) => (entry.surface === '𠮟' || entry.surface === '𠮟る' ? 400 : 0),
+    }
+
+    // '𠮟' is a single astral code point (UTF-16 length 2): gets half bonus (500 - 200 = 300 > 250).
+    expect(convert('しか', lex)[0]!.candidates[0]).toBe('鹿')
+    // '𠮟る' is two code points (UTF-16 length 3): gets full bonus (500 - 400 = 100 < 250).
+    expect(convert('しかる', lex)[0]!.candidates[0]).toBe('𠮟る')
+  })
+
+  it('passes original kanji spelling to bonus and verbBonus for USUALLY_KANA kana copies', () => {
+    const seenBonusSurfaces: string[] = []
+    const seenVerbBonusSurfaces: string[] = []
+    const entriesByReading: Record<string, Entry[]> = {
+      りんご: [
+        { surface: '林檎', left: NOUN, right: NOUN, cost: 500, pos: '名詞', sub: '一般', base: '林檎' },
+      ],
+      でき: [
+        { surface: '出来', left: 3, right: 3, cost: 500, pos: '動詞', sub: '自立', base: '出来る' },
+        { surface: '出木', left: 3, right: 3, cost: 500, pos: '動詞', sub: '自立', base: '出木る' },
+      ],
+    }
+    const lex: Lexicon = {
+      lookup: (r) => entriesByReading[r] ?? [],
+      connect: () => 0,
+      bonus: (entry) => {
+        seenBonusSurfaces.push(entry.surface)
+        return entry.surface === '林檎' ? 400 : 0
+      },
+      verbBonus: (entry) => {
+        seenVerbBonusSurfaces.push(entry.surface)
+        return entry.surface === '出来' ? 300 : 0
+      },
+    }
+
+    const nounPhrase = convert('りんご', lex)[0]!
+    expect(nounPhrase.candidates[0]).toBe('りんご')
+    expect(nounPhrase.candidates).toContain('林檎')
+    // Both the original kanji entry and its kana copy must query bonus with surface '林檎'.
+    expect(seenBonusSurfaces.filter((s) => s === '林檎').length).toBeGreaterThanOrEqual(2)
+    expect(seenBonusSurfaces).not.toContain('りんご')
+
+    const verbPhrase = convert('でき', lex)[0]!
+    expect(verbPhrase.candidates[0]).toBe('でき')
+    expect(verbPhrase.candidates).toContain('出来')
+    // Both the kanji verb and its USUALLY_KANA kana copy must query verbBonus with surface '出来'.
+    expect(seenVerbBonusSurfaces.filter((s) => s === '出来').length).toBeGreaterThanOrEqual(2)
+    expect(seenVerbBonusSurfaces).not.toContain('でき')
+  })
 })
 
 function mockTokenizer(
@@ -537,6 +645,23 @@ describe.skipIf(!existsSync(`${DICT}base.dat.gz`) || !existsSync(COMMON))('conve
     const entries = lexicon.lookup('やぼったい')
     expect(entries).toHaveLength(2)
     expect(entries.map((e) => e.surface).sort()).toEqual(['やぼったい', '野暮ったい'].sort())
+  })
+
+  it('caches Viterbi connect() lookups on IPADIC phrases without changing candidates', () => {
+    let connectCalls = 0
+    const counted: Lexicon = {
+      lookup: (reading) => lexicon.lookup(reading),
+      connect: (right, left) => {
+        connectCalls++
+        return lexicon.connect(right, left)
+      },
+      bonus: lexicon.bonus,
+      verbBonus: lexicon.verbBonus,
+    }
+    const phrases = convert('わたしはにほんごがすきです', counted)
+    expect(phrases.map((p) => p.candidates[0]).join('|')).toBe('私は|日本語が|好きです')
+    // Uncached Viterbi makes >3,000 connect() calls on this phrase; per-(position, left) caching halves it.
+    expect(connectCalls).toBeLessThan(2000)
   })
 
   it('fetches ime-common.json in the worker without blocking tokenize, retries on fetch failure, and falls back to words-common.json on 404', async () => {

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IpadicFeatures } from 'kuromoji'
 import type { ReactNode } from 'react'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
@@ -450,13 +450,13 @@ describe('ReaderApp progressive chunked word-card rendering', () => {
     expect(screen.getByRole('button', { name: 'Hide other dictionary matches' })).toBeInTheDocument()
 
     // Also save 本 to review deck
-    const saveButtons = bookCardBefore.querySelectorAll('button')
-    const reviewSaveBtn = Array.from(saveButtons).find((btn) => btn.getAttribute('aria-pressed') !== null)
-    expect(reviewSaveBtn).toBeDefined()
+    const reviewSaveBtn = within(bookCardBefore).getByRole('button', { name: 'Save to review' })
+    expect(reviewSaveBtn).not.toHaveAttribute('aria-pressed')
     await act(async () => {
-      fireEvent.click(reviewSaveBtn!)
+      fireEvent.click(reviewSaveBtn)
     })
-    expect(reviewSaveBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(within(bookCardBefore).getByRole('button', { name: 'Remove from review' })).toBe(reviewSaveBtn)
+    expect(reviewSaveBtn).not.toHaveAttribute('aria-pressed')
 
     // Capture all trailing wrapper DOM nodes before prefix edit
     const wrappersBefore = new Set(Array.from(container.querySelectorAll('[id^="word-"]')))
