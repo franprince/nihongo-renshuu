@@ -135,6 +135,23 @@ function compareUtf8Bytes(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length
 }
 
+function compareByteSlices(
+  bytes: Uint8Array,
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): number {
+  const aLen = aEnd - aStart
+  const bLen = bEnd - bStart
+  const len = Math.min(aLen, bLen)
+  for (let i = 0; i < len; i++) {
+    const diff = bytes[aStart + i]! - bytes[bStart + i]!
+    if (diff !== 0) return diff
+  }
+  return aLen - bLen
+}
+
 function compareQueryToSlice(
   query: Uint8Array,
   queryLen: number,
@@ -202,6 +219,27 @@ function parseLexiconIndexBuffer(value: unknown): ParsedLexiconIndex | undefined
   if (readingOffsets[0] !== 0 || readingOffsets[readingCount] !== readingsByteLength) return undefined
   if (postingOffsets[0] !== 0 || postingOffsets[readingCount] !== postingCount) return undefined
 
+  let prevReadingStart = 0
+  let prevReadingEnd = 0
+  for (let i = 0; i < readingCount; i++) {
+    const rStart = readingOffsets[i]!
+    const rEnd = readingOffsets[i + 1]!
+    if (rStart >= rEnd || rEnd > readingsByteLength) return undefined
+    if (i > 0 && compareByteSlices(readingsBytes, prevReadingStart, prevReadingEnd, rStart, rEnd) >= 0) {
+      return undefined
+    }
+    prevReadingStart = rStart
+    prevReadingEnd = rEnd
+
+    const pStart = postingOffsets[i]!
+    const pEnd = postingOffsets[i + 1]!
+    if (pStart >= pEnd || pEnd > postingCount) return undefined
+  }
+
+  for (let i = 0; i < postingCount; i++) {
+    if (postings[i]! % RECORD !== 0) return undefined
+  }
+
   return {
     readingCount,
     postingCount,
@@ -213,7 +251,7 @@ function parseLexiconIndexBuffer(value: unknown): ParsedLexiconIndex | undefined
   }
 }
 
-/** Validates the magic bytes, format version, and section byte bounds of a serialized lexicon index. */
+/** Validates the header, offset tables, reading sort order, and posting record alignment of a serialized lexicon index. */
 export function isValidLexiconIndexBuffer(value: unknown): value is ArrayBuffer {
   return parseLexiconIndexBuffer(value) !== undefined
 }
@@ -632,12 +670,27 @@ export function kuromojiLexiconFromIndex(
     throw new Error('Invalid lexicon index buffer')
   }
   const { token_info_dictionary: info } = tokenizer as unknown as Internals
-  const dictLen = info.dictionary.buffer.length
-  if (parsed.noun !== undefined && parsed.noun + RECORD > dictLen) {
+  const { dictionary, pos_buffer: features } = info
+  const dictLen = dictionary.buffer.length
+  const posBytesLen = features.buffer.length
+  const maxRecordId = dictLen - RECORD
+
+  const isValidRecordId = (id: number): boolean => {
+    if (id > maxRecordId) return false
+    const featureOffset = dictionary.getInt(id + 6)
+    return !(id > 0 && featureOffset === 0) && featureOffset >= 0 && featureOffset < posBytesLen
+  }
+
+  if (parsed.noun !== undefined && !isValidRecordId(parsed.noun)) {
     throw new Error('Lexicon index noun record offset is out of range')
   }
 
   const { readingCount, readingOffsets, postingOffsets, postings, readingsBytes } = parsed
+  for (let i = 0; i < postings.length; i++) {
+    if (!isValidRecordId(postings[i]!)) {
+      throw new Error('Lexicon index posting record offset is out of range')
+    }
+  }
   const scratch = new Uint8Array(LOOKUP_SCRATCH_BYTES)
 
   return createLexicon(tokenizer, parsed.noun, common, (reading, entries, decodeEntry) => {
