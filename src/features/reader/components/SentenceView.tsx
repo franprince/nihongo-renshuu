@@ -1,7 +1,6 @@
 import { ExternalLink, Info, RotateCcw } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef } from 'react'
+import { memo, useMemo } from 'react'
 import { LangText } from '@/components/ui/lang-text'
-import { useAnnounce } from '@/components/ui/live-region'
 import { useReaderI18n as useI18n, type ReaderTranslationKey } from '../i18n'
 import type { Segment } from '../lib/analyze'
 import type { Provider } from '../lib/translate'
@@ -9,7 +8,7 @@ import type { TranslationErrorCode, TranslationGroup } from '../lib/translationT
 import { hiraToKata } from '../lib/japanese'
 import { googleCode, toTag, type Language } from '../lib/languages'
 import { LanguagePicker, type LanguageChoice } from './LanguagePicker'
-import { Badge, Card, CopyButton, Ruby, Skeleton, SpeakButton, ToggleChip } from './ui'
+import { Badge, Card, CopyButton, Ruby, Skeleton, SpeakButton, ToggleChip, useAnnounceStatus } from './ui'
 
 export type DisplayOptions = { furigana: boolean; romaji: boolean }
 
@@ -206,36 +205,16 @@ export const TranslationContent = memo(function TranslationContent({
   onRetry?: () => void
 }) {
   const { t } = useI18n()
-  const announce = useAnnounce()
-  const lastAnnouncedRef = useRef<string | null>(null)
-  const translationStatus = translation?.status
-  const translationErrorCode = translation?.status === 'error' ? translation.code : undefined
 
-  useEffect(() => {
-    if (translationStatus === 'loading') {
-      if (lastAnnouncedRef.current !== 'loading') {
-        lastAnnouncedRef.current = 'loading'
-        announce(t('reader.translation.translating'), 'polite')
-      }
-      return
-    }
-    if (translationStatus === 'unavailable') {
-      if (lastAnnouncedRef.current !== 'unavailable') {
-        lastAnnouncedRef.current = 'unavailable'
-        announce(t('reader.translation.unavailable'), 'polite')
-      }
-      return
-    }
-    if (translationStatus === 'error' && translationErrorCode) {
-      const key = `error:${translationErrorCode}`
-      if (lastAnnouncedRef.current !== key) {
-        lastAnnouncedRef.current = key
-        announce(t(TRANSLATION_ERROR_KEYS[translationErrorCode]), 'assertive')
-      }
-      return
-    }
-    lastAnnouncedRef.current = null
-  }, [announce, t, translationErrorCode, translationStatus])
+  useAnnounceStatus(
+    translation?.status === 'loading'
+      ? { key: 'loading', message: t('reader.translation.translating'), politeness: 'polite' }
+      : translation?.status === 'unavailable'
+        ? { key: 'unavailable', message: t('reader.translation.unavailable'), politeness: 'polite' }
+        : translation?.status === 'error' && translation.code
+          ? { key: `error:${translation.code}`, message: t(TRANSLATION_ERROR_KEYS[translation.code]), politeness: 'assertive' }
+          : null,
+  )
 
   const unavailableUrls = useMemo(
     () => (translation?.status === 'unavailable' && text ? externalTranslationUrls(text, target) : null),

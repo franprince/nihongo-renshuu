@@ -304,5 +304,12 @@
   "speech.noSpeech": "Speech is not available in this browser",
   "speech.noJapaneseVoice": "No Japanese voice installed",
   "speech.errors.unavailable": "Audio playback is unavailable in this browser.",
-  "speech.errors.playback_failed": "Could not play audio."
+  "speech.errors.playback_failed": "Could not play audio.",
+  "kanaGroups.basic": "Basic",
+  "kanaGroups.dakuten": "Dakuten & Handakuten",
+  "kanaGroups.yoon": "Yōon",
+  "kanaGroups.lookAlikes": "Look-alike Sets",
+  "kanaGroups.extended": "Extended Digraphs",
+  "kanaGroups.lookAlikeLabel": "Look-alike set",
+  "kanaGroups.count": "{count} chars"
 }

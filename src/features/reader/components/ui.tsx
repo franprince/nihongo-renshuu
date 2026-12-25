@@ -1,10 +1,36 @@
-import { useAnnounce } from "@/components/ui/live-region"
+import { useAnnounce, type AnnounceFn, type LiveAnnouncement } from "@/components/ui/live-region"
 import { Check, Copy } from 'lucide-react'
 import { useReaderI18n as useI18n } from '../i18n'
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { FuriganaPart } from '../lib/japanese'
 
 export { SpeakButton } from '@/components/ui/speak-button'
+
+export interface StatusAnnouncement {
+  key: string
+  message: LiveAnnouncement
+  politeness?: Parameters<AnnounceFn>[1]
+}
+
+export function useAnnounceStatus(announcement: StatusAnnouncement | null) {
+  const announce = useAnnounce()
+  const lastKeyRef = useRef<string | null>(null)
+  const key = announcement?.key ?? null
+  const message = announcement?.message
+  const politeness = announcement?.politeness ?? 'polite'
+
+  useEffect(() => {
+    if (key === null) {
+      lastKeyRef.current = null
+      return
+    }
+    if (lastKeyRef.current === key) return
+    lastKeyRef.current = key
+    if (message !== undefined) {
+      announce(message, politeness)
+    }
+  }, [announce, key, message, politeness])
+}
 
 export function IconButton({
   ref,

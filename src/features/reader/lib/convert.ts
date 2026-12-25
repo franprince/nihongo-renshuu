@@ -31,7 +31,7 @@ export type Lexicon = {
 export type Phrase = { reading: string; candidates: string[] }
 
 type Node = Entry & { start: number; end: number }
-type Step = { cost: number; node?: Node; prev?: Step }
+type Step = { cost: number; entry?: Entry; start: number; end: number; prev?: Step }
 
 const MAX_WORD = 16
 const UNKNOWN = 20000
@@ -51,47 +51,79 @@ const USUALLY_KANA = new Set([
 const USUALLY_KANA_PENALTY = 3000
 const DEPENDENT = new Set(['接尾', '非自立', '接続詞的', '数'])
 
+/** True when `s` has more than one Unicode code point (treating a UTF-16 surrogate pair as one). */
+function hasMultipleCodePoints(s: string): boolean {
+  return s.length > 2 || (s.length === 2 && s.codePointAt(0)! <= 0xffff)
+}
+
 /** The words read as `reading`, plus a kana copy of each one usually written in kana. */
 function lookup(lexicon: Lexicon, reading: string): Entry[] {
   const entries = lexicon.lookup(reading)
-  const copies = entries
-    .filter((e) => USUALLY_KANA.has(e.base) && hasKanji(e.surface))
-    .map((e) => ({ ...e, surface: reading, spelling: e.surface }))
-  return copies.length ? [...entries, ...copies] : entries
+  let copies: Entry[] | undefined
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!
+    if (USUALLY_KANA.has(e.base) && hasKanji(e.surface)) {
+      if (!copies) copies = entries.slice()
+      copies.push({ ...e, surface: reading, spelling: e.surface })
+    }
+  }
+  return copies ?? entries
 }
 
 /** The cost of each of `entries`, the words read as `reading`. */
 function costsOf(lexicon: Lexicon, entries: Entry[], reading: string, typed: string): number[] {
-  const costs = entries.map((entry) => costOf(lexicon, entry, reading, typed))
+  const penalizeKatakana = !KATAKANA.test(typed) && !typed.includes('ー')
+  const costs = new Array<number>(entries.length)
+  for (let k = 0; k < entries.length; k++) {
+    costs[k] = costOf(lexicon, entries[k]!, reading, penalizeKatakana)
+  }
   if (!lexicon.verbBonus) return costs
   // Verbs in kanji that fit the same slot (same reading and connection ids) are ranked by how common
   // their dictionary form is: 書き over 欠き. The slot still costs what its cheapest verb did, so verbs
   // do not outbid other words (いえに → 言えに instead of 家に).
   const slots = new Map<string, number[]>()
-  entries.forEach((e, k) => {
-    if (e.pos !== '動詞' || DEPENDENT.has(e.sub) || !hasKanji(e.spelling ?? e.surface)) return
+  for (let k = 0; k < entries.length; k++) {
+    const e = entries[k]!
+    if (e.pos !== '動詞' || DEPENDENT.has(e.sub) || !hasKanji(e.spelling ?? e.surface)) continue
     const slot = `${e.left},${e.right}`
-    slots.set(slot, [...(slots.get(slot) ?? []), k])
-  })
+    const list = slots.get(slot)
+    if (list) list.push(k)
+    else slots.set(slot, [k])
+  }
   for (const verbs of slots.values()) {
-    const ranked = verbs.map((k) => costs[k]! - lexicon.verbBonus!({ ...entries[k]!, surface: entries[k]!.spelling ?? entries[k]!.surface }, reading))
-    const lift = Math.min(...verbs.map((k) => costs[k]!)) - Math.min(...ranked)
-    verbs.forEach((k, i) => (costs[k] = ranked[i]! + lift))
+    const ranked = new Array<number>(verbs.length)
+    let minCost = Infinity
+    let minRanked = Infinity
+    for (let i = 0; i < verbs.length; i++) {
+      const k = verbs[i]!
+      const entry = entries[k]!
+      const c = costs[k]!
+      if (c < minCost) minCost = c
+      const r = c - lexicon.verbBonus(entry.spelling !== undefined ? { ...entry, surface: entry.spelling } : entry, reading)
+      ranked[i] = r
+      if (r < minRanked) minRanked = r
+    }
+    const lift = minCost - minRanked
+    for (let i = 0; i < verbs.length; i++) {
+      costs[verbs[i]!] = ranked[i]! + lift
+    }
   }
   return costs
 }
 
-function costOf(lexicon: Lexicon, entry: Entry, reading: string, typed: string) {
+function costOf(lexicon: Lexicon, entry: Entry, reading: string, penalizeKatakana: boolean) {
   let cost = entry.cost
   // Only words that stand on their own get the bonus, a single kanji half of it: in full it would
   // outbid grammar (いきたい → 行き対 instead of 行きたい).
   if (!DEPENDENT.has(entry.sub)) {
     const spelling = entry.spelling ?? entry.surface
-    const bonus = lexicon.bonus?.({ ...entry, surface: spelling }, reading) ?? 0
-    cost -= [...spelling].length > 1 ? bonus : bonus / 2
+    const bonus = lexicon.bonus
+      ? lexicon.bonus(entry.spelling !== undefined ? { ...entry, surface: entry.spelling } : entry, reading)
+      : 0
+    cost -= hasMultipleCodePoints(spelling) ? bonus : bonus / 2
   }
   // A long vowel mark (らーめん) is how katakana words are typed.
-  if (KATAKANA.test(entry.surface) && !KATAKANA.test(typed) && !typed.includes('ー')) cost += KATAKANA_PENALTY
+  if (penalizeKatakana && KATAKANA.test(entry.surface)) cost += KATAKANA_PENALTY
   if (entry.sub === '数') cost += NUMERAL_PENALTY
   if (USUALLY_KANA.has(entry.base) && hasKanji(entry.surface)) cost += USUALLY_KANA_PENALTY
   // Helper verbs are written in kana (食べている, not 食べて居る), and a kanji suffix read like a
@@ -105,24 +137,49 @@ function bestPath(kana: string, lexicon: Lexicon): Node[] {
   const n = kana.length
   // best[i]: by right id, the cheapest path covering kana[0, i) that ends in a word with that id.
   const best: Map<number, Step>[] = Array.from({ length: n + 1 }, () => new Map())
-  best[0]!.set(0, { cost: 0 })
+  best[0]!.set(0, { cost: 0, start: 0, end: 0 })
   for (let i = 0; i < n; i++) {
-    if (!best[i]!.size) continue
-    for (let j = i + 1; j <= Math.min(n, i + MAX_WORD); j++) {
+    const prevSteps = best[i]!
+    if (!prevSteps.size) continue
+    const incomingByLeft = new Map<number, { cost: number; prev: Step }>()
+    const maxJ = Math.min(n, i + MAX_WORD)
+    for (let j = i + 1; j <= maxJ; j++) {
       const typed = kana.slice(i, j)
       const reading = kataToHira(typed)
       let entries = lookup(lexicon, reading)
       // A character no word starts with is kept as typed, so every input has a path.
-      if (!entries.length && j === i + 1) entries = [{ surface: typed, left: 0, right: 0, cost: UNKNOWN, pos: '', sub: '', base: '' }]
+      if (!entries.length) {
+        if (j !== i + 1) continue
+        entries = [{ surface: typed, left: 0, right: 0, cost: UNKNOWN, pos: '', sub: '', base: '' }]
+      }
       const costs = costsOf(lexicon, entries, reading, typed)
-      for (const [k, entry] of entries.entries()) {
-        const cost = costs[k]!
-        for (const [right, step] of best[i]!) {
-          const total = step.cost + lexicon.connect(right, entry.left) + cost
-          const current = best[j]!.get(entry.right)
-          if (!current || total < current.cost) {
-            best[j]!.set(entry.right, { cost: total, prev: step, node: { ...entry, surface: entry.surface, start: i, end: j } })
+      const target = best[j]!
+      for (let k = 0; k < entries.length; k++) {
+        const entry = entries[k]!
+        let incoming = incomingByLeft.get(entry.left)
+        if (!incoming) {
+          let bestCost = Infinity
+          let bestPrev: Step | undefined
+          for (const [right, step] of prevSteps) {
+            const c = step.cost + lexicon.connect(right, entry.left)
+            if (!bestPrev || c < bestCost) {
+              bestCost = c
+              bestPrev = step
+            }
           }
+          incoming = { cost: bestCost, prev: bestPrev! }
+          incomingByLeft.set(entry.left, incoming)
+        }
+        const total = incoming.cost + costs[k]!
+        const current = target.get(entry.right)
+        if (!current) {
+          target.set(entry.right, { cost: total, entry, start: i, end: j, prev: incoming.prev })
+        } else if (total < current.cost) {
+          current.cost = total
+          current.entry = entry
+          current.start = i
+          current.end = j
+          current.prev = incoming.prev
         }
       }
     }
@@ -131,10 +188,16 @@ function bestPath(kana: string, lexicon: Lexicon): Node[] {
   let endCost = Infinity
   for (const [right, step] of best[n]!) {
     const total = step.cost + lexicon.connect(right, 0)
-    if (total < endCost) [end, endCost] = [step, total]
+    if (total < endCost) {
+      end = step
+      endCost = total
+    }
   }
   const nodes: Node[] = []
-  for (let step = end; step?.node; step = step.prev) nodes.unshift(step.node)
+  for (let step = end; step?.entry; step = step.prev) {
+    nodes.push({ ...step.entry, start: step.start, end: step.end })
+  }
+  nodes.reverse()
   return nodes
 }
 

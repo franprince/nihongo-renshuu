@@ -24,7 +24,7 @@ import {
   SentenceViewSkeleton,
   TranscriptionsSkeleton,
 } from './components/ResultSkeletons'
-import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
+import { Card, IconButton, Skeleton, ToggleChip, useAnnounceStatus } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
@@ -166,6 +166,65 @@ function normalizeForJapanese(
 ): string {
   const normalized = japaneseGlyphs(raw)
   return resolved === 'romaji' ? romajiToKana(normalized) : normalized
+}
+
+function normalizeTrackText(value: string): string {
+  return value.replace(/\r\n?/g, '\n').trim()
+}
+
+function hasCommonEdgeOverlap(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length)
+  if (maxLen === 0) return false
+  const minLen = Math.min(a.length, b.length)
+  let prefix = 0
+  while (prefix < minLen && a.charCodeAt(prefix) === b.charCodeAt(prefix)) {
+    prefix++
+  }
+  let suffix = 0
+  const maxSuffix = minLen - prefix
+  while (
+    suffix < maxSuffix &&
+    a.charCodeAt(a.length - 1 - suffix) === b.charCodeAt(b.length - 1 - suffix)
+  ) {
+    suffix++
+  }
+  return (prefix + suffix) / maxLen >= 0.5
+}
+
+function matchesReferenceText(input: string, reference: string): boolean {
+  const normalizedInput = normalizeTrackText(input)
+  const normalizedReference = normalizeTrackText(reference)
+  if (!normalizedInput || !normalizedReference) return false
+  if (normalizedInput === normalizedReference) return true
+  const minLen = Math.min(normalizedInput.length, normalizedReference.length)
+  const maxLen = Math.max(normalizedInput.length, normalizedReference.length)
+  if (
+    minLen / maxLen >= 0.5 &&
+    (normalizedInput.includes(normalizedReference) || normalizedReference.includes(normalizedInput))
+  ) {
+    return true
+  }
+  return hasCommonEdgeOverlap(normalizedInput, normalizedReference)
+}
+
+function isRelatedToSpotifyTrack(input: string, state: SpotifyState | undefined): boolean {
+  if (state?.status !== 'done') return false
+  if (matchesReferenceText(input, state.title)) return true
+  if (state.lyrics?.status !== 'done') return false
+  if (matchesReferenceText(input, state.lyrics.text)) return true
+  const lyricsLines = normalizeTrackText(state.lyrics.text)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const inputLines = normalizeTrackText(input)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (inputLines.length === 0) return false
+  const matchingInputLines = inputLines.filter((inLine) =>
+    lyricsLines.some((line) => matchesReferenceText(inLine, line)),
+  ).length
+  return matchingInputLines / inputLines.length >= 0.5
 }
 
 function sameDetectedLanguages(a: DetectedLanguages | undefined, b: DetectedLanguages): boolean {
@@ -449,6 +508,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   useEffect(() => {
     latestTextRef.current = text
   }, [text])
+  const spotifyRef = useRef(spotify)
+  useEffect(() => {
+    spotifyRef.current = spotify
+  }, [spotify])
 
   const lyricsRequest = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => lyricsRequest.current?.abort(), [])
@@ -459,19 +522,34 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     const trimmed = next.trim()
     if (!trimmed) {
       lyricsRequest.current?.abort()
+      spotifyRef.current = undefined
       setSpotify(undefined)
-    } else {
-      const next = classifySpotifyInput(trimmed)
-      if (next.status === 'valid') {
-        lyricsRequest.current?.abort()
-        setSpotify((current) =>
-          !current || current.link.url !== next.link.url
-            ? undefined
-            : current.status === 'done' && current.lyrics?.status === 'loading'
-              ? { ...current, lyrics: undefined }
-              : current,
-        )
+      return
+    }
+    const classification = classifySpotifyInput(trimmed)
+    if (classification.status === 'valid') {
+      lyricsRequest.current?.abort()
+      if (spotifyRef.current?.link.url !== classification.link.url) {
+        spotifyRef.current = undefined
       }
+      setSpotify((current) =>
+        !current || current.link.url !== classification.link.url
+          ? undefined
+          : current.status === 'done' && current.lyrics?.status === 'loading'
+            ? { ...current, lyrics: undefined }
+            : current,
+      )
+      return
+    }
+    if (
+      classification.status === 'shortened' ||
+      classification.status === 'malformed' ||
+      source === 'discrete' ||
+      !isRelatedToSpotifyTrack(trimmed, spotifyRef.current)
+    ) {
+      lyricsRequest.current?.abort()
+      spotifyRef.current = undefined
+      setSpotify(undefined)
     }
   }, [closeKanji])
   const handleChipSelect = useCallback((value: string) => {
@@ -480,6 +558,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }, [mode, handleModeChange, handleTextChange])
   const dismissSpotify = useCallback(() => {
     lyricsRequest.current?.abort()
+    spotifyRef.current = undefined
     setSpotify(undefined)
     if (spotifyLink) {
       closeKanji()
@@ -503,8 +582,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const text = await fetchSpotifyLyrics(link, controller.signal)
           if (controller.signal.aborted) return
           update(text ? { status: 'done', text } : { status: 'missing' })
-          // Swap the current text for the lyrics unless the visitor has edited it again meanwhile.
-          if (text && latestTextRef.current.trim() === requestedFrom) {
+          // Swap the current text for the lyrics unless the song changed or the visitor edited it meanwhile.
+          if (
+            text &&
+            spotifyRef.current?.status === 'done' &&
+            spotifyRef.current.link.url === link.url &&
+            latestTextRef.current.trim() === requestedFrom
+          ) {
             changeSource.current = 'discrete'
             closeKanji()
             setText(text)
@@ -1323,7 +1407,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                       <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
                         <button
                           type="button"
-                          onClick={() => selectDiscreteText(EXAMPLE_ENGLISH_QUERY)}
+                          onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
                           className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                         >
                           <span>{t('reader.englishEmpty.tryExample')}</span>
@@ -1481,59 +1565,25 @@ export function SpotifySource({
   onDismiss?: () => void
 }) {
   const { t } = useReaderI18n()
-  const announce = useAnnounce()
-  const lastStateKeyRef = useRef<string | null>(null)
-  const lastLyricsKeyRef = useRef<string | null>(null)
   const lyrics = state.status === 'done' && state.link.kind === 'track' ? (state.lyrics ?? { status: 'idle' as const }) : undefined
-  const stateStatus = state.status
-  const stateErrorCode = state.status === 'error' ? state.code : undefined
-  const lyricsStatus = lyrics?.status
-  const lyricsErrorCode = lyrics?.status === 'error' ? lyrics.code : undefined
 
-  useEffect(() => {
-    if (stateStatus === 'loading') {
-      if (lastStateKeyRef.current !== 'loading') {
-        lastStateKeyRef.current = 'loading'
-        announce(t('reader.spotify.loadingTrack'), 'polite')
-      }
-      return
-    }
-    if (stateStatus === 'error' && stateErrorCode) {
-      const key = `error:${stateErrorCode}`
-      if (lastStateKeyRef.current !== key) {
-        lastStateKeyRef.current = key
-        announce(`Spotify: ${t(SPOTIFY_ERROR_KEYS[stateErrorCode])}`, 'assertive')
-      }
-      return
-    }
-    lastStateKeyRef.current = null
-  }, [announce, stateErrorCode, stateStatus, t])
+  useAnnounceStatus(
+    state.status === 'loading'
+      ? { key: 'loading', message: t('reader.spotify.loadingTrack'), politeness: 'polite' }
+      : state.status === 'error' && state.code
+        ? { key: `error:${state.code}`, message: `Spotify: ${t(SPOTIFY_ERROR_KEYS[state.code])}`, politeness: 'assertive' }
+        : null,
+  )
 
-  useEffect(() => {
-    if (lyricsStatus === 'loading') {
-      if (lastLyricsKeyRef.current !== 'loading') {
-        lastLyricsKeyRef.current = 'loading'
-        announce(t('reader.spotify.loadingLyrics'), 'polite')
-      }
-      return
-    }
-    if (lyricsStatus === 'missing') {
-      if (lastLyricsKeyRef.current !== 'missing') {
-        lastLyricsKeyRef.current = 'missing'
-        announce(t('reader.spotify.noLyrics'), 'polite')
-      }
-      return
-    }
-    if (lyricsStatus === 'error' && lyricsErrorCode) {
-      const key = `error:${lyricsErrorCode}`
-      if (lastLyricsKeyRef.current !== key) {
-        lastLyricsKeyRef.current = key
-        announce(t(SPOTIFY_ERROR_KEYS[lyricsErrorCode]), 'assertive')
-      }
-      return
-    }
-    lastLyricsKeyRef.current = null
-  }, [announce, lyricsErrorCode, lyricsStatus, t])
+  useAnnounceStatus(
+    lyrics?.status === 'loading'
+      ? { key: 'loading', message: t('reader.spotify.loadingLyrics'), politeness: 'polite' }
+      : lyrics?.status === 'missing'
+        ? { key: 'missing', message: t('reader.spotify.noLyrics'), politeness: 'polite' }
+        : lyrics?.status === 'error' && lyrics.code
+          ? { key: `error:${lyrics.code}`, message: t(SPOTIFY_ERROR_KEYS[lyrics.code]), politeness: 'assertive' }
+          : null,
+  )
 
   if (state.status === 'loading') {
     return (
