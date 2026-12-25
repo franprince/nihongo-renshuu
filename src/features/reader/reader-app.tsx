@@ -1601,6 +1601,9 @@ export function SpotifySource({
   onDismiss?: () => void
 }) {
   const { t } = useReaderI18n()
+  const baseId = useId()
+  const linkErrorId = `${baseId}-link-error`
+  const lyricsErrorId = `${baseId}-lyrics-error`
   const lyrics = state.status === 'done' && state.link.kind === 'track' ? (state.lyrics ?? { status: 'idle' as const }) : undefined
 
   useAnnounceStatus(
@@ -1684,7 +1687,10 @@ export function SpotifySource({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className={`truncate ${state.status === 'error' ? 'text-destructive' : 'font-hand font-medium text-foreground'}`}>
+          <p
+            id={state.status === 'error' ? linkErrorId : undefined}
+            className={`truncate ${state.status === 'error' ? 'text-destructive' : 'font-hand font-medium text-foreground'}`}
+          >
             {label}
           </p>
           {showTitleHint && (
@@ -1700,7 +1706,7 @@ export function SpotifySource({
           <button
             type="button"
             onClick={onRetry}
-            aria-label={t("reader.retryLink")}
+            aria-describedby={linkErrorId}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -1713,7 +1719,7 @@ export function SpotifySource({
           </span>
         )}
         {lyrics?.status === 'error' && (
-          <span className="min-w-0 truncate text-destructive">
+          <span id={lyricsErrorId} className="min-w-0 truncate text-destructive">
             {t(SPOTIFY_ERROR_KEYS[lyrics.code])}
           </span>
         )}
@@ -1722,7 +1728,7 @@ export function SpotifySource({
             type="button"
             onClick={onRequestLyrics}
             disabled={lyrics.status === 'loading'}
-            aria-label={lyrics.status === 'loading' ? undefined : lyrics.status === 'error' ? t('reader.spotify.retryLyricsAria') : t('reader.spotify.loadLyricsAria')}
+            aria-describedby={lyrics.status === 'error' ? lyricsErrorId : undefined}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:border-primary hover:bg-primary/15 disabled:opacity-60"
           >
             {lyrics.status === 'loading' ? (

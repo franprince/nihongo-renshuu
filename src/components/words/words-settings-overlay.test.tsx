@@ -15,8 +15,8 @@ describe("Words settings drafts", () => {
         const available = [...groups, { ...groups[0]!, id: "b", label: "I", labelJp: "い", characters: ["い"] }]
         render(<I18nProvider initialLang="en"><WordsSettingsOverlay {...base} mode="custom" filter={{ ...filter, selectedGroups: [] }} characterGroups={available} open onOpenChange={mock()} onApply={apply} /></I18nProvider>)
         act(() => {
-            screen.getByRole("button", { name: "Hiragana · Vowels (母音)" }).click()
-            screen.getByRole("button", { name: "Hiragana · I (い)" }).click()
+            screen.getByRole("button", { name: "あ Vowels" }).click()
+            screen.getByRole("button", { name: "い I" }).click()
             screen.getByRole("button", { name: "Any" }).click()
         })
         fireEvent.click(screen.getByRole("button", { name: "Save Settings" }))
@@ -29,7 +29,7 @@ describe("Words settings drafts", () => {
         const customFilter = { ...filter, selectedGroups: [] }
         render(<I18nProvider initialLang="en"><WordsSettingsOverlay {...base} mode="custom" filter={customFilter} open onOpenChange={mock()} onApply={apply} /></I18nProvider>)
 
-        fireEvent.click(screen.getByRole("button", { name: "Hiragana · Vowels (母音)" }))
+        fireEvent.click(screen.getByRole("button", { name: "あ Vowels" }))
         fireEvent.click(screen.getByRole("button", { name: "Save Settings" }))
 
         expect(apply).toHaveBeenCalledWith("custom", "characters", "session", 10, { ...filter })
@@ -204,7 +204,7 @@ describe("Words settings drafts", () => {
         expect(alertRegion?.textContent).toContain(en.selectGroupsHint)
 
         const lengthHeading = screen.getByRole("heading", { level: 4, name: en["settings.characterLength"] })
-        const kanaButton = screen.getByRole("button", { name: "Hiragana · Vowels (母音)" })
+        const kanaButton = screen.getByRole("button", { name: "あ Vowels" })
 
         expect(alertRegion!.compareDocumentPosition(lengthHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(alertRegion!.compareDocumentPosition(kanaButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
