@@ -2,7 +2,7 @@
 // Nihongo Rubi's reader, ported from github.com/franprince/nihongo-traductor and restyled for the notebook themes.
 import dynamic from 'next/dynamic'
 import { ErrorBoundary } from "@/components/error-boundary"
-import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
+import { LiveRegion, useAnnounce, useAnnounceStatus } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
@@ -26,7 +26,7 @@ import {
   SentenceViewSkeleton,
   TranscriptionsSkeleton,
 } from './components/ResultSkeletons'
-import { Card, IconButton, Skeleton, ToggleChip, useAnnounceStatus } from './components/ui'
+import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import type { Meta, Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji } from './lib/japanese-script'
@@ -245,6 +245,29 @@ async function normalizeForJapanese(
   if (resolved !== 'romaji') return normalized
   const { romajiToKana } = await loadRomajiModule()
   return romajiToKana(normalized)
+}
+
+export const MAX_HISTORY_ENTRY_CHARS = 240
+const MAX_HISTORY_LABEL_CHARS = 80
+const MAX_HISTORY_TITLE_CHARS = 240
+
+function boundText(value: string, maxChars: number): string {
+  const chars = Array.from(value)
+  if (chars.length <= maxChars) return value
+  return `${chars.slice(0, maxChars - 1).join('').trimEnd()}…`
+}
+
+export function formatHistoryPreview(value: string): { label: string; title: string } {
+  const collapsedFull = value.replace(/\s+/g, ' ').trim()
+  const firstNonEmptyLine = value
+    .split(/\r\n?|\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .find(Boolean)
+  const labelSource = firstNonEmptyLine ?? collapsedFull
+  return {
+    label: boundText(labelSource, MAX_HISTORY_LABEL_CHARS),
+    title: boundText(collapsedFull, MAX_HISTORY_TITLE_CHARS),
+  }
 }
 
 function normalizeTrackText(value: string): string {
@@ -886,8 +909,14 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     return () => urlSync.cancel()
   }, [hydratedSynced, urlSync, input, mode, shownKanji, fromModule])
 
+  const isLoadedSpotifyLyrics =
+    spotify?.status === 'done' &&
+    spotify.lyrics?.status === 'done' &&
+    normalizeTrackText(input) === normalizeTrackText(spotify.lyrics.text)
+
   useEffect(() => {
     if (!hydratedSynced || suppressAnalysis) return
+    if (input.length > MAX_HISTORY_ENTRY_CHARS || isLoadedSpotifyLyrics) return
     const timer = setTimeout(() => {
       setHistory((h) => {
         const next = [input, ...h.filter((x) => x !== input)].slice(0, 8)
@@ -896,7 +925,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       })
     }, 2500)
     return () => clearTimeout(timer)
-  }, [hydratedSynced, input, suppressAnalysis])
+  }, [hydratedSynced, input, suppressAnalysis, isLoadedSpotifyLyrics])
 
   const words = useMemo(
     () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
@@ -1026,35 +1055,26 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
     }
   }, [announce, noMatches, t])
-  const prevInvalidSpotify = useRef<typeof invalidSpotify>(undefined)
-  useEffect(() => {
-    if (invalidSpotify && invalidSpotify !== prevInvalidSpotify.current) {
-      const titleKey =
-        invalidSpotify === 'shortened'
-          ? 'reader.spotify.invalid.shortenedTitle'
-          : 'reader.spotify.invalid.malformedTitle'
-      const descKey =
-        invalidSpotify === 'shortened'
-          ? 'reader.spotify.invalid.shortenedDescription'
-          : 'reader.spotify.invalid.malformedDescription'
-      announce(`${t(titleKey)}. ${t(descKey)}`)
-    }
-    prevInvalidSpotify.current = invalidSpotify
-  }, [announce, invalidSpotify, t])
-  const prevLoadError = useRef<ReaderTranslationKey | undefined>(undefined)
-  useEffect(() => {
-    if (loadError && loadError !== prevLoadError.current) {
-      announce(t(loadError), 'assertive')
-    }
-    prevLoadError.current = loadError
-  }, [announce, loadError, t])
-  const prevAnalysisError = useRef<ReaderTranslationKey | undefined>(undefined)
-  useEffect(() => {
-    if (visibleAnalysisError && visibleAnalysisError !== prevAnalysisError.current) {
-      announce(t(visibleAnalysisError), 'assertive')
-    }
-    prevAnalysisError.current = visibleAnalysisError
-  }, [announce, visibleAnalysisError, t])
+  useAnnounceStatus(
+    invalidSpotify
+      ? {
+          key: invalidSpotify,
+          message:
+            invalidSpotify === 'shortened'
+              ? `${t('reader.spotify.invalid.shortenedTitle')}. ${t('reader.spotify.invalid.shortenedDescription')}`
+              : `${t('reader.spotify.invalid.malformedTitle')}. ${t('reader.spotify.invalid.malformedDescription')}`,
+          politeness: 'polite',
+        }
+      : null,
+  )
+  useAnnounceStatus(
+    loadError ? { key: loadError, message: t(loadError), politeness: 'assertive' } : null,
+  )
+  useAnnounceStatus(
+    visibleAnalysisError
+      ? { key: visibleAnalysisError, message: t(visibleAnalysisError), politeness: 'assertive' }
+      : null,
+  )
 
   const language = useMemo(
     () => ({ languages: langs?.languages ?? [], detected: langs?.detected, choice, onChoice: updateChoice, target }),
@@ -1235,12 +1255,19 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   </button>
                 </div>
               )}
-              {!input && (showingRecent ? history.map((value) => ({ value, label: undefined, labelKey: undefined })) : EXAMPLES).slice(0, 6).map((ex) => (
+              {!input && (showingRecent
+                ? history.map((value) => {
+                    const preview = formatHistoryPreview(value)
+                    return { value, label: preview.label, title: preview.title, labelKey: undefined }
+                  })
+                : EXAMPLES.map((ex) => ({ ...ex, title: undefined }))
+              ).slice(0, 6).map((ex) => (
                 <button
                   key={ex.value}
                   type="button"
+                  title={ex.title}
                   onClick={() => handleChipSelect(ex.value)}
-                  className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary"
+                  className="inline-flex max-w-[14rem] items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary sm:max-w-[16rem]"
                 >
                   {showingRecent && <Clock className="size-3 shrink-0" />}
                   {parseSpotifyLink(ex.value) && <Music className="size-3 shrink-0 text-[#1db954]" />}
