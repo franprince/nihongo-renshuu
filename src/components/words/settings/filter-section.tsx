@@ -238,7 +238,7 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
                       <h5 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
                         {t(subgroup.labelKey)} ({subgroupItems.length})
                       </h5>
-                      <div>
+                      <div className="relative">
                         <div
                           className={cn(
                             "grid w-full gap-2 sm:gap-2.5",

@@ -216,6 +216,8 @@ describe("settings sections", () => {
       const descriptionEl = document.getElementById(describedById!)
       expect(descriptionEl).not.toBeNull()
       expect(descriptionEl).toHaveClass("sr-only")
+      expect(descriptionEl?.parentElement).toHaveClass("relative")
+      expect(descriptionEl?.parentElement?.contains(button)).toBe(true)
       expect(button.contains(descriptionEl)).toBe(false)
       expect(descriptionEl?.textContent).toBe(title!)
 
