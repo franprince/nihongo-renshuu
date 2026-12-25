@@ -194,7 +194,7 @@ export class WordsetAcquisition {
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
     if (raw === null || raw === undefined) {
-      if (!preserveMemoryOnEmpty) {
+      if (!preserveMemoryOnEmpty && !this.pendingWrites.has(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
         this.cachedTiers.delete(lang)
@@ -235,13 +235,13 @@ export class WordsetAcquisition {
   private enqueueWrite<T>(lang: DatasetLanguage, task: () => Promise<T>): Promise<T> {
     const previous = this.pendingWrites.get(lang)
     const run = previous ? previous.catch(() => {}).then(task) : task()
-    const tracked = run.then(() => {}, () => {})
-    this.pendingWrites.set(lang, tracked)
-    void tracked.finally(() => {
+    const cleanup = () => {
       if (this.pendingWrites.get(lang) === tracked) {
         this.pendingWrites.delete(lang)
       }
-    })
+    }
+    const tracked: Promise<void> = run.then(cleanup, cleanup)
+    this.pendingWrites.set(lang, tracked)
     return run
   }
   private scheduleBackgroundPersist(

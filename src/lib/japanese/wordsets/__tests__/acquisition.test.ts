@@ -219,6 +219,45 @@ describe("acquisition lifecycle", () => {
     expect(h.confirmation).toHaveBeenCalledWith("en", true)
     expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
   })
+  test.each([true, false])("public empty readCache immediately after cold acquire on mobile=%s preserves memory and completes deferred write without re-downloading", async mobile => {
+    const h = harness(mobile)
+    const commit = deferred<void>()
+    const writeStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await commit.promise
+      h.entries.set(lang, data)
+    })
+    const durable = deferred<void>()
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
+
+    const acquired = await h.service.acquire("en", { consent: true })
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    // Interleave a public empty readCache before the deferred write has started.
+    expect(await h.service.readCache("en")).toBeNull()
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+    // The deferred write must still run rather than being cancelled by a generation bump.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    await writeStarted.promise
+
+    // Interleaving another empty readCache while storage.write is in flight must also preserve generation.
+    expect(await h.service.readCache("en")).toBeNull()
+
+    commit.resolve()
+    await durable.promise
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(await h.service.readCache("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
   test.each([true, false])("background storage failure on mobile=%s retains in-memory data, clears confirmation, and emits diagnostic", async mobile => {
     const h = harness(mobile)
     const diagnostic = deferred<WordsetEvent>()
