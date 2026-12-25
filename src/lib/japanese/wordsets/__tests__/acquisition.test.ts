@@ -825,6 +825,100 @@ describe("compact binary envelope storage and verification", () => {
     expect(confirmation).toHaveBeenCalledWith("en", true)
   })
 
+  test("mobile verification accepts equal byte buffers across all 4-byte remainders and aligned/unaligned subarray views", async () => {
+    const datasetForRemainder = (remainder: number): WordSets => {
+      for (let pad = 0; pad < 16; pad++) {
+        const candidate: WordSets = {
+          version: 1,
+          hiraganaWords: [{ kana: "あ", romaji: "a".repeat(pad + 1), type: "hiragana", groups: ["h1"] }],
+          katakanaWords: [],
+          bothForms: [],
+        }
+        if (createWordsetEnvelope(candidate).bytes.byteLength % 4 === remainder) return candidate
+      }
+      throw new Error(`Could not construct envelope with byteLength % 4 === ${remainder}`)
+    }
+
+    const wrapSubarray = (bytes: Uint8Array, offset: number): Uint8Array => {
+      const backing = new Uint8Array(offset + bytes.byteLength + 4)
+      backing.fill(0xff)
+      backing.set(bytes, offset)
+      return backing.subarray(offset, offset + bytes.byteLength)
+    }
+
+    for (const remainder of [0, 1, 2, 3]) {
+      const sample = datasetForRemainder(remainder)
+      const variants: Array<(bytes: Uint8Array) => Uint8Array> = [
+        bytes => bytes,
+        bytes => bytes.slice(),
+        bytes => wrapSubarray(bytes, 4),
+        bytes => wrapSubarray(bytes, 1),
+        bytes => wrapSubarray(bytes, 2),
+        bytes => wrapSubarray(bytes, 3),
+      ]
+      for (const transform of variants) {
+        const h = harness(true)
+        h.storage.write = async (lang, data) => {
+          const env = data as StoredWordsetEnvelope
+          h.entries.set(lang, { ...env, bytes: transform(env.bytes) })
+        }
+        expect(await h.service.prime("en", sample)).toEqual(sample)
+        expect(h.confirmation).toHaveBeenCalledWith("en", true)
+      }
+    }
+  })
+
+  test("mobile verification rejects single-byte mutations in word bodies, trailing bytes, and unaligned subarrays", async () => {
+    const datasetForRemainder = (remainder: number): WordSets => {
+      for (let pad = 0; pad < 16; pad++) {
+        const candidate: WordSets = {
+          version: 1,
+          hiraganaWords: [{ kana: "あ", romaji: "a".repeat(pad + 1), type: "hiragana", groups: ["h1"] }],
+          katakanaWords: [],
+          bothForms: [],
+        }
+        if (createWordsetEnvelope(candidate).bytes.byteLength % 4 === remainder) return candidate
+      }
+      throw new Error(`Could not construct envelope with byteLength % 4 === ${remainder}`)
+    }
+
+    for (const remainder of [0, 1, 2, 3]) {
+      const sample = datasetForRemainder(remainder)
+      const byteLength = createWordsetEnvelope(sample).bytes.byteLength
+      const wordBytes = Math.floor(byteLength / 4) * 4
+      const indices = new Set<number>([0, Math.floor(wordBytes / 8) * 4 + 2, wordBytes - 1])
+      for (let tail = wordBytes; tail < byteLength; tail++) indices.add(tail)
+
+      for (const index of indices) {
+        const h = harness(true)
+        h.storage.write = async (lang, data) => {
+          const env = data as StoredWordsetEnvelope
+          const mutated = env.bytes.slice()
+          mutated[index] = mutated[index]! ^ 0xff
+          h.entries.set(lang, { ...env, bytes: mutated })
+        }
+        await expect(h.service.prime("en", sample)).rejects.toMatchObject({ kind: "storage" })
+        expect(h.confirmation).toHaveBeenCalledWith("en", false)
+        expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+      }
+
+      for (const index of [0, byteLength - 1]) {
+        const h = harness(true)
+        h.storage.write = async (lang, data) => {
+          const env = data as StoredWordsetEnvelope
+          const backing = new Uint8Array(1 + env.bytes.byteLength + 4)
+          backing.set(env.bytes, 1)
+          const unaligned = backing.subarray(1, 1 + env.bytes.byteLength)
+          unaligned[index] = unaligned[index]! ^ 0xff
+          h.entries.set(lang, { ...env, bytes: unaligned })
+        }
+        await expect(h.service.prime("en", sample)).rejects.toMatchObject({ kind: "storage" })
+        expect(h.confirmation).toHaveBeenCalledWith("en", false)
+        expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+      }
+    }
+  })
+
   test("readCache decodes binary envelopes, supports legacy expanded WordSets, and evicts corrupt envelopes", async () => {
     const sample = { ...dataset(4), assetChecksum: fixtureChecksum(dataset(4)) }
     const envelope = createWordsetEnvelope(sample)
