@@ -114,6 +114,10 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const on = useRef(ime)
   useEffect(() => {
     on.current = ime
+    if (!ime) {
+      request.current++
+      pending.current = undefined
+    }
   }, [ime])
 
   /** Swaps the shown spellings for those of `next`, keeping the caret after them. */
