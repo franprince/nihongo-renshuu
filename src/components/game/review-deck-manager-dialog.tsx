@@ -302,7 +302,7 @@ export function ReviewDeckManagerDialog({
           data-testid="review-deck-manager-dialog"
           fallbackFocusTarget={fallbackFocusTarget}
           onKeyDown={(event) => event.stopPropagation()}
-          className="review-deck-dialog fixed inset-x-0 bottom-0 z-[101] flex max-h-[92dvh] flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(540px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
+          className="review-deck-dialog fixed inset-x-0 bottom-0 z-[101] flex max-h-[92dvh] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(540px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
         >
           <header className="flex shrink-0 items-start justify-between gap-3 border-b p-5">
             <div className="min-w-0">
@@ -392,7 +392,8 @@ export function ReviewDeckManagerDialog({
           <ScrollCueContainer
             resetKey={`${activeKind}:${filter}`}
             data-testid="review-deck-scroll-cue"
-            scrollClassName="px-5"
+            className="min-h-24 [@media(max-height:520px)]:flex-none"
+            scrollClassName="px-5 [@media(max-height:520px)]:overflow-y-visible"
           >
             {filteredItems.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">

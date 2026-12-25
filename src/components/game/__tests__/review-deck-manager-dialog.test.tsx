@@ -871,4 +871,23 @@ describe("ReviewDeckManagerDialog", () => {
       siteFooter.remove()
     }
   })
+
+  it("allows dialog vertical scrolling on short viewports without clipping the list or footer", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+
+    renderDialog()
+    const dialog = screen.getByRole("dialog")
+
+    expect(dialog).toHaveClass("overflow-y-auto", "overflow-x-hidden", "overscroll-contain")
+    expect(dialog).not.toHaveClass("overflow-hidden")
+
+    const scrollContainer = dialog.querySelector(".overflow-y-auto") as HTMLDivElement | null
+    expect(scrollContainer).not.toBeNull()
+    expect(scrollContainer?.className).toContain("[@media(max-height:520px)]:overflow-y-visible")
+    expect(scrollContainer?.parentElement?.className).toContain("min-h-24")
+    expect(scrollContainer?.parentElement?.className).toContain("[@media(max-height:520px)]:flex-none")
+
+    const globalsCss = readFileSync(resolve(import.meta.dir, "../../../../app/globals.css"), "utf8")
+    expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s*\{[^}]*overflow-y:\s*auto/)
+  })
 })
