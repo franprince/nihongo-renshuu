@@ -91,11 +91,11 @@ export function ThemeSwitcher() {
         aria-controls={open ? panelId : undefined}
         data-state={open ? "open" : "closed"}
         onClick={() => setOpen(prev => !prev)}
-        className="theme-trigger min-h-11 gap-1.5 px-2.5 text-sm"
+        className="theme-trigger min-h-11 min-w-11 gap-1.5 rounded-full px-0 has-[>svg]:px-0 text-sm sm:min-w-0 sm:rounded-md sm:px-2.5 sm:has-[>svg]:px-3"
       >
         <Palette className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span><span className="font-normal text-muted-foreground">{prefix}:</span> {themeLabel}</span>
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="hidden sm:inline"><span className="font-normal text-muted-foreground">{prefix}:</span> {themeLabel}</span>
+        <ChevronDown className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden="true" />
       </Button>
       {open && (
         <div
