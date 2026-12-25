@@ -528,6 +528,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
     const classification = classifySpotifyInput(trimmed)
     if (classification.status === 'valid') {
+      setMode((current) => (current === 'auto' ? current : 'auto'))
       lyricsRequest.current?.abort()
       if (spotifyRef.current?.link.url !== classification.link.url) {
         spotifyRef.current = undefined
@@ -1221,7 +1222,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
                   <button
                     type="button"
-                    onClick={() => handleTextChange(EXAMPLE_SONG_URL, 'discrete')}
+                    onClick={() => handleChipSelect(EXAMPLE_SONG_URL)}
                     className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                   >
                     <Music aria-hidden="true" className="size-3.5 text-primary" />
