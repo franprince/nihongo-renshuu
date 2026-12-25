@@ -376,4 +376,100 @@ test.describe('Text Analyzer', () => {
         expect(mobileLinkBox!.y).toBeGreaterThanOrEqual(sheetBox!.y)
         expect(mobileLinkBox!.y + mobileLinkBox!.height).toBeLessThanOrEqual(sheetBox!.y + sheetBox!.height)
     })
+
+    test('syncs scroll-padding-bottom, places floating dock after results in DOM order, and scrolls off-screen back link into view on keyboard storage-error dismiss', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?from=words&q=${encodeURIComponent(SENTENCE)}`)
+
+        const wordsHeading = page.locator('#reader-words')
+        await expect(wordsHeading).toBeVisible({ timeout: 30_000 })
+
+        const wordSaveButtons = page.locator('section[aria-labelledby="reader-words"] button[aria-label="Save to review"]')
+        await expect(wordSaveButtons.last()).toBeVisible()
+
+        // Scroll past the inline bar and save a word to activate the floating dock
+        await wordSaveButtons.last().scrollIntoViewIfNeeded()
+        await page.evaluate(() => window.scrollBy(0, 120))
+        await wordSaveButtons.last().click()
+
+        const dock = page.getByTestId('study-bridge-dock')
+        const inlineBar = page.getByTestId('study-bridge-bar')
+        await expect(dock).toBeVisible()
+
+        // Verify computed scroll-padding-bottom syncs with --study-dock-offset and covers dock clearance
+        const dockMetrics = await page.evaluate(() => {
+            const root = document.documentElement
+            const dockOffsetVar = root.style.getPropertyValue('--study-dock-offset').trim()
+            const computedScrollPaddingBottom = getComputedStyle(root).scrollPaddingBottom
+            const wordsSection = document.querySelector('section[aria-labelledby="reader-words"]')
+            const dockEl = document.querySelector('[data-testid="study-bridge-dock"]')
+            const dockRect = dockEl?.getBoundingClientRect()
+            const dockFollowsResults = Boolean(
+                wordsSection &&
+                dockEl &&
+                (wordsSection.compareDocumentPosition(dockEl) & Node.DOCUMENT_POSITION_FOLLOWING),
+            )
+            return {
+                dockOffsetVar,
+                computedScrollPaddingBottom,
+                dockFollowsResults,
+                dockTop: dockRect?.top ?? 0,
+                viewportHeight: window.innerHeight,
+            }
+        })
+
+        const expectedMinClearance = Math.ceil(dockMetrics.viewportHeight - dockMetrics.dockTop)
+        expect(dockMetrics.dockOffsetVar).toMatch(/^\d+px$/)
+        expect(Number.parseFloat(dockMetrics.computedScrollPaddingBottom)).toBe(
+            Number.parseFloat(dockMetrics.dockOffsetVar),
+        )
+        expect(Number.parseFloat(dockMetrics.computedScrollPaddingBottom)).toBeGreaterThanOrEqual(
+            expectedMinClearance,
+        )
+        expect(dockMetrics.dockFollowsResults).toBe(true)
+        await expect(inlineBar).toHaveAttribute('aria-hidden', 'true')
+        await expect(inlineBar).toHaveAttribute('inert', '')
+
+        // Scrolling back to top hides the dock and clears scroll-padding-bottom
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await expect(dock).toHaveCount(0)
+        const undockedMetrics = await page.evaluate(() => ({
+            dockOffsetVar: document.documentElement.style.getPropertyValue('--study-dock-offset').trim(),
+            computedScrollPaddingBottom: getComputedStyle(document.documentElement).scrollPaddingBottom,
+        }))
+        expect(undockedMetrics.dockOffsetVar).toBe('')
+        expect(Number.parseFloat(undockedMetrics.computedScrollPaddingBottom) || 0).toBe(0)
+        await expect(inlineBar).not.toHaveAttribute('inert')
+        await expect(inlineBar).not.toHaveAttribute('aria-hidden')
+
+        // Empty deck + fromModule + storage error in dock: keyboard dismiss scrolls off-screen back link into view
+        const removeWordBtn = page.locator('section[aria-labelledby="reader-words"] button[aria-label="Remove from review"]').last()
+        await removeWordBtn.scrollIntoViewIfNeeded()
+        await removeWordBtn.click()
+        await expect(inlineBar.getByText(/Review Deck/)).toHaveCount(0)
+
+        await page.evaluate(() => {
+            Storage.prototype.setItem = () => {
+                const err = new Error('quota')
+                err.name = 'QuotaExceededError'
+                throw err
+            }
+        })
+        await wordSaveButtons.last().scrollIntoViewIfNeeded()
+        await page.evaluate(() => window.scrollBy(0, 120))
+        await wordSaveButtons.last().click()
+
+        await expect(dock).toBeVisible()
+        const dockDismissBtn = dock.getByRole('button', { name: 'Dismiss storage warning' })
+        await dockDismissBtn.focus()
+        await page.keyboard.press('Enter')
+
+        await expect(dock).toHaveCount(0)
+        const backLink = inlineBar.getByRole('link', { name: /Back to Words Practice/i })
+        await expect(backLink).toBeFocused()
+        const backBox = await backLink.boundingBox()
+        expect(backBox).not.toBeNull()
+        expect(backBox!.y).toBeGreaterThanOrEqual(0)
+        expect(backBox!.y + backBox!.height).toBeLessThanOrEqual(800)
+    })
 })

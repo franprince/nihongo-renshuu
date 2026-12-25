@@ -15,8 +15,27 @@ export function isElementDisabled(element: HTMLElement): boolean {
   )
 }
 
+export function isElementInertOrHidden(element: HTMLElement): boolean {
+  if (element.closest("[inert], [aria-hidden='true']")) {
+    return true
+  }
+  let current: HTMLElement | null = element
+  while (current) {
+    if ((current as HTMLElement & { inert?: boolean }).inert) {
+      return true
+    }
+    current = current.parentElement
+  }
+  return false
+}
+
 export function canFocusElement(element: HTMLElement | null | undefined): element is HTMLElement {
-  return Boolean(element && element.isConnected && !isElementDisabled(element))
+  return Boolean(
+    element &&
+    element.isConnected &&
+    !isElementDisabled(element) &&
+    !isElementInertOrHidden(element),
+  )
 }
 
 export function resolveFocusTarget(target?: FocusTarget | null): HTMLElement | null {

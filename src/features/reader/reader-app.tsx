@@ -1028,6 +1028,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }
 
   const [studyDockActive, setStudyDockActive] = useState(false)
+  const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null)
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
 
   useEffect(() => {
@@ -1326,6 +1327,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             fromModule={fromModule}
             onNavigate={onNavigate}
             onDockActiveChange={setStudyDockActive}
+            dockContainer={dockSlot}
           />
       </div>
 
@@ -1494,6 +1496,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       {Boolean(shownKanji && !wide) && (
         <KanjiSheet open char={shownKanji} dictVersion={dictVersion} onClose={closeKanji} onKanji={setKanji} />
       )}
+
+      <div ref={setDockSlot} />
     </div>
   )
 
