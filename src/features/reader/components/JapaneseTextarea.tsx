@@ -17,6 +17,8 @@ import { convertKana, prepareConversion } from '../lib/tokenizer'
 
 const PAGE = 9
 const POPUP_WIDTH = 176
+const POPUP_MARGIN = 8
+const POPUP_GAP = 4
 const PICKS_KEY = READER_STORAGE_KEYS.imePicks
 const MAX_PICKS = 500
 
@@ -73,6 +75,8 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const request = useRef(0)
   const overlay = useRef<HTMLDivElement>(null)
   const marked = useRef<HTMLSpanElement>(null)
+  const popupRef = useRef<HTMLElement | null>(null)
+  const placedWithPopup = useRef(false)
   const placeFrame = useRef<number | null>(null)
   const [popup, setPopup] = useState<{ left: number; top: number }>()
 
@@ -289,17 +293,58 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const span = marked.current
     if (!span) return
     const rect = span.getClientRects()[0] ?? span.getBoundingClientRect()
-    const left = Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - POPUP_WIDTH - 8)))
-    const top = Math.round(rect.bottom + 4)
+    const textareaRect = textareaRef.current?.getBoundingClientRect()
+    if (textareaRect && textareaRect.height > 0 && (rect.bottom <= textareaRect.top || rect.top >= textareaRect.bottom)) {
+      placedWithPopup.current = false
+      setPopup(undefined)
+      return
+    }
+    const vv = window.visualViewport
+    const viewportLeft = vv?.offsetLeft ?? 0
+    const viewportTop = vv?.offsetTop ?? 0
+    const viewportWidth = vv && vv.width > 0 ? vv.width : window.innerWidth
+    const viewportHeight = vv && vv.height > 0 ? vv.height : window.innerHeight
+    const viewportRight = viewportLeft + viewportWidth
+    const viewportBottom = viewportTop + viewportHeight
+
+    const popupEl = popupRef.current
+    placedWithPopup.current = Boolean(popupEl)
+    const popupRect = popupEl?.getBoundingClientRect()
+    const popupWidth = popupRect && popupRect.width > 0 ? popupRect.width : POPUP_WIDTH
+    const popupHeight = popupRect && popupRect.height > 0 ? popupRect.height : 0
+
+    const minLeft = viewportLeft + POPUP_MARGIN
+    const maxLeft = Math.max(minLeft, viewportRight - popupWidth - POPUP_MARGIN)
+    const left = Math.round(Math.min(Math.max(rect.left, minLeft), maxLeft))
+
+    const minTop = viewportTop + POPUP_MARGIN
+    const maxTop = Math.max(minTop, viewportBottom - popupHeight - POPUP_MARGIN)
+    const belowTop = rect.bottom + POPUP_GAP
+    const aboveTop = rect.top - popupHeight - POPUP_GAP
+    const spaceBelow = viewportBottom - POPUP_MARGIN - belowTop
+    const spaceAbove = rect.top - POPUP_GAP - minTop
+    const rawTop = spaceBelow < popupHeight && spaceAbove > spaceBelow ? aboveTop : belowTop
+    const top = Math.round(Math.min(Math.max(rawTop, minTop), maxTop))
+
     setPopup((p) => (p && p.left === left && p.top === top ? p : { left, top }))
-  }, [])
+  }, [textareaRef])
 
   useIsomorphicLayoutEffect(() => {
     if (!open) return
+    void hint
+    void converting
     void conversion
     void value
     place()
-  }, [open, conversion, value, place])
+  }, [open, hint, converting, conversion, value, place])
+
+  const hasPopup = Boolean(open && popup)
+  useIsomorphicLayoutEffect(() => {
+    if (!hasPopup || placedWithPopup.current) return
+    const rect = popupRef.current?.getBoundingClientRect()
+    if (!rect || (rect.width === 0 && rect.height === 0)) return
+    place()
+  }, [hasPopup, place])
 
   useEffect(() => {
     if (!open) return
@@ -325,11 +370,16 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       }
       schedulePlace()
     }
+    const vv = window.visualViewport
     window.addEventListener('scroll', onScroll, { capture: true, passive: true })
     window.addEventListener('resize', schedulePlace, { passive: true })
+    vv?.addEventListener('resize', schedulePlace, { passive: true })
+    vv?.addEventListener('scroll', schedulePlace, { passive: true })
     return () => {
       window.removeEventListener('scroll', onScroll, { capture: true })
       window.removeEventListener('resize', schedulePlace)
+      vv?.removeEventListener('resize', schedulePlace)
+      vv?.removeEventListener('scroll', schedulePlace)
       if (placeFrame.current !== null) {
         cancelAnimationFrame(placeFrame.current)
         placeFrame.current = null
@@ -391,6 +441,9 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       />
       {open && popup && hint && createPortal(
         <button
+          ref={(el) => {
+            popupRef.current = el
+          }}
           type="button"
           tabIndex={-1}
           className="ime-hint"
@@ -405,6 +458,9 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       )}
       {open && popup && !hint && createPortal(
         <div
+          ref={(el) => {
+            popupRef.current = el
+          }}
           className="ime-candidates"
           style={{ left: popup.left, top: popup.top }}
           // Clicks in the list must not take the focus from the text.
@@ -432,7 +488,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
                   )
                 })}
               </div>
-              <div className="mt-1 flex items-center justify-between gap-2 border-t border-border px-1 pt-1 text-xs text-muted-foreground">
+              <div className="mt-1 flex shrink-0 items-center justify-between gap-2 border-t border-border px-1 pt-1 text-xs text-muted-foreground">
                 <span>{phrase.chosen + 1}/{phrase.candidates.length}</span>
                 <span className="flex items-center gap-1">
                   <button
