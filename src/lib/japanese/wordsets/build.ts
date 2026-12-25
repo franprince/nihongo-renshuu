@@ -6,6 +6,7 @@ export {
   decodeCompactWordsetForTransfer,
   encodeBinaryWordset,
   decodeBinaryWordset,
+  decodeBinaryWordsetLazy,
   COMPACT_WORDSET_V2_FORMAT,
   COMPACT_WORDSET_BINARY_FORMAT,
 } from "./compact"

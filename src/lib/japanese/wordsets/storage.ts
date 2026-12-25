@@ -2,7 +2,7 @@
 import { openDb, runDbTransaction, STORE_WORDSETS } from "@/lib/core/db"
 import {
   COMPACT_WORDSET_BINARY_FORMAT,
-  decodeBinaryWordset,
+  decodeBinaryWordsetLazy,
   encodeBinaryWordset,
   type TransferWordSets,
 } from "./compact"
@@ -90,7 +90,7 @@ export function decodeWordsetEnvelope(value: unknown): WordSets {
     throw new WordsetError("validation")
   }
   if (value.format === STORED_WORDSET_FORMAT) {
-    return decodeBinaryWordset(value.bytes, {
+    return decodeBinaryWordsetLazy(value.bytes, {
       version: value.version,
       assetChecksum: value.assetChecksum,
     })
@@ -104,7 +104,7 @@ export function decodeWordsetEnvelopeToBinary(value: unknown): Uint8Array {
   }
   if (value.format === STORED_WORDSET_FORMAT) {
     // Validate binary header/bounds before returning bytes.
-    decodeBinaryWordset(value.bytes, {
+    decodeBinaryWordsetLazy(value.bytes, {
       version: value.version,
       assetChecksum: value.assetChecksum,
     })
@@ -173,7 +173,7 @@ export function decodeDownloadedBytesToBinary(
   metadata: DownloadedWordsetMetadata,
 ): StoredWordsetEnvelope {
   if (metadata.format === COMPACT_WORDSET_BINARY_FORMAT) {
-    decodeBinaryWordset(bytes, {
+    decodeBinaryWordsetLazy(bytes, {
       version: metadata.version,
       assetChecksum: metadata.checksum,
     })
@@ -192,7 +192,7 @@ export function decodeDownloadedBytesSync(
   metadata: DownloadedWordsetMetadata,
 ): { data: WordSets; envelope: StoredWordsetEnvelope } {
   if (metadata.format === COMPACT_WORDSET_BINARY_FORMAT) {
-    const data = decodeBinaryWordset(bytes, {
+    const data = decodeBinaryWordsetLazy(bytes, {
       version: metadata.version,
       assetChecksum: metadata.checksum,
     })
