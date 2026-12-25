@@ -568,4 +568,156 @@ describe("vocabulary selection contract", () => {
         expect(lazyWordSets.hiraganaWords[500]).toBe(preMaterialized)
         expect(picked?.kanji).toBe("稀")
     })
+    test("regression: narrow viewport uses rejection sampling without scanning the full corpus", async () => {
+        let groupReads = 0
+        const words: JapaneseWord[] = Array.from({ length: 3000 }, (_, i) => ({
+            kana: "あいう",
+            romaji: `aiu${i}`,
+            type: "hiragana",
+            get groups() {
+                groupReads += 1
+                return ["narrow-sample"]
+            },
+        }))
+        const load = spyOn(wordsetAcquisition, "acquire").mockResolvedValue({
+            version: 1,
+            hiraganaWords: words,
+            katakanaWords: [],
+        })
+        const device = spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList)
+        const random = spyOn(Math, "random").mockReturnValue(0.5)
+        restores.push(() => load.mockRestore(), () => device.mockRestore(), () => random.mockRestore())
+
+        const picked = await getRandomWord("hiragana", { selectedGroups: ["narrow-sample"], minLength: 3, maxLength: 3 }, "en")
+        expect(picked).toBe(words[1500]!)
+        // Rejection sampling succeeds on the first probe instead of scanning all 3,000 entries.
+        expect(groupReads).toBe(1)
+    })
+    test("regression: narrow viewport fallback recovers a valid word even when reservoir sampling keeps only invalid items", async () => {
+        const longValid = word("あいうえお", ["narrow-reservoir-fallback"], { romaji: "aiueo", meaning: "vowels" })
+        const longInvalids = Array.from({ length: 1600 }, () =>
+            word("あいうえお", ["narrow-reservoir-fallback"], { romaji: "   " }))
+
+        const load = spyOn(wordsetAcquisition, "acquire").mockResolvedValue({
+            version: 1,
+            hiraganaWords: [...longInvalids, longValid],
+            katakanaWords: [],
+        })
+        const device = spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList)
+        // 0.0 probes index 0 (invalid) 128 times, then 0.99 keeps Algorithm R from replacing earlier entries
+        // in the 1,500-item reservoir, forcing the bounded playable-only fallback pass to recover longValid.
+        let calls = 0
+        const random = spyOn(Math, "random").mockImplementation(() => {
+            calls += 1
+            return calls <= 128 ? 0 : 0.99
+        })
+        restores.push(() => load.mockRestore(), () => device.mockRestore(), () => random.mockRestore())
+
+        const picked = await getRandomWord("hiragana", { selectedGroups: ["narrow-reservoir-fallback"], minLength: 5, maxLength: 5 }, "en")
+        expect(picked).toBe(longValid)
+    })
+    test("regression: custom mode caches cross-script spill scan and preserves hiragana-only words from katakanaWords", async () => {
+        let hiraReads = 0
+        let kataReads = 0
+        const hiraWord = word("あいう", ["h1"])
+        const kataWord = word("アイウ", ["k1"], { type: "katakana" })
+
+        const dataset: WordSets = {
+            version: 1,
+            get hiraganaWords() {
+                hiraReads += 1
+                return [hiraWord]
+            },
+            get katakanaWords() {
+                kataReads += 1
+                return [kataWord]
+            },
+        }
+        const { load, random } = supply(dataset)
+
+        expect(await getRandomWord("custom", { selectedGroups: ["h1"], minLength: 3, maxLength: 3 }, "en")).toBe(hiraWord)
+        expect(hiraReads).toBe(1)
+        expect(kataReads).toBe(1)
+
+        // Subsequent custom hiragana-only filter changes reuse the cached spill pool without re-reading katakanaWords.
+        expect(await getRandomWord("custom", { selectedGroups: ["h1", "h2"], minLength: 3, maxLength: 3 }, "en")).toBe(hiraWord)
+        expect(kataReads).toBe(1)
+
+        hiraReads = 0
+        kataReads = 0
+        load.mockResolvedValue({
+            version: 2,
+            get hiraganaWords() {
+                hiraReads += 1
+                return [hiraWord]
+            },
+            get katakanaWords() {
+                kataReads += 1
+                return [kataWord]
+            },
+        })
+        handleWordsetUpdate({ type: "updated", lang: "en" })
+
+        expect(await getRandomWord("custom", { selectedGroups: ["k1"], minLength: 3, maxLength: 3 }, "en")).toBe(kataWord)
+        expect(kataReads).toBe(1)
+        expect(hiraReads).toBe(1)
+
+        // Hiragana-only custom selection still draws hiragana-group words stored in katakanaWords (e.g. えいえいおー, しーん).
+        const decoded = decodeCompactWordset({
+            format: COMPACT_WORDSET_V2_FORMAT,
+            version: 3,
+            deriveBothForms: true,
+            hiraganaWords: [["あい", "love"]],
+            katakanaWords: [
+                ["カタカナ", "katakana"],
+                ["えいえいおー", "heave-ho"],
+                ["しーん", "dead silence"],
+            ],
+        })
+        load.mockResolvedValue(decoded)
+        handleWordsetUpdate({ type: "updated", lang: "en" })
+        random.mockReturnValue(0)
+
+        const allHiraGroups = Object.keys(kanaDictionary.hiragana)
+        const picked = await getRandomWord("custom", { selectedGroups: allHiraGroups, minLength: 6, maxLength: 6 }, "en")
+        expect(picked?.kana).toBe("えいえいおー")
+        for (const w of [...decoded.hiraganaWords, ...decoded.katakanaWords]) {
+            expect(Object.getOwnPropertyDescriptor(w, "groups")?.get).toBeDefined()
+        }
+        expect(Object.getOwnPropertyDescriptor(decoded, "bothForms")?.get).toBeDefined()
+    })
+    test("regression: length buckets restrict sampling and fallback to words inside [minLength, maxLength]", async () => {
+        let outOfRangeGroupReads = 0
+        const shortWord: JapaneseWord = {
+            kana: "あ",
+            romaji: "a",
+            type: "hiragana",
+            get groups() {
+                outOfRangeGroupReads += 1
+                return ["len-bucket-test"]
+            },
+        }
+        const inRangeMiss = word("かきく", ["other-group"])
+        const inRangeHit = word("あいう", ["len-bucket-test"])
+        const longWord: JapaneseWord = {
+            kana: "あいうえお",
+            romaji: "aiueo",
+            type: "hiragana",
+            get groups() {
+                outOfRangeGroupReads += 1
+                return ["len-bucket-test"]
+            },
+        }
+        const { random } = supply({
+            version: 1,
+            hiraganaWords: [shortWord, inRangeMiss, inRangeHit, longWord],
+            katakanaWords: [],
+        })
+        // Force rejection probes to hit inRangeMiss (index 0 of length-3 bucket) and fall back to filterWordPools.
+        random.mockReturnValue(0)
+
+        const picked = await getRandomWord("hiragana", { selectedGroups: ["len-bucket-test"], minLength: 3, maxLength: 3 }, "en")
+        expect(picked).toBe(inRangeHit)
+        expect(outOfRangeGroupReads).toBe(0)
+    })
 })
