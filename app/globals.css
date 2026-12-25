@@ -121,7 +121,8 @@
   progress::-moz-progress-bar { background: var(--primary); border-radius: 999px; }
 }
 @layer components {
-  .practice-settings button { white-space: normal; }
+  .practice-settings button,
+  .review-deck-dialog button { white-space: normal; }
 
   /* Notebook primitives — neutral in other themes, ink-and-paper in [data-theme^="notebook"] */
   .font-hand { font-family: var(--font-display, inherit); }
@@ -184,10 +185,14 @@
 [data-theme^="notebook"] .stat-box--accent .stat-value { color: var(--primary); }
 
 /* Settings sheet: worksheet form with numbered sections and circled choices */
-[data-theme^="notebook"] .practice-settings { border: 2px solid var(--foreground); border-radius: 0; box-shadow: 8px 8px 0 var(--foreground); }
+[data-theme^="notebook"] .practice-settings,
+[data-theme^="notebook"] .review-deck-dialog { border: 2px solid var(--foreground); border-radius: 0; box-shadow: 8px 8px 0 var(--foreground); }
 [data-theme^="notebook"] .practice-settings > header,
-[data-theme^="notebook"] .practice-settings > footer { border-color: var(--foreground); border-width: 0 0 2px; }
-[data-theme^="notebook"] .practice-settings > footer { border-width: 2px 0 0; background: var(--background); }
+[data-theme^="notebook"] .practice-settings > footer,
+[data-theme^="notebook"] .review-deck-dialog > header,
+[data-theme^="notebook"] .review-deck-dialog > footer { border-color: var(--foreground); border-width: 0 0 2px; }
+[data-theme^="notebook"] .practice-settings > footer,
+[data-theme^="notebook"] .review-deck-dialog > footer { border-width: 2px 0 0; background: var(--background); }
 [data-theme^="notebook"] .practice-settings > div { counter-reset: worksheet; }
 [data-theme^="notebook"] .practice-settings h3 { font-size: 0.95rem; font-weight: 700; letter-spacing: normal; }
 [data-theme^="notebook"] .practice-settings h3::before {
@@ -197,15 +202,21 @@
 [data-theme^="notebook"] .practice-settings [role="group"],
 [data-theme^="notebook"] .practice-settings [role="radiogroup"] { background: transparent; border: 0; padding: 0; }
 [data-theme^="notebook"] .practice-settings button[aria-pressed],
-[data-theme^="notebook"] .practice-settings button[aria-checked] {
+[data-theme^="notebook"] .practice-settings button[aria-checked],
+[data-theme^="notebook"] .review-deck-dialog button[aria-pressed],
+[data-theme^="notebook"] .review-deck-dialog button[aria-checked] {
   background: var(--card); color: var(--foreground); border: 2px solid var(--foreground); border-radius: 4px; opacity: 1; filter: none;
 }
 [data-theme^="notebook"] .practice-settings button[aria-pressed="true"],
-[data-theme^="notebook"] .practice-settings button[aria-checked="true"] {
+[data-theme^="notebook"] .practice-settings button[aria-checked="true"],
+[data-theme^="notebook"] .review-deck-dialog button[aria-pressed="true"],
+[data-theme^="notebook"] .review-deck-dialog button[aria-checked="true"] {
   background: color-mix(in srgb, var(--primary) 7%, var(--card)); border-color: var(--primary); box-shadow: 3px 3px 0 var(--primary);
 }
 [data-theme^="notebook"] .practice-settings button[aria-pressed]:disabled,
-[data-theme^="notebook"] .practice-settings button[aria-checked]:disabled { opacity: 0.4; }
+[data-theme^="notebook"] .practice-settings button[aria-checked]:disabled,
+[data-theme^="notebook"] .review-deck-dialog button[aria-pressed]:disabled,
+[data-theme^="notebook"] .review-deck-dialog button[aria-checked]:disabled { opacity: 0.4; }
 
 /* Numbers / dates / kanji in the notebook */
 [data-theme^="notebook"] .notebook-answer-line { border-width: 0 0 3px; border-color: var(--foreground); border-radius: 0; background: transparent; }
@@ -273,15 +284,27 @@
 [data-theme^="notebook"] .pad-key.bg-primary:disabled { background: var(--primary-disabled); color: var(--primary-disabled-foreground); border-color: transparent; box-shadow: none; }
 [data-theme^="notebook"] .result-sheet { border: 1px dashed color-mix(in srgb, var(--foreground) 28%, transparent); border-radius: 12px; }
 
-[data-theme^="notebook"] .practice-settings { border: 1px solid var(--nb-hair); border-radius: 20px 20px 0 0; box-shadow: 0 24px 60px -20px rgb(34 32 28 / 0.4); overflow: hidden; }
-@media (min-width: 640px) { [data-theme^="notebook"] .practice-settings { border-radius: 20px; } }
+[data-theme^="notebook"] .practice-settings,
+[data-theme^="notebook"] .review-deck-dialog { border: 1px solid var(--nb-hair); border-radius: 20px 20px 0 0; box-shadow: 0 24px 60px -20px rgb(34 32 28 / 0.4); overflow: hidden; }
+@media (min-width: 640px) {
+  [data-theme^="notebook"] .practice-settings,
+  [data-theme^="notebook"] .review-deck-dialog { border-radius: 20px; }
+}
 [data-theme^="notebook"] .practice-settings > header,
-[data-theme^="notebook"] .practice-settings > footer { border-color: var(--nb-hair); border-width: 0 0 1px; }
-[data-theme^="notebook"] .practice-settings > footer { border-width: 1px 0 0; }
+[data-theme^="notebook"] .practice-settings > footer,
+[data-theme^="notebook"] .review-deck-dialog > header,
+[data-theme^="notebook"] .review-deck-dialog > footer { border-color: var(--nb-hair); border-width: 0 0 1px; }
+[data-theme^="notebook"] .practice-settings > footer,
+[data-theme^="notebook"] .review-deck-dialog > footer { border-width: 1px 0 0; }
+[data-theme^="notebook"] .review-deck-dialog [data-review-deck-tabs] { border-color: var(--nb-hair); background: transparent; }
 [data-theme^="notebook"] .practice-settings button[aria-pressed],
-[data-theme^="notebook"] .practice-settings button[aria-checked] { border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--nb-shadow-sm); }
+[data-theme^="notebook"] .practice-settings button[aria-checked],
+[data-theme^="notebook"] .review-deck-dialog button[aria-pressed],
+[data-theme^="notebook"] .review-deck-dialog button[aria-checked] { border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--nb-shadow-sm); }
 [data-theme^="notebook"] .practice-settings button[aria-pressed="true"],
-[data-theme^="notebook"] .practice-settings button[aria-checked="true"] { border: 1.5px solid var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--card)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
+[data-theme^="notebook"] .practice-settings button[aria-checked="true"],
+[data-theme^="notebook"] .review-deck-dialog button[aria-pressed="true"],
+[data-theme^="notebook"] .review-deck-dialog button[aria-checked="true"] { border: 1.5px solid var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--card)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 [data-theme^="notebook"] .practice-settings button[aria-checked="true"] .radio-option-sublabel { color: var(--muted-foreground); }
 [data-theme^="notebook"] .practice-settings button[aria-pressed="true"] .kana-tile-cue,
 [data-theme^="notebook"] .practice-settings button[aria-pressed="true"] .kana-tile-check { color: var(--primary); }
@@ -345,8 +368,8 @@
 }
 
 /* ── Reader (Nihongo Rubi) ─────────────────────────────────────────────── */
-body:has([data-study-dock-active="true"]) footer { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
-@media (min-width: 640px) { body:has([data-study-dock-active="true"]) footer { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); } }
+body:has([data-study-dock-active="true"]) footer[data-site-footer] { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+@media (min-width: 640px) { body:has([data-study-dock-active="true"]) footer[data-site-footer] { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); } }
 .reader rt, .reader-mark rt { font-family: var(--font-display); font-size: 0.45em; font-weight: 500; color: var(--primary); letter-spacing: 0.04em; }
 .reader .no-furigana rt { visibility: hidden; }
 .seg-switch { display: flex; max-width: 100%; overflow: visible; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }

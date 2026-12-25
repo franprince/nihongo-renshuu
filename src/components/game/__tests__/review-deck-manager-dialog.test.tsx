@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { afterEach, describe, expect, it, mock } from "bun:test"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nProvider, type Language } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
@@ -686,5 +688,187 @@ describe("ReviewDeckManagerDialog", () => {
     expect(linkFromWordKanji).not.toBeNull()
     expect(linkFromWordKanji?.getAttribute("href")).toBe(NOTEBOOK_CJK_EXTENDED_FONTS_HREF)
     withWordKanji.unmount()
+  })
+
+  it("renders practice-settings aligned header typography, review-deck-dialog chrome hook, and 540px width without worksheet numbering", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+
+    renderDialog({ kind: "words" })
+    const dialog = screen.getByRole("dialog")
+
+    expect(dialog).toHaveClass("review-deck-dialog")
+    expect(dialog).not.toHaveClass("practice-settings")
+    expect(dialog.className).toContain("sm:w-[min(540px,calc(100vw_-_2rem))]")
+
+    const heading = within(dialog).getByRole("heading", { name: "Review Deck · Words" })
+    expect(heading).toHaveClass("font-hand", "text-2xl")
+
+    const subtitle = within(dialog).getByText("1 item (1 saved · 0 missed)")
+    expect(subtitle).toHaveClass("text-sm")
+
+    const globalsCss = readFileSync(resolve(import.meta.dir, "../../../../app/globals.css"), "utf8")
+    expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s*\{[^}]*border:\s*1px\s+solid\s+var\(--nb-hair\)/)
+    expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s*\{[^}]*border-radius:\s*20px\s+20px\s+0\s+0/)
+    expect(globalsCss).toMatch(/@media\s*\(min-width:\s*640px\)\s*\{[^}]*\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s*\{[^}]*border-radius:\s*20px/)
+    expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s*>\s*footer\s*\{[^}]*background:\s*var\(--background\)/)
+    expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s+button\[aria-pressed="true"\][\s\S]*?border:\s*1\.5px\s+solid\s+var\(--primary\)/)
+    expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.review-deck-dialog\s+button\[aria-checked="true"\][\s\S]*?border:\s*1\.5px\s+solid\s+var\(--primary\)/)
+    expect(globalsCss).not.toMatch(/\.review-deck-dialog[^{]*\{[^}]*counter-reset:\s*worksheet/)
+    expect(globalsCss).not.toMatch(/\.review-deck-dialog[^{]*h3::before/)
+  })
+
+  it("applies 44px minimum touch targets to close, deck tabs, filter pills, remove buttons, footer actions, and error notice controls", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("kanji", kanji("水", "みず", "water"), "missed", 2)
+
+    renderDialog({ inProgress: true })
+    const dialog = screen.getByRole("dialog")
+
+    const assertAtLeast44 = (el: HTMLElement) => {
+      const hasMinHeight = /\b(?:size-11|min-h-11)\b/.test(el.className)
+      expect(hasMinHeight, `Expected >=44px target class on "${el.getAttribute("aria-label") || el.textContent}", got "${el.className}"`).toBe(true)
+    }
+
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Close review deck" }))
+    assertAtLeast44(within(dialog).getByRole("radio", { name: "Words (1)" }))
+    assertAtLeast44(within(dialog).getByRole("radio", { name: "Kanji (1)" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "All (1)" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Saved (1)" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Missed (0)" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Remove れんしゅう from review deck" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Clear deck" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Review now (1)" }))
+
+    // Check clear confirmation footer buttons
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear deck" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Yes, clear deck" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+
+    // Check start confirmation footer buttons
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review now (1)" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "End session & review" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+
+    // Check kanji remove button
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Kanji (1)" }))
+    assertAtLeast44(within(dialog).getByRole("button", { name: "Remove 水 from review deck" }))
+
+    // Check embedded error notice Retry and Dismiss buttons
+    const quotaErr = new Error("quota")
+    quotaErr.name = "QuotaExceededError"
+    const setMock = mockLocalStorageSetItem(() => {
+      throw quotaErr
+    })
+    try {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove 水 from review deck" }))
+      const notice = within(dialog).getByTestId("review-deck-storage-error")
+      assertAtLeast44(within(notice).getByRole("button", { name: "Retry" }))
+      assertAtLeast44(within(notice).getByRole("button", { name: "Dismiss storage warning" }))
+    } finally {
+      setMock.restore()
+    }
+  })
+
+  it("shows overflow scroll cue, resets scroll on deck and filter switch, and nudges focused rows clear of the cue", async () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+    saveReviewItem("words", word("こきゃく", "kokyaku", "customer"), "missed", 2)
+    saveReviewItem("kanji", kanji("水", "みず", "water"), "saved", 3)
+
+    renderDialog()
+    const dialog = screen.getByRole("dialog")
+    const scrollContainer = dialog.querySelector(".overflow-y-auto") as HTMLDivElement | null
+    expect(scrollContainer).not.toBeNull()
+    if (!scrollContainer) return
+
+    expect(scrollContainer.className).toContain("scroll-pb-16")
+
+    Object.defineProperty(scrollContainer, "scrollHeight", { value: 900, configurable: true })
+    Object.defineProperty(scrollContainer, "clientHeight", { value: 300, configurable: true })
+    Object.defineProperty(scrollContainer, "scrollTop", { value: 0, writable: true, configurable: true })
+
+    await act(async () => {
+      fireEvent.scroll(scrollContainer)
+    })
+    expect(within(dialog).getByTestId("review-deck-scroll-cue")).toBeTruthy()
+
+    // Keyboard focus on a row button overlapping the bottom cue nudges scrollTop
+    const removeButton = within(dialog).getByRole("button", { name: "Remove こきゃく from review deck" })
+    scrollContainer.getBoundingClientRect = () => ({
+      top: 100,
+      bottom: 400,
+      left: 0,
+      right: 500,
+      width: 500,
+      height: 300,
+      x: 0,
+      y: 100,
+      toJSON: () => {},
+    })
+    removeButton.getBoundingClientRect = () => ({
+      top: 340,
+      bottom: 384,
+      left: 420,
+      right: 464,
+      width: 44,
+      height: 44,
+      x: 420,
+      y: 340,
+      toJSON: () => {},
+    })
+
+    await act(async () => {
+      fireEvent.focus(removeButton)
+    })
+    expect(scrollContainer.scrollTop).toBeGreaterThan(0)
+
+    // Scrolling to the bottom hides the cue
+    scrollContainer.scrollTop = 600
+    await act(async () => {
+      fireEvent.scroll(scrollContainer)
+    })
+    expect(within(dialog).queryByTestId("review-deck-scroll-cue")).toBeNull()
+
+    // Switching filter resets scrollTop to 0
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Saved (1)" }))
+    })
+    expect(scrollContainer.scrollTop).toBe(0)
+
+    // Scroll again, then switching deck resets scrollTop to 0
+    scrollContainer.scrollTop = 250
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Kanji (1)" }))
+    })
+    expect(scrollContainer.scrollTop).toBe(0)
+  })
+
+  it("scopes Reader study dock footer padding to the site footer so the dialog footer has no extra dock clearance", () => {
+    saveReviewItem("words", word("れんしゅう", "renshuu", "practice"), "saved", 1)
+
+    const dock = document.createElement("section")
+    dock.setAttribute("data-study-dock-active", "true")
+    const siteFooter = document.createElement("footer")
+    siteFooter.setAttribute("data-site-footer", "")
+    document.body.append(dock, siteFooter)
+
+    try {
+      renderDialog({ kind: "words" })
+      const dialog = screen.getByRole("dialog")
+      const dialogFooter = dialog.querySelector("footer")
+      expect(dialogFooter).not.toBeNull()
+      expect(dialogFooter?.hasAttribute("data-site-footer")).toBe(false)
+
+      const globalsCss = readFileSync(resolve(import.meta.dir, "../../../../app/globals.css"), "utf8")
+      expect(globalsCss).toContain('body:has([data-study-dock-active="true"]) footer[data-site-footer]')
+      expect(globalsCss).not.toMatch(/body:has\(\[data-study-dock-active="true"\]\)\s+footer\s*\{/)
+
+      expect(siteFooter.matches('body:has([data-study-dock-active="true"]) footer[data-site-footer]')).toBe(true)
+      expect(dialogFooter?.matches('body:has([data-study-dock-active="true"]) footer[data-site-footer]')).toBe(false)
+    } finally {
+      dock.remove()
+      siteFooter.remove()
+    }
   })
 })
