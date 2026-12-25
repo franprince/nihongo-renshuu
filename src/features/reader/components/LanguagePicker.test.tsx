@@ -32,11 +32,15 @@ describe("LanguagePicker", () => {
         fireEvent.keyDown(input, { key: "Enter" })
         expect(onChoice).toHaveBeenCalledWith({ mode: "custom", lang: "FR" })
 
-        // Pointer selection
+        // Pointer selection commits on click, not mousedown
         onChoice.mockClear()
         fireEvent.focus(input)
         fireEvent.change(input, { target: { value: "ger" } })
-        fireEvent.mouseDown(getByRole("option"))
+        const germanOption = getByRole("option")
+        fireEvent.mouseDown(germanOption)
+        expect(onChoice).not.toHaveBeenCalled()
+        expect(getByRole("listbox")).toBeTruthy()
+        fireEvent.click(germanOption)
         expect(onChoice).toHaveBeenCalledWith({ mode: "custom", lang: "DE" })
     })
 })
