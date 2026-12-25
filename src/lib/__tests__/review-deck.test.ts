@@ -318,6 +318,87 @@ describe("review-deck storage", () => {
       recoveryParseSpy.mockRestore()
     }
   })
+
+  it("isolates cached objects from caller mutations on reads, events, and saved inputs", () => {
+    const q1: WordQuestion = {
+      word: {
+        kana: "としょかん",
+        romaji: "toshokan",
+        type: "hiragana",
+        groups: ["basic"],
+        kanji: "図書館",
+        meaning: "library",
+        meaningLang: "en",
+      },
+      options: ["library", "school"],
+    }
+    const q2 = wordQuestion("つき", "tsuki", "月")
+
+    let eventItems: ReturnType<typeof readReviewDeck<"words">> | undefined
+    const onDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ items?: ReturnType<typeof readReviewDeck<"words">> }>).detail
+      if (detail?.items) {
+        eventItems = detail.items
+      }
+    }
+    window.addEventListener("nihongo-review-deck-updated", onDeckChange)
+    try {
+      const saved = saveReviewItem("words", q1, "saved", 100)
+      expect(saved.persisted).toBe(true)
+
+      // Mutate caller input and mutation result after saving
+      q1.word!.meaning = "mutated-input"
+      q1.word!.groups.push("mutated-group")
+      q1.options!.push("mutated-option")
+      saved.items[0]!.question.word!.romaji = "mutated-result"
+
+      // Mutate nested question fields on the event payload
+      expect(eventItems).toBeDefined()
+      eventItems![0]!.question.word!.meaning = "mutated-event"
+      eventItems![0]!.question.word!.groups.push("event-group")
+
+      // Mutate nested question fields on a read result
+      const readFirst = readReviewDeck("words")
+      readFirst[0]!.question.word!.meaning = "mutated-read"
+      readFirst[0]!.question.word!.groups.push("read-group")
+      readFirst[0]!.question.options!.push("read-option")
+
+      // Subsequent read must still return the original nested values
+      const readSecond = readReviewDeck("words")
+      expect(readSecond[0]!.question.word).toMatchObject({
+        kana: "としょかん",
+        romaji: "toshokan",
+        meaning: "library",
+        groups: ["basic"],
+      })
+      expect(readSecond[0]!.question.options).toEqual(["library", "school"])
+
+      // A subsequent write must persist the original nested values, not caller mutations
+      expect(saveReviewItem("words", q2, "missed", 200).persisted).toBe(true)
+      const persistedWords = parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))
+      const persistedQ1 = persistedWords.find((item) => item.key === "hiragana:としょかん:図書館")
+      expect(persistedQ1?.question.word).toMatchObject({
+        kana: "としょかん",
+        romaji: "toshokan",
+        meaning: "library",
+        groups: ["basic"],
+      })
+      expect(persistedQ1?.question.options).toEqual(["library", "school"])
+
+      // Kanji entries are also isolated from read mutations
+      const k1 = kanjiEntry("私", "わたし", "private, I")
+      saveReviewItem("kanji", k1, "saved", 300)
+      const readKanji = readReviewDeck("kanji")
+      readKanji[0]!.question.meaning_en = "mutated-kanji"
+
+      expect(readReviewDeck("kanji")[0]!.question.meaning_en).toBe("private, I")
+      saveReviewItem("kanji", kanjiEntry("日", "ひ", "sun"), "missed", 400)
+      const persistedKanji = parseReviewDeck("kanji", localStorage.getItem(reviewDeckKey("kanji")))
+      expect(persistedKanji.find((item) => item.key === "私")?.question.meaning_en).toBe("private, I")
+    } finally {
+      window.removeEventListener("nihongo-review-deck-updated", onDeckChange)
+    }
+  })
 })
 
 describe("analyzer review item builders", () => {

@@ -163,6 +163,44 @@ const reviewDeckCache: { [Kind in ReviewDeckKind]: ReviewDeckCacheEntry<Kind> | 
   kanji: null,
 }
 
+function cloneWordQuestion(question: WordQuestion): WordQuestion {
+  return {
+    ...question,
+    word: question.word
+      ? {
+          ...question.word,
+          groups: question.word.groups.slice(),
+        }
+      : null,
+    options: question.options ? question.options.slice() : null,
+  }
+}
+
+function cloneKanjiEntry(entry: KanjiEntry): KanjiEntry {
+  return { ...entry }
+}
+
+function cloneDeckItem<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  item: ReviewDeckItem<Kind>,
+): ReviewDeckItem<Kind> {
+  return {
+    ...item,
+    question: (
+      kind === "words"
+        ? cloneWordQuestion(item.question as WordQuestion)
+        : cloneKanjiEntry(item.question as KanjiEntry)
+    ) as ReviewDeckQuestionByKind[Kind],
+  }
+}
+
+function cloneDeckItems<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  items: readonly ReviewDeckItem<Kind>[],
+): ReviewDeckItem<Kind>[] {
+  return items.map((item) => cloneDeckItem(kind, item))
+}
+
 function normalizeDeckItem<Kind extends ReviewDeckKind>(
   kind: Kind,
   item: ReviewDeckItem<Kind>,
@@ -227,11 +265,11 @@ export function readReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewD
   }
   const cached = reviewDeckCache[kind] as ReviewDeckCacheEntry<Kind> | null
   if (cached && cached.raw === raw) {
-    return cached.items.slice()
+    return cloneDeckItems(kind, cached.items)
   }
   const items = parseReviewDeck(kind, raw)
   reviewDeckCache[kind] = { raw, items } as (typeof reviewDeckCache)[Kind]
-  return items.slice()
+  return cloneDeckItems(kind, items)
 }
 
 type WriteReviewDeckResult =
@@ -268,9 +306,9 @@ function writeReviewDeck<Kind extends ReviewDeckKind>(
   const raw = JSON.stringify(payload)
   try {
     window.localStorage.setItem(reviewDeckKey(kind), raw)
-    const normalized = kind === "words" ? capped.map((item) => normalizeDeckItem(kind, item)) : capped
-    reviewDeckCache[kind] = { raw, items: normalized } as (typeof reviewDeckCache)[Kind]
-    notifyDeckChange({ kind, raw, items: normalized.slice() })
+    const cachedItems = capped.map((item) => normalizeDeckItem(kind, cloneDeckItem(kind, item)))
+    reviewDeckCache[kind] = { raw, items: cachedItems } as (typeof reviewDeckCache)[Kind]
+    notifyDeckChange({ kind, raw, items: cloneDeckItems(kind, cachedItems) })
     return { persisted: true }
   } catch (err) {
     return { persisted: false, error: classifyStorageError(err) }
