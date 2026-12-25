@@ -93,13 +93,12 @@ export function ReviewDeckErrorNotice({
           <p className="text-muted-foreground">{t(hintKey)}</p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1.5">
         {onRetry && (
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="min-h-8 gap-1 px-2.5 text-xs font-semibold"
+            className="h-auto min-h-11 min-w-11 gap-1.5 px-3 py-2 text-xs font-semibold"
             onClick={onRetry}
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -111,11 +110,11 @@ export function ReviewDeckErrorNotice({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
+          className="size-11 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
           aria-label={t("reviewDeck.storageErrorDismiss")}
           onClick={handleDismiss}
         >
-          <X className="size-3.5" aria-hidden="true" />
+          <X className="size-4" aria-hidden="true" />
         </Button>
       </div>
     </div>

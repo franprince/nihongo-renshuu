@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { LangText } from "@/components/ui/lang-text"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
+import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
 import { useAnnounce } from "@/components/ui/live-region"
 import { useReviewDeck, type ReviewDeckEntry } from "@/hooks/use-review-deck"
 import {
@@ -301,14 +302,14 @@ export function ReviewDeckManagerDialog({
           data-testid="review-deck-manager-dialog"
           fallbackFocusTarget={fallbackFocusTarget}
           onKeyDown={(event) => event.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-[101] flex max-h-[88dvh] flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(540px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
+          className="review-deck-dialog fixed inset-x-0 bottom-0 z-[101] flex max-h-[92dvh] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(540px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
         >
-          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border/70 px-6 pb-4 pt-5">
+          <header className="flex shrink-0 items-start justify-between gap-3 border-b p-5">
             <div className="min-w-0">
-              <DialogTitle className="text-lg font-bold tracking-tight text-foreground">
+              <DialogTitle className="font-hand text-2xl font-semibold text-foreground">
                 {title}
               </DialogTitle>
-              <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
+              <DialogDescription className="mt-1 text-sm text-muted-foreground">
                 {subtitle}
               </DialogDescription>
             </div>
@@ -317,27 +318,27 @@ export function ReviewDeckManagerDialog({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-9 shrink-0 rounded-xl"
+              className="size-11 shrink-0"
               aria-label={t("reviewDeck.closeDialog")}
               onClick={() => handleOpenChange(false)}
             >
-              <X className="size-4" aria-hidden="true" />
+              <X className="size-5" aria-hidden="true" />
             </Button>
           </header>
 
           {!kind && (
-            <div className="shrink-0 border-b border-border/60 bg-muted/25 px-6 py-2.5">
+            <div data-review-deck-tabs="" className="shrink-0 border-b border-border/60 bg-muted/25 px-5 py-2.5">
               <RadioOptionGroup<ReviewDeckKind>
                 value={activeKind}
                 onValueChange={handleSelectKind}
                 ariaLabel={t("reviewDeck.deckTypeLabel")}
-                className="flex items-center gap-2"
+                className="flex flex-wrap items-center gap-2"
                 optionClassName={(_, selected) =>
                   cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    "min-h-11 min-w-11 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors",
                     selected
-                      ? "bg-card text-foreground shadow-xs ring-1 ring-border"
-                      : "text-muted-foreground hover:text-foreground",
+                      ? "border-border bg-card text-foreground shadow-xs"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
                   )
                 }
                 options={[
@@ -348,7 +349,7 @@ export function ReviewDeckManagerDialog({
             </div>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-3 pt-4" role="group" aria-label={t("reviewDeck.filterLabel")}>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-3 pt-3.5" role="group" aria-label={t("reviewDeck.filterLabel")}>
             {(
               [
                 { id: "all", label: t("reviewDeck.filterAll", { count: totalCount }) },
@@ -365,7 +366,7 @@ export function ReviewDeckManagerDialog({
                   aria-pressed={active}
                   onClick={() => handleSelectFilter(tab.id)}
                   className={cn(
-                    "rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                    "min-h-11 min-w-11 rounded-full border px-4 py-2 text-xs font-semibold transition-colors",
                     active
                       ? "border-foreground bg-foreground text-background"
                       : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -378,7 +379,7 @@ export function ReviewDeckManagerDialog({
           </div>
 
           {activeStorageError && (
-            <div className="shrink-0 px-6 pb-2">
+            <div className="shrink-0 px-5 pb-2">
               <ReviewDeckErrorNotice
                 error={activeStorageError}
                 onDismiss={handleDismissStorageError}
@@ -388,7 +389,12 @@ export function ReviewDeckManagerDialog({
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6">
+          <ScrollCueContainer
+            resetKey={`${activeKind}:${filter}`}
+            data-testid="review-deck-scroll-cue"
+            className="min-h-24 [@media(max-height:520px)]:flex-none"
+            scrollClassName="px-5 [@media(max-height:520px)]:overflow-y-visible"
+          >
             {filteredItems.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
                 {t(totalCount === 0 ? "reviewDeck.emptyDeck" : "reviewDeck.emptyFilter")}
@@ -435,7 +441,7 @@ export function ReviewDeckManagerDialog({
                               size="icon"
                               aria-label={t("reviewDeck.removeItemAria", { item: word.kana })}
                               onClick={() => handleRemove(item.key)}
-                              className="size-8 rounded-lg text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
+                              className="size-11 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
                             >
                               <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
@@ -477,7 +483,7 @@ export function ReviewDeckManagerDialog({
                               size="icon"
                               aria-label={t("reviewDeck.removeItemAria", { item: entry.char })}
                               onClick={() => handleRemove(item.key)}
-                              className="size-8 rounded-lg text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
+                              className="size-11 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
                             >
                               <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
@@ -487,9 +493,9 @@ export function ReviewDeckManagerDialog({
                     })}
               </ul>
             )}
-          </div>
+          </ScrollCueContainer>
 
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-border bg-muted/30 px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t bg-card px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <div className="flex flex-wrap items-center gap-2">
               {confirmingClear ? (
                 <>
@@ -499,9 +505,8 @@ export function ReviewDeckManagerDialog({
                   <Button
                     type="button"
                     variant="destructive"
-                    size="sm"
                     aria-describedby={clearConfirmId}
-                    className="min-h-9 text-xs font-semibold"
+                    className="h-auto min-h-11 px-3.5 py-2 text-xs font-semibold"
                     onClick={handleConfirmClear}
                   >
                     {t("reviewDeck.clearDeckConfirmAction")}
@@ -510,8 +515,7 @@ export function ReviewDeckManagerDialog({
                     ref={cancelClearButtonRef}
                     type="button"
                     variant="ghost"
-                    size="sm"
-                    className="min-h-9 text-xs"
+                    className="h-auto min-h-11 px-3.5 py-2 text-xs"
                     onClick={handleCancelClear}
                   >
                     {t("common.cancel")}
@@ -524,9 +528,8 @@ export function ReviewDeckManagerDialog({
                   </span>
                   <Button
                     type="button"
-                    size="sm"
                     aria-describedby={startConfirmId}
-                    className="ink-button min-h-9 px-4 text-xs font-semibold"
+                    className="ink-button h-auto min-h-11 px-4 py-2 text-xs font-semibold"
                     onClick={handleStartReviewClick}
                   >
                     {t("reviewDeck.confirmStartAction")}
@@ -535,8 +538,7 @@ export function ReviewDeckManagerDialog({
                     ref={cancelStartButtonRef}
                     type="button"
                     variant="ghost"
-                    size="sm"
-                    className="min-h-9 text-xs"
+                    className="h-auto min-h-11 px-3.5 py-2 text-xs"
                     onClick={handleCancelStart}
                   >
                     {t("common.cancel")}
@@ -547,9 +549,8 @@ export function ReviewDeckManagerDialog({
                   ref={clearDeckButtonRef}
                   type="button"
                   variant="outline"
-                  size="sm"
                   disabled={totalCount === 0}
-                  className="min-h-9 text-xs font-semibold"
+                  className="h-auto min-h-11 px-3.5 py-2 text-xs font-semibold"
                   onClick={handleRequestClear}
                 >
                   {t("reviewDeck.clearDeck")}
@@ -561,9 +562,8 @@ export function ReviewDeckManagerDialog({
               <Button
                 ref={startReviewButtonRef}
                 type="button"
-                size="sm"
                 disabled={filteredItems.length === 0}
-                className="ink-button min-h-9 px-4 text-xs font-semibold"
+                className="ink-button h-auto min-h-11 px-4 py-2 text-xs font-semibold"
                 onClick={handleStartReviewClick}
               >
                 {t(reviewButtonKey, { count: filteredItems.length })}
