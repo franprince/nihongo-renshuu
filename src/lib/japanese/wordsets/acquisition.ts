@@ -157,17 +157,25 @@ export class WordsetAcquisition {
     catch (error) { this.emit({ type: "diagnostic", lang, error: failure(error, "storage") }) }
   }
   async readCache(language: string, signal?: AbortSignal): Promise<WordSets | null> {
-    const lang = normalizeLang(language)
+    return this.readCacheEntry(normalizeLang(language), signal, false)
+  }
+  private async readCacheEntry(
+    lang: DatasetLanguage,
+    signal: AbortSignal | undefined,
+    preserveMemoryOnEmpty: boolean,
+  ): Promise<WordSets | null> {
     checkAbort(signal)
     let raw: unknown
     try { raw = await this.deps.storage.read(lang) }
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
     if (raw === null || raw === undefined) {
-      this.nextWriteGeneration(lang)
-      this.memory.delete(lang)
-      this.cachedTiers.delete(lang)
-      this.awaitingFullTier.delete(lang)
+      if (!preserveMemoryOnEmpty) {
+        this.nextWriteGeneration(lang)
+        this.memory.delete(lang)
+        this.cachedTiers.delete(lang)
+        this.awaitingFullTier.delete(lang)
+      }
       this.confirm(lang, false)
       return null
     }
@@ -282,10 +290,21 @@ export class WordsetAcquisition {
     const publish = (state: AcquisitionState) => { checkAbort(signal); this.publish(state) }
     const mobileTier: WordsetTier = requestedTier ?? "mobile"
     const requiresConsent = this.deps.mobile() && (mobileTier === "full" || this.isSaveData())
+    const previousState = this.state(lang)
+    const memoryFallback =
+      !requiresConsent &&
+      previousState.status === "ready" &&
+      previousState.persistence === "memory" &&
+      (requestedTier === undefined || this.cachedTiers.get(lang) === requestedTier)
+        ? this.memory.get(lang) ?? null
+        : null
     const hasFreshManifest = Boolean(
       this.cachedManifest && (this.now() - this.cachedManifest.fetchedAt) < this.manifestCacheTtlMs,
     )
-    const manifestController = (!requiresConsent || consent) && !hasFreshManifest ? new AbortController() : null
+    const manifestController =
+      !memoryFallback && (!requiresConsent || consent) && !hasFreshManifest
+        ? new AbortController()
+        : null
     const onRunAbort = () => manifestController?.abort(signal.reason)
     let handedOffManifest = false
     if (manifestController) {
@@ -298,7 +317,7 @@ export class WordsetAcquisition {
     try {
       publish({ lang, status: "checking-cache" })
       let cached: WordSets | null = null
-      try { cached = await this.readCache(lang, signal) }
+      try { cached = await this.readCacheEntry(lang, signal, memoryFallback !== null) }
       catch (error) {
         checkAbort(signal)
         if (this.deps.mobile()) throw error
@@ -314,6 +333,12 @@ export class WordsetAcquisition {
         signal.removeEventListener("abort", onRunAbort)
         void this.revalidate(lang, cached, manifestPromise ?? undefined)
         return cached
+      }
+      if (memoryFallback) {
+        if (this.state(lang).status === "checking-cache") {
+          publish(previousState)
+        }
+        return memoryFallback
       }
       if (requiresConsent && !consent) {
         publish({ lang, status: "awaiting-consent" })
@@ -361,6 +386,12 @@ export class WordsetAcquisition {
       const { data, envelope } = downloaded
       checkAbort(signal)
       const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: mobileTier }
+      if (requiresConsent) {
+        publish({ lang, status: "persisting" })
+        await this.persistValidated(lang, data, tieredEnvelope, signal)
+        publish({ lang, status: "ready", persistence: "durable" })
+        return data
+      }
       const generation = this.nextWriteGeneration(lang)
       this.memory.set(lang, data)
       this.cachedTiers.set(lang, mobileTier)

@@ -467,17 +467,16 @@ describe("manifest coordination and post-hydration preference reconciliation", (
         expect(manifestFetch.mock.calls.every(([, init]) => !init?.signal?.aborted)).toBe(true)
     })
 
-    test("closes consent modal and enables words mode immediately while IndexedDB write is still deferred, and stays playable on write rejection", async () => {
+    test("standard mobile enables words mode immediately while IndexedDB write is deferred, stays playable on write rejection, and does not re-download when re-selecting words", async () => {
         const manifest = fixtureManifest(data)
         const saved = new Map<string, unknown>()
         let resolveWriteStarted!: () => void
         const writeStarted = new Promise<void>(resolve => { resolveWriteStarted = resolve })
-        let resolveWrite!: () => void
         let rejectWrite!: (reason: unknown) => void
-        const writeGate = new Promise<void>((resolve, reject) => {
-            resolveWrite = resolve
+        const writeGate = new Promise<void>((_resolve, reject) => {
             rejectWrite = reject
         })
+        const fetcher = mock<WordsetFetch>(async () => new Response(JSON.stringify(data)))
         const confirmation = mock((_lang: string, _confirmed: boolean) => {})
         const service = new WordsetAcquisition({
             storage: {
@@ -489,24 +488,23 @@ describe("manifest coordination and post-hydration preference reconciliation", (
                 },
                 remove: async lang => { saved.delete(lang) },
             },
-            fetch: input => String(input).endsWith("manifest.json")
+            fetch: (input, init) => String(input).endsWith("manifest.json")
                 ? Promise.resolve(new Response(JSON.stringify(manifest)))
-                : Promise.resolve(new Response(JSON.stringify(data))),
+                : fetcher(input, init),
             mobile: () => true,
-            saveData: () => true,
+            saveData: () => false,
             confirmation,
         })
 
         const { result } = renderHook(() => useMobileWordset("en", service))
-        await waitForConsentModal(result)
 
-        // Confirm download: modal closes and words mode activates while storage.write is still pending.
-        await act(async () => { await result.current.confirmWordMode() })
+        await waitFor(() => {
+            expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+        })
         expect(result.current.mobileConfirmOpen).toBe(false)
         expect(result.current.busy).toBe(false)
         expect(result.current.gameType).toBe("words")
         expect(result.current.downloadError).toBeNull()
-        expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
 
         // Background write failure keeps words mode active and clears storage confirmation.
         await writeStarted
@@ -521,7 +519,42 @@ describe("manifest coordination and post-hydration preference reconciliation", (
         expect(result.current.busy).toBe(false)
         expect(result.current.downloadError).toBeNull()
         expect(confirmation).toHaveBeenCalledWith("en", false)
-        expect(await service.acquire("en")).toMatchObject(data)
-        void resolveWrite
+
+        // Re-selecting words runs verifyCache without clearing memory or re-downloading.
+        act(() => result.current.setGameType("characters"))
+        act(() => result.current.setGameType("words"))
+        await new Promise(resolve => setTimeout(resolve, 10))
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(fetcher).toHaveBeenCalledTimes(1)
+    })
+
+    test("Save-Data consent awaits IndexedDB commit and surfaces storage error in modal when write rejects", async () => {
+        const manifest = fixtureManifest(data)
+        const saved = new Map<string, unknown>()
+        const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+        const service = new WordsetAcquisition({
+            storage: {
+                read: async lang => saved.get(lang),
+                write: async () => { throw new DOMException("quota", "QuotaExceededError") },
+                remove: async lang => { saved.delete(lang) },
+            },
+            fetch: input => String(input).endsWith("manifest.json")
+                ? Promise.resolve(new Response(JSON.stringify(manifest)))
+                : Promise.resolve(new Response(JSON.stringify(data))),
+            mobile: () => true,
+            saveData: () => true,
+            confirmation,
+        })
+
+        const { result } = renderHook(() => useMobileWordset("en", service))
+        await waitForConsentModal(result)
+
+        await act(async () => { await result.current.confirmWordMode() })
+        expect(result.current.mobileConfirmOpen).toBe(true)
+        expect(result.current.gameType).toBe("characters")
+        expect(result.current.downloadError).toBe("words.downloadError.storage")
+        expect(confirmation).not.toHaveBeenCalledWith("en", true)
+        expect(saved.size).toBe(0)
     })
 })

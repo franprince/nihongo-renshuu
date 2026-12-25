@@ -235,9 +235,38 @@ describe("acquisition lifecycle", () => {
     expect(h.confirmation).toHaveBeenCalledWith("en", false)
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
     expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "memory", warning: { kind: "storage" } })
-    // Subsequent practice reads continue from in-memory data without re-fetching.
+    // Subsequent practice reads continue from in-memory data without re-fetching,
+    // even when verifyCache is requested while the cache remains empty.
     expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
     expect(h.fetcher).toHaveBeenCalledTimes(1)
+    expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "memory", warning: { kind: "storage" } })
+  })
+  test("mobile acquire requiring consent awaits commit and rejects on storage failure without confirming", async () => {
+    const h = harness(true, undefined, true)
+    const writeStarted = deferred<void>()
+    const writeCommit = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await writeCommit.promise
+      h.entries.set(lang, data)
+    })
+
+    let settled = false
+    const pending = h.service.acquire("en", { consent: true }).then(
+      value => { settled = true; return value },
+      error => { settled = true; throw error },
+    )
+    await writeStarted.promise
+    expect(settled).toBe(false)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    writeCommit.reject(new DOMException("quota", "QuotaExceededError"))
+    await expect(pending).rejects.toMatchObject({ kind: "storage" })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.entries.has("en")).toBe(false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
   })
   test("cold start with Save-Data on mobile issues zero network requests before consent is granted", async () => {
     const h = harness(true, undefined, true)
