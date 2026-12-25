@@ -192,7 +192,7 @@ describe('KanjiSheet', () => {
 })
 
 describe('KanjiDetails async example words', () => {
-  it('loads example words asynchronously without calling synchronous wordsWithKanji during render, then renders warm selections immediately', async () => {
+  it('loads example words asynchronously on cold render, then renders warm selections immediately', async () => {
     dictionary.resetDictionary()
     dictionary.addWords([
       [['日本'], ['にほん'], [[['noun'], ['Japan'], []]], 1, 'N5'],
@@ -201,7 +201,6 @@ describe('KanjiDetails async example words', () => {
     ])
 
     const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
-    const syncSpy = spyOn(dictionary, 'wordsWithKanji')
     const asyncSpy = spyOn(dictionary, 'wordsWithKanjiAsync')
 
     try {
@@ -211,14 +210,11 @@ describe('KanjiDetails async example words', () => {
         </I18nProvider>,
       )
 
-      // Synchronous wordsWithKanji is never called during cold render.
-      expect(syncSpy).toHaveBeenCalledTimes(0)
       expect(asyncSpy).toHaveBeenCalledTimes(1)
 
       await waitFor(() => {
         expect(screen.getByText('にほん')).toBeInTheDocument()
       })
-      expect(syncSpy).toHaveBeenCalledTimes(0)
 
       // Once the index is warm, switching to another kanji renders its examples immediately without flicker.
       rerender(
@@ -228,11 +224,9 @@ describe('KanjiDetails async example words', () => {
       )
       expect(screen.getByText('がっこう')).toBeInTheDocument()
       expect(screen.queryByText('にほん')).toBeNull()
-      expect(syncSpy).toHaveBeenCalledTimes(0)
     } finally {
       cleanup()
       fetcher.mockRestore()
-      syncSpy.mockRestore()
       asyncSpy.mockRestore()
       dictionary.resetDictionary()
     }

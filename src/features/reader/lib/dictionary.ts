@@ -452,13 +452,7 @@ function createWordIndexer(
   }
 
   return {
-    getIndexedCount: () => indexedCount,
     isReady: () => indexedCount >= words.length,
-    sync() {
-      while (indexedCount < words.length) {
-        indexItem(words[indexedCount++]!)
-      }
-    },
     ensure(): Promise<void> {
       if (indexedCount >= words.length) return Promise.resolve()
       if (inFlight) return inFlight
@@ -820,16 +814,6 @@ export function wordsWithKanjiIfReady(char: string, limit = 12): Word[] | undefi
   if (limit <= 0 || words.length === 0) return []
   if (!isSingleCodePoint(char) || !kanjiIndexer.isReady()) return undefined
   return queryKanjiBucket(char, limit)
-}
-
-/** Words written with a kanji, common and JLPT-listed first. */
-export function wordsWithKanji(char: string, limit = 12): Word[] {
-  if (limit <= 0) return []
-  if (isSingleCodePoint(char)) {
-    kanjiIndexer.sync()
-    return queryKanjiBucket(char, limit)
-  }
-  return scanWordsWithKanji(char, limit)
 }
 
 /** Words written with a kanji, building the kanji index in time-sliced chunks when needed. */
