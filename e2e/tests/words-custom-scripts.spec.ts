@@ -21,7 +21,6 @@ for (const gameType of ['characters', 'guess'] as const) {
             Math.random = () => draw++ < 33 ? 0.99 : [0.1, 0.2, 0.3][draw % 3]!
         })
         await page.getByRole('button', { name: 'Skip', exact: true }).click()
-        await page.getByRole('button', { name: 'Next Word', exact: true }).click()
         await expect(page.getByTestId('question-display')).toHaveText('オ')
     })
 }
