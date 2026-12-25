@@ -151,21 +151,22 @@ test.describe('Keyboard focus handoff across practice routes', () => {
         await expect(input).toBeEditable()
         await expect(input).toBeFocused()
 
-        // Round 2: Skip via keyboard -> focus moves to Next Word
+        // Round 2: Skip via keyboard -> advances immediately without Next Word and returns focus to #word-answer
         const skipBtn = page.getByRole('button', { name: 'Skip', exact: true })
         await skipBtn.focus()
         await page.keyboard.press('Enter')
-        await expect(nextBtn).toBeVisible()
-        await expect(nextBtn).toBeFocused()
+        await expect(nextBtn).toBeHidden()
+        await expect(input).toBeEditable()
+        await expect(input).toBeFocused()
 
-        // Advance and complete remaining 3 rounds with wrong answers
+        // Complete remaining 3 rounds with wrong answers
         for (let i = 0; i < 3; i++) {
-            await page.keyboard.press('Enter')
             await expect(input).toBeFocused()
             await input.fill('zzzzz')
             await input.press('Enter')
             if (i < 2) {
                 await expect(nextBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 

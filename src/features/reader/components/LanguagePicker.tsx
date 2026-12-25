@@ -185,11 +185,9 @@ export const LanguagePicker = memo(function LanguagePicker({
                   id={`${listId}-${i}`}
                   role="option"
                   aria-selected={i === activeIndex}
-                  // mousedown, not click: the input's blur would close the list first.
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    pick(l)
-                  }}
+                  // Keep blur prevention on mousedown so the combobox stays open, but commit on click for pointer cancellation.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(l)}
                   onMouseEnter={() => setActive(i)}
                   className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm ${
                     i === activeIndex ? 'bg-primary-soft text-primary-soft-foreground' : ''
