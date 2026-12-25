@@ -86,6 +86,9 @@ export function useKanjiGame({
     difficulty,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     disableNext = false,
     reviewQuestions,
     onQuestionMissed,
@@ -259,14 +262,18 @@ export function useKanjiGame({
 
     const handleNext = useCallback(() => {
         if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
         loadNewKanji(currentKanji)
-    }, [loadNewKanji, currentKanji, disableNext])
+    }, [loadNewKanji, currentKanji, disableNext, awaitingSummary, onViewSummary])
 
     const handleSkip = useCallback(() => {
         if (disableNext || !currentKanji || !skipQuestion()) return
         onQuestionMissed?.(currentKanji)
-        loadNewKanji(currentKanji)
-    }, [disableNext, currentKanji, skipQuestion, onQuestionMissed, loadNewKanji])
+        if (!isFinalQuestion) loadNewKanji(currentKanji)
+    }, [disableNext, currentKanji, skipQuestion, isFinalQuestion, onQuestionMissed, loadNewKanji])
 
     const handleDigit = useCallback((digit: string) => {
         if (isRevealed || disableNext) return

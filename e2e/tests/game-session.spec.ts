@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
-import { fiveQuestionSession, mockWordset } from '../fixtures/practice'
+import { fiveQuestionSession, kanji, mockWordset } from '../fixtures/practice'
+import { fixtureManifest } from '../../src/test/wordset-fixture'
 
 const games = [
     { name: 'Numbers', path: '/numbers', next: 'Next Number' },
@@ -119,18 +120,33 @@ for (const game of games) {
             await expectFreshQuestion(page, game)
         })
 
-        test('a final skip completes the session and replaces the question card with the summary', async ({ page }, testInfo) => {
+        test('a final skip reveals missed-answer feedback before opening the summary', async ({ page }, testInfo) => {
             await fiveQuestionSession(page)
-            for (let remaining = 4; remaining >= 0; remaining--) {
+            for (let remaining = 4; remaining >= 1; remaining--) {
                 await page.getByRole('button', { name: 'Skip', exact: true }).click()
                 await expect(page.getByTestId('stats-display')).toContainText(`${remaining} rounds left`)
+                await expectFreshQuestion(page, game)
             }
+            const finalPrompt = (await page.getByTestId('question-display').textContent())?.trim()
+            await page.getByRole('button', { name: 'Skip', exact: true }).click()
+            await expect(page.getByTestId('stats-display')).toContainText('0 rounds left')
+            await expect(page.getByTestId('question-display')).toHaveText(finalPrompt!)
+            await expect(page.getByText('Incorrect', { exact: true })).toBeVisible()
+            await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeHidden()
+            const viewSummary = page.getByRole('button', { name: 'View Summary', exact: true })
+            await expect(viewSummary).toBeEnabled()
+            await expect(viewSummary).toBeFocused()
+            await testInfo.attach('final-skip-feedback', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+
+            await page.keyboard.press('Enter')
             await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
+            await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeFocused()
             await expectStats(page, 0, 0, 0)
             await expect(page.getByTestId('question-display')).toBeHidden()
             await expect(page.getByRole('button', { name: 'Skip', exact: true })).toBeHidden()
             await expect(page.getByRole('button', { name: 'Check', exact: true })).toBeHidden()
             await expect(page.getByRole('button', { name: game.next, exact: true })).toBeHidden()
+            await expect(viewSummary).toBeHidden()
             if (game.name === 'Numbers') {
                 await expect(page.locator('#number-pad')).toBeHidden()
             } else {
@@ -144,6 +160,31 @@ for (const game of games) {
             await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeHidden()
             await expect(page.getByTestId('stats-display')).toContainText('5 rounds left')
             await expectFreshQuestion(page, game)
+        })
+
+        test('raising target or switching to infinite during final feedback keeps the session open', async ({ page }) => {
+            await fiveQuestionSession(page)
+            for (let remaining = 4; remaining >= 1; remaining--) {
+                await page.getByRole('button', { name: 'Skip', exact: true }).click()
+                await expectFreshQuestion(page, game)
+            }
+            await answerCorrectly(page, game)
+            await expect(page.getByRole('button', { name: 'View Summary', exact: true })).toBeEnabled()
+            await expectStats(page, 10, 1, 1)
+
+            // Raise target from 5 to 10 during final feedback -> View Summary becomes Next and session stays open
+            await changeSettings(page, '10')
+            await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeHidden()
+            await expect(page.getByTestId('stats-display')).toContainText('5 rounds left')
+            await expectStats(page, 10, 1, 1)
+            const nextBtn = page.getByRole('button', { name: game.next, exact: true })
+            await expect(nextBtn).toBeEnabled()
+            await nextBtn.click()
+            await expectFreshQuestion(page, game)
+
+            // Lowering target to 5 on an unanswered question when 5 are already answered opens summary immediately
+            await changeSettings(page, '5')
+            await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
         })
     })
 }
@@ -168,16 +209,87 @@ test('Words records skips in session accuracy without a standalone Accuracy foot
         await expect(page.getByRole('textbox')).toBeEditable()
         await page.getByRole('button', { name: 'Skip', exact: true }).click()
         await expect(page.getByTestId('stats-display')).toContainText(`${remaining} rounds left`)
-        if (remaining > 0) {
-            await expect(page.getByRole('textbox')).toHaveAttribute('readonly', '')
-            await expect(page.getByText('aiu', { exact: true })).toBeVisible()
-        }
+        await expect(page.getByRole('textbox')).toHaveAttribute('readonly', '')
+        await expect(page.getByText('aiu', { exact: true })).toBeVisible()
         await expect(page.getByText(/^Accuracy:/)).toBeHidden()
     }
     await expectStats(page, 1, 0, 1)
+    const viewSummary = page.getByRole('button', { name: 'View Summary', exact: true })
+    await expect(viewSummary).toBeEnabled()
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeHidden()
+    await viewSummary.click()
     await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
     await expect(page.getByText('20% Accuracy', { exact: true })).toBeVisible()
     await expect(next).toBeHidden()
     await expect(page.getByRole('textbox')).toBeHidden()
     await testInfo.attach('word-answer-and-session-accuracy', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
+})
+
+test('Words final-question feedback keeps audio, review-deck save, and study links active on a single-item review', async ({ page }) => {
+    const vocabWordset = {
+        version: 1,
+        hiraganaWords: [{ kana: 'ねこ', romaji: 'neko', kanji: '猫', meaning: 'cat', type: 'hiragana', groups: ['h1', 'h5'] }],
+        katakanaWords: [],
+        bothForms: [],
+    }
+    await page.route('**/wordsets/manifest.json', route => route.fulfill({ json: fixtureManifest(vocabWordset) }))
+    await page.route('**/wordsets/*-*.json', route => route.fulfill({ json: vocabWordset }))
+    await page.addInitScript(() => {
+        localStorage.setItem('practice-settings-words-v1', JSON.stringify({
+            version: 1, mode: 'custom', gameType: 'words', playMode: 'session', targetCount: 1,
+            filter: { selectedGroups: ['h1', 'h5'], minLength: 1, maxLength: 10 },
+        }))
+    })
+    await page.goto('/words')
+    await expect(page.getByTestId('question-display')).toHaveText('ねこ')
+    await page.getByRole('textbox').fill('neko')
+    await page.getByRole('button', { name: 'Check', exact: true }).click()
+
+    await expect(page.getByText('Correct!', { exact: true })).toBeVisible()
+    await expect(page.getByText('cat', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeEnabled()
+    await expect(page.getByRole('link', { name: 'Inspect in Analyzer', exact: true })).toHaveAttribute('href', /\/analyzer\?/)
+    await expect(page.getByRole('link', { name: /Jisho/ })).toHaveAttribute('href', /jisho\.org\/search\//)
+
+    const saveBtn = page.getByRole('button', { name: 'Save to review', exact: true })
+    await saveBtn.click()
+    await expect(page.getByRole('button', { name: 'Remove from review', exact: true })).toBeVisible()
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('review-deck-words-v1') || '{"items":[]}'))
+    expect(saved.items.length).toBe(1)
+
+    const viewSummary = page.getByRole('button', { name: 'View Summary', exact: true })
+    await expect(viewSummary).toBeEnabled()
+    await viewSummary.click()
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeFocused()
+})
+
+test('Kanji final skip reveals feedback with audio, review-deck save, and analyzer link before opening summary', async ({ page }) => {
+    await page.route('**/kanji-n*.json', route => route.fulfill({ json: kanji }))
+    await page.addInitScript(() => {
+        localStorage.setItem('practice-settings-kanji-v1', JSON.stringify({
+            version: 1, difficulty: 'easy', playMode: 'session', targetCount: 1,
+        }))
+    })
+    const n5Loaded = page.waitForResponse(response => response.url().endsWith('/kanji-n5.json'))
+    await page.goto('/kanji')
+    await n5Loaded
+    await expect(page.locator('#kanji-options button')).toHaveCount(3)
+    const prompt = (await page.getByTestId('question-display').textContent())?.trim()
+    expect(prompt).toBeTruthy()
+
+    await page.getByRole('button', { name: 'Skip', exact: true }).click()
+    await expect(page.getByTestId('question-display')).toHaveText(prompt!)
+    await expect(page.getByText('Incorrect', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Listen', exact: true })).toBeEnabled()
+    await expect(page.getByRole('link', { name: 'Inspect in Analyzer', exact: true })).toHaveAttribute('href', /\/analyzer\?/)
+    await expect(page.getByRole('button', { name: /Remove from review|Save to review/ })).toBeEnabled()
+
+    const viewSummary = page.getByRole('button', { name: 'View Summary', exact: true })
+    await expect(viewSummary).toBeEnabled()
+    await expect(viewSummary).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeFocused()
 })

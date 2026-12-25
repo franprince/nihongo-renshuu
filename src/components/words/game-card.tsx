@@ -57,6 +57,9 @@ export function GameCard({
   gameType,
   sessionId,
   onSessionEvent,
+  isFinalQuestion = false,
+  awaitingSummary = false,
+  onViewSummary,
   suppressFocus = false,
   onRequestOpenSettings,
   disableNext = false,
@@ -105,6 +108,9 @@ export function GameCard({
     lang,
     sessionId,
     onSessionEvent,
+    isFinalQuestion,
+    awaitingSummary,
+    onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
     onQuestionMissed,
@@ -422,7 +428,7 @@ export function GameCard({
             returnFocusTarget={gameType === "guess" ? firstGuessOptionRef : inputRef}
             nextButtonRef={nextButtonRef}
             manageFocus={false}
-            nextLabel={t("nextWord")}
+            nextLabel={awaitingSummary ? t("viewSummary") : t("nextWord")}
             t={t}
           />
         </AnswerSection>

@@ -114,7 +114,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     ),
     [renderSubjectSettings, t],
   )
-  const cardSessionProps: PracticeCardSessionProps<Question> = { sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent, reviewQuestions: session.reviewQuestions, onQuestionMissed: session.onQuestionMissed, onQuestionCorrect: session.onQuestionCorrect, disableNext: session.sessionComplete, focusOnMount: focusCardOnMount }
+  const cardSessionProps: PracticeCardSessionProps<Question> = { sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent, isFinalQuestion: session.isFinalQuestion, awaitingSummary: session.awaitingSummary, onViewSummary: session.openSummary, reviewQuestions: session.reviewQuestions, onQuestionMissed: session.onQuestionMissed, onQuestionCorrect: session.onQuestionCorrect, disableNext: session.summaryOpen, focusOnMount: focusCardOnMount }
   return <GamePageLayout
     kicker={kicker}
     title={t(titleKey)}
@@ -155,7 +155,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
         onStartReview={startDeckReviewFromDialog}
       />
     )}
-    {session.sessionComplete
+    {session.summaryOpen
       ? <SessionSummaryCard
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); session.sessionSummaryProps.onReview?.() } : undefined}
