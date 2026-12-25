@@ -832,4 +832,98 @@ describe("Words review deck source filtering", () => {
             localStorage.clear()
         }
     })
+
+    it("cleans up review completion UI on /words in saved infinite and session modes", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        const missedWord = { kana: "ぎゅう", romaji: "gyuu", type: "hiragana" as const, groups: [] }
+        localStorage.setItem(
+            "practice-settings-words-v1",
+            JSON.stringify({ version: 1, mode: "hiragana", gameType: "words", playMode: "infinite", targetCount: 10, filter: null }),
+        )
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("わたし")
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "watashi" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+
+            const heading = await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })
+            expect(document.activeElement).toBe(heading)
+
+            // Active reviewing indicators are hidden in banner and progress bar
+            const banner = screen.getByTestId("review-deck-banner")
+            expect(within(banner).queryByText("Reviewing saved & missed items")).toBeNull()
+            expect(within(banner).queryByRole("button", { name: "Back to practice" })).toBeNull()
+            expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
+
+            // Summary shows single Back to practice button and hides Switch to Infinite in infinite mode
+            expect(screen.getAllByRole("button", { name: "Back to practice" })).toHaveLength(1)
+            expect(screen.queryByRole("button", { name: en.sessionRestart })).toBeNull()
+            expect(screen.queryByRole("button", { name: en.sessionSwitchToInfinite })).toBeNull()
+
+            // Clicking Back to practice returns to infinite practice
+            fireEvent.click(screen.getByRole("button", { name: "Back to practice" }))
+            await waitFor(() => {
+                expect(screen.getByTestId("session-progress").textContent).toContain("Infinite")
+            })
+            unmount()
+
+            // Session mode: mastering the last missed word empties the deck while keeping summary visible
+            localStorage.clear()
+            localStorage.setItem(
+                "practice-settings-words-v1",
+                JSON.stringify({ version: 1, mode: "hiragana", gameType: "words", playMode: "session", targetCount: 10, filter: null }),
+            )
+            saveReviewItem("words", { word: missedWord, options: null }, "missed", 1)
+
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("ぎゅう")
+            const missedInput = screen.getByRole("textbox")
+            fireEvent.change(missedInput, { target: { value: "gyuu" } })
+            fireEvent.keyDown(missedInput, { key: "Enter" })
+
+            expect(await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+            expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+            expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
+            expect(screen.getByRole("button", { name: "Back to practice" })).toBeTruthy()
+            expect(screen.getByRole("button", { name: en.sessionSwitchToInfinite })).toBeTruthy()
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
 })

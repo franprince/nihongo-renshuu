@@ -155,7 +155,11 @@ export function useSessionProgress<Question = never>({
         targetLabel: translate("sessionTargetLabel"),
         accuracyLabel: translate("sessionAccuracyLabel"),
         targetCount, accuracy,
-        restartLabel: translate("sessionRestart"),
+        restartLabel: translate(
+            review.review?.source === "deck" || defaultPlayMode === "infinite"
+                ? "reviewDeck.exitReview"
+                : "sessionRestart",
+        ),
         switchLabel: translate("sessionSwitchToInfinite"),
     }
     return {

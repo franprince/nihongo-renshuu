@@ -256,7 +256,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     topbarContent={
       <ReviewDeckBanner
         count={wordsDeck.count}
-        reviewing={session.reviewing}
+        reviewing={session.reviewing && !session.sessionComplete}
         reviewSource={session.reviewItemSource}
         inProgress={session.answeredCount > 0 && !session.sessionComplete}
         onStartReview={startDeckReview}
@@ -290,7 +290,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); setIncorrectChars(new Map()); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); reset(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={() => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); reset("infinite") }}
+          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); reset("infinite") }}
           incorrectChars={incorrectChars}
           incorrectCharsLabel={t("incorrectChars")}
           tableCharacterLabel={t("tableCharacter")}

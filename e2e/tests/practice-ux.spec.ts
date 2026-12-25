@@ -332,3 +332,59 @@ test('session progress reflows without horizontal overflow at 320px across revie
         }
     }
 })
+
+test('completing a review deck hides stale reviewing indicators and redundant Switch to Infinite button', async ({ page }) => {
+    await mockWordset(page)
+    await page.route('**/kanji-n*.json', route => route.fulfill({ json: kanji }))
+
+    // 1. Kanji review deck in saved infinite mode
+    const singleKanjiDeck = {
+        version: 1,
+        items: [{ key: kanji[0]!.char, source: 'saved', addedAt: 1, question: kanji[0]! }],
+    }
+    await page.addInitScript(([deck]) => {
+        localStorage.setItem('review-deck-kanji-v1', JSON.stringify(deck))
+        localStorage.setItem('practice-settings-kanji-v1', JSON.stringify({ version: 1, difficulty: 'easy', playMode: 'infinite', targetCount: 10 }))
+    }, [singleKanjiDeck] as const)
+
+    await page.goto('/kanji?review=1')
+    await expect(page.getByText('Reviewing saved & missed items')).toBeVisible()
+    await expect(page.getByTestId('session-progress')).toContainText('Reviewing deck')
+
+    await page.locator('#kanji-options button').filter({ has: page.getByText(kanji[0]!.reading, { exact: true }) }).first().click()
+
+    const summaryHeading = page.getByRole('heading', { name: 'Session complete', exact: true })
+    await expect(summaryHeading).toBeVisible()
+    await expect(summaryHeading).toBeFocused()
+    await expect(page.getByText('Reviewing saved & missed items')).toBeHidden()
+    await expect(page.getByTestId('session-progress')).not.toContainText('Reviewing')
+    await expect(page.getByRole('button', { name: 'Back to practice', exact: true })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Restart session', exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Switch to Infinite', exact: true })).toBeHidden()
+
+    await page.getByRole('button', { name: 'Back to practice', exact: true }).click()
+    await expect(page.getByTestId('session-progress')).toContainText('Infinite')
+
+    // 2. Words review deck in saved session mode mastering the final missed item
+    const singleMissedWordDeck = {
+        version: 1,
+        items: [
+            { key: 'hiragana:あいう:', source: 'missed', addedAt: 1, question: { word: { kana: 'あいう', romaji: 'aiu', type: 'hiragana', groups: ['h1'] }, options: null } },
+        ],
+    }
+    await page.evaluate((deck) => {
+        localStorage.setItem('review-deck-words-v1', JSON.stringify(deck))
+        localStorage.setItem('practice-settings-words-v1', JSON.stringify({ version: 1, mode: 'hiragana', gameType: 'words', playMode: 'session', targetCount: 10, filter: null }))
+    }, singleMissedWordDeck)
+
+    await page.goto('/words?review=1')
+    await expect(page.getByText('Reviewing saved & missed items')).toBeVisible()
+    await page.getByRole('textbox').fill('aiu')
+    await page.getByRole('button', { name: 'Check', exact: true }).click()
+
+    await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
+    await expect(page.getByTestId('review-deck-banner')).toBeHidden()
+    await expect(page.getByTestId('session-progress')).not.toContainText('Reviewing')
+    await expect(page.getByRole('button', { name: 'Back to practice', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Switch to Infinite', exact: true })).toBeVisible()
+})
