@@ -1,4 +1,4 @@
-import { useAnnounce } from '@/components/ui/live-region'
+import { useAnnounce, useAnnounceStatus } from '@/components/ui/live-region'
 import { focusFirstAvailableTarget } from '@/lib/a11y/focus'
 import { ChevronDown, PanelRightOpen, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
@@ -416,13 +416,9 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
   const pending = !translation || translation.status === 'loading'
   const showTranslationColumn = translation?.status === 'done' || pending
   const translationLang = language.target ? toTag(language.target) : undefined
-  const wasPending = useRef(false)
-  useEffect(() => {
-    if (pending && !wasPending.current) {
-      announce(t('reader.translation.translating'))
-    }
-    wasPending.current = pending
-  }, [announce, pending, t])
+  useAnnounceStatus(
+    pending ? { key: 'pending', message: t('reader.translation.translating'), politeness: 'polite' } : null,
+  )
 
   return (
     <Card>
