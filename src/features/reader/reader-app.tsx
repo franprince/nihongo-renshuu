@@ -1,6 +1,7 @@
 'use client'
 // Nihongo Rubi's reader, ported from github.com/franprince/nihongo-traductor and restyled for the notebook themes.
 import dynamic from 'next/dynamic'
+import { ErrorBoundary } from "@/components/error-boundary"
 import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
@@ -86,19 +87,44 @@ const SegmentCard = dynamic(
   () => import('./components/WordCard').then((m) => m.SegmentCard),
   { ssr: false, loading: () => <SegmentCardSkeleton /> },
 )
-const StudyBridgeBar = dynamic(
-  () => import('./components/StudyBridgeBar').then((m) => m.StudyBridgeBar),
-  { ssr: false },
-)
+function MissingStudyBridgeBar(): null {
+  return null
+}
+
+export function loadStudyBridgeBar() {
+  return studyBridgeBarImporter()
+    .then((m) => m.StudyBridgeBar)
+    .catch((err) => {
+      console.error('Failed to load StudyBridgeBar module', err)
+      return MissingStudyBridgeBar
+    })
+}
+
+const StudyBridgeBar = dynamic(loadStudyBridgeBar, { ssr: false })
 
 type DictionaryModule = typeof import('./lib/dictionary')
 type TokenizerModule = typeof import('./lib/tokenizer')
 type RomajiModule = typeof import('./lib/romaji')
+type StudyBridgeBarModule = typeof import('./components/StudyBridgeBar')
+
+const defaultRomajiImporter = () => import('./lib/romaji')
+const defaultStudyBridgeBarImporter = () => import('./components/StudyBridgeBar')
 
 let dictionaryModule: DictionaryModule | undefined
 let dictionaryPromise: Promise<DictionaryModule> | undefined
 let tokenizerPromise: Promise<TokenizerModule> | undefined
 let romajiPromise: Promise<RomajiModule> | undefined
+let romajiImporter: () => Promise<RomajiModule> = defaultRomajiImporter
+let studyBridgeBarImporter: () => Promise<StudyBridgeBarModule> = defaultStudyBridgeBarImporter
+
+export function setReaderModuleLoadersForTests(overrides?: {
+  romaji?: () => Promise<RomajiModule>
+  studyBridgeBar?: () => Promise<StudyBridgeBarModule>
+}) {
+  romajiPromise = undefined
+  romajiImporter = overrides?.romaji ?? defaultRomajiImporter
+  studyBridgeBarImporter = overrides?.studyBridgeBar ?? defaultStudyBridgeBarImporter
+}
 
 function loadDictionaryModule(): Promise<DictionaryModule> {
   if (dictionaryModule) return Promise.resolve(dictionaryModule)
@@ -129,7 +155,7 @@ function loadTokenizerModule(): Promise<TokenizerModule> {
 
 function loadRomajiModule(): Promise<RomajiModule> {
   if (!romajiPromise) {
-    romajiPromise = import('./lib/romaji').catch((err) => {
+    romajiPromise = romajiImporter().catch((err) => {
       romajiPromise = undefined
       throw err
     })
@@ -169,6 +195,7 @@ const SPOTIFY_ERROR_KEYS: Record<SpotifyErrorCode, ReaderTranslationKey> = {
 type Result =
   | {
       kind: 'analysis'
+      inputKey: string
       text: string
       segments: Segment[]
       lines: ReadingLine[]
@@ -327,7 +354,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const showingRecent = history.length > 0 && chipTab === 'recent'
   const [spotify, setSpotify] = useState<SpotifyState>()
   const [spotifyRetry, setSpotifyRetry] = useState(0)
-  const [translated, setTranslated] = useState<{ source: string; target: string; value: Translation }>()
+  const [translated, setTranslated] = useState<{ inputKey: string; target: string; value: Translation }>()
   const [translationRetry, setTranslationRetry] = useState(0)
   const [langs, setLangs] = useState<DetectedLanguages>()
   const [pasteFeedback, setPasteFeedback] = useState<string>()
@@ -699,6 +726,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const rawTranslateInput = !suppressAnalysis && resolved !== 'english'
     ? input.replace(/\r\n?/g, '\n')
     : undefined
+  const analysisInputKey = rawTranslateInput ? `${resolved}:${rawTranslateInput}` : undefined
 
   // Analyze shortly after typing stops; discrete actions run immediately once assets are ready.
   useEffect(() => {
@@ -739,6 +767,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const lyrics = lines.filter((line) => line.text.trim()).length > 1
           next = {
             kind: 'analysis',
+            inputKey: analysisInputKey!,
             text: source,
             segments,
             lines,
@@ -773,37 +802,36 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       cancelled = true
       clearTimeout(timer)
     }
-  }, [input, rawTranslateInput, suppressAnalysis, resolved, dictVersion, tokenizerReady, analysisRetry])
+  }, [input, rawTranslateInput, analysisInputKey, suppressAnalysis, resolved, dictVersion, tokenizerReady, analysisRetry])
 
   // Translate in parallel with analysis; debounce typing to protect the free quota, but run discrete actions immediately.
   const lines = result?.kind === 'analysis' ? result.lines : EMPTY_LINES
   const lyrics = result?.kind === 'analysis' ? result.lyrics : false
-  const resultText = result?.kind === 'analysis' ? result.text : undefined
+  const resultInputKey = result?.kind === 'analysis' ? result.inputKey : undefined
   const translationConfigured = langs?.translationConfigured
   const translation: Translation | undefined =
-    !resultText || !target
+    !resultInputKey || !target
       ? undefined
       : translationConfigured === false
         ? UNAVAILABLE_TRANSLATION
-        : translated && translated.source === resultText && translated.target === target
+        : translated && translated.inputKey === resultInputKey && translated.target === target
           ? translated.value
           : LOADING_TRANSLATION
   const lastTranslated = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!rawTranslateInput) {
+    if (!rawTranslateInput || !analysisInputKey) {
       lastTranslated.current = undefined
       return
     }
     if (!target || translationConfigured !== true) return
     const controller = new AbortController()
-    const publish = (value: Translation, source: string) => {
+    const publish = (value: Translation) => {
       if (controller.signal.aborted) return
-      setTranslated({ source, target, value })
+      setTranslated({ inputKey: analysisInputKey, target, value })
     }
-    const translationKey = `${resolved}:${rawTranslateInput}`
     // Wait only when typing new text; discrete actions, language switches, and retries start immediately.
-    const delay = changeSource.current === 'discrete' || translationKey === lastTranslated.current ? 0 : 900
-    lastTranslated.current = translationKey
+    const delay = changeSource.current === 'discrete' || analysisInputKey === lastTranslated.current ? 0 : 900
+    lastTranslated.current = analysisInputKey
     const timer = setTimeout(() => {
       Promise.all([import('./lib/glyph-normalize'), import('./lib/translate')])
         .then(async ([{ japaneseGlyphs }, { translate, translateLines, TranslationError }]) => {
@@ -816,11 +844,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             const { text, provider, lines: translatedLines, groups } = await (isMultiLine
               ? translateLines(sourceLines, target, controller.signal)
               : translate(source, target, controller.signal))
-            publish({ status: 'done', value: text, provider, lines: translatedLines, groups }, source)
+            publish({ status: 'done', value: text, provider, lines: translatedLines, groups })
           } catch (err) {
             if (controller.signal.aborted) return
             if (err instanceof TranslationError && err.code === 'unconfigured') {
-              publish(UNAVAILABLE_TRANSLATION, source)
+              publish(UNAVAILABLE_TRANSLATION)
               return
             }
             if (!(err instanceof TranslationError)) {
@@ -829,29 +857,20 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             const code: TranslationErrorCode =
               err instanceof TranslationError && err.code ? err.code : 'upstream_error'
             const retryable = err instanceof TranslationError ? err.retryable : true
-            publish({ status: 'error', code, retryable }, source)
+            publish({ status: 'error', code, retryable })
           }
         })
-        .catch(async (err) => {
+        .catch((err) => {
           if (controller.signal.aborted) return
           console.error('Failed to load translation module', err)
-          // Key the error by the same normalized text the analysis shows, so the retry card appears
-          // instead of an endless loading state when glyph normalization changes the text.
-          const source = await import('./lib/glyph-normalize').then(
-            ({ japaneseGlyphs }) => normalizeForJapanese(rawTranslateInput, resolved, japaneseGlyphs),
-            () =>
-              resolved === 'romaji'
-                ? loadRomajiModule().then(({ romajiToKana }) => romajiToKana(rawTranslateInput), () => rawTranslateInput)
-                : rawTranslateInput,
-          )
-          publish({ status: 'error', code: 'upstream_error', retryable: true }, source)
+          publish({ status: 'error', code: 'upstream_error', retryable: true })
         })
     }, delay)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [rawTranslateInput, resolved, target, translationConfigured, translationRetry])
+  }, [rawTranslateInput, analysisInputKey, resolved, target, translationConfigured, translationRetry])
 
   const retryTranslation = useCallback(() => {
     changeSource.current = 'discrete'
@@ -1393,11 +1412,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           )}
 
           {studyBridgeMounted && (
-            <StudyBridgeBar
-              fromModule={fromModule}
-              onNavigate={onNavigate}
-              onDockActiveChange={setStudyDockActive}
-            />
+            <ErrorBoundary fallback={null}>
+              <StudyBridgeBar
+                fromModule={fromModule}
+                onNavigate={onNavigate}
+                onDockActiveChange={setStudyDockActive}
+              />
+            </ErrorBoundary>
           )}
       </div>
 
