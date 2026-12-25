@@ -68,6 +68,9 @@ export function useNumberGame({
     lang = DEFAULT_LANG,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     disableNext = false,
     reviewQuestions,
     onQuestionMissed,
@@ -126,14 +129,18 @@ export function useNumberGame({
 
     const handleNext = useCallback(() => {
         if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
         generateNewNumber()
-    }, [disableNext, generateNewNumber])
+    }, [disableNext, awaitingSummary, onViewSummary, generateNewNumber])
 
     const handleSkip = useCallback(() => {
         if (disableNext || !skipQuestion()) return
         onQuestionMissed?.(currentNumber)
-        generateNewNumber()
-    }, [disableNext, skipQuestion, generateNewNumber, onQuestionMissed, currentNumber])
+        if (!isFinalQuestion) generateNewNumber()
+    }, [disableNext, skipQuestion, isFinalQuestion, generateNewNumber, onQuestionMissed, currentNumber])
 
     useKeyboardNavigation(
         {

@@ -106,6 +106,7 @@ test.describe('Keyboard focus handoff across practice routes', () => {
         expect(activeTagAfterSkip).not.toBe('BODY')
 
         // Finish remaining 3 rounds
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
         for (let i = 0; i < 3; i++) {
             await page.locator('#number-pad button').first().click()
             await page.getByRole('button', { name: 'Check', exact: true }).click()
@@ -113,6 +114,10 @@ test.describe('Keyboard focus handoff across practice routes', () => {
                 await expect(nextBtn).toBeFocused()
                 await page.keyboard.press('Enter')
                 await expect(page.locator('#number-pad button').first()).toBeFocused()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 
@@ -160,14 +165,18 @@ test.describe('Keyboard focus handoff across practice routes', () => {
         await expect(input).toBeFocused()
 
         // Complete remaining 3 rounds with wrong answers
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
         for (let i = 0; i < 3; i++) {
             await expect(input).toBeFocused()
             await input.fill('zzzzz')
             await input.press('Enter')
             if (i < 2) {
                 await expect(nextBtn).toBeFocused()
-                await page.keyboard.press('Enter')
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
             }
+            await page.keyboard.press('Enter')
         }
 
         // Session completion: focus moves to SessionSummaryCard h2 (not stranded on #word-answer)
@@ -207,6 +216,7 @@ test.describe('Keyboard focus handoff across practice routes', () => {
 
         const input = page.locator('#date-answer')
         const nextBtn = page.getByRole('button', { name: 'Next Date', exact: true })
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
 
         for (let round = 0; round < 5; round++) {
             if (round === 0) {
@@ -221,6 +231,10 @@ test.describe('Keyboard focus handoff across practice routes', () => {
                 await expect(nextBtn).toBeFocused()
                 await page.keyboard.press('Enter')
                 await expect(nextBtn).toBeHidden()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 
@@ -237,6 +251,7 @@ test.describe('Keyboard focus handoff across practice routes', () => {
 
         const firstOption = page.locator('#kanji-options button').first()
         const nextBtn = page.getByRole('button', { name: 'Next Kanji', exact: true })
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
 
         for (let round = 0; round < 5; round++) {
             if (round === 0) {
@@ -250,6 +265,10 @@ test.describe('Keyboard focus handoff across practice routes', () => {
                 await expect(nextBtn).toBeFocused()
                 await page.keyboard.press('Enter')
                 await expect(nextBtn).toBeHidden()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 

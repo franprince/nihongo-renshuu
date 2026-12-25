@@ -23,7 +23,7 @@ interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<Kanji
   initialEasyQuestion?: InitialKanjiQuestion
 }
 
-export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
+export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQuestion = false, awaitingSummary = false, onViewSummary, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
   const { t, lang } = useI18n()
   const announce = useAnnounce()
   const firstOptionRef = useRef<HTMLButtonElement>(null)
@@ -37,7 +37,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
     handleOptionClick,
     handleNext,
     handleSkip,
-  } = useKanjiGame({ difficulty, sessionId, onSessionEvent, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
+  } = useKanjiGame({ difficulty, sessionId, onSessionEvent, isFinalQuestion, awaitingSummary, onViewSummary, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
 
   const status: "loading" | "error" | "ready" = error ? "error" : !currentKanji ? "loading" : "ready"
   useEffect(() => {
@@ -149,7 +149,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
           returnFocusTarget={firstOptionRef}
           isReady={Boolean(currentKanji && options.length > 0)}
           focusOnMount={focusOnMount}
-          nextLabel={t("nextKanji")}
+          nextLabel={awaitingSummary ? t("viewSummary") : t("nextKanji")}
           t={t}
         />
       </div>

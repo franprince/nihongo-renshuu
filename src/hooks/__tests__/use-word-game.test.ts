@@ -221,6 +221,46 @@ describe("Words session integration", () => {
         expect(onQuestionMissed.mock.calls[0]![0].word.romaji).toBe("final")
     })
 
+    it("holds final-question missed feedback on final skip until advancing to summary", async () => {
+        resolvers = []
+        const onQuestionMissed = mock()
+        const { result } = renderHook(() => {
+            const session = useSessionProgress({ basePoints: 1, defaultTargetCount: 1 })
+            const game = useWordGame({
+                mode: "hiragana", filter, gameType: "words",
+                disableNext: session.summaryOpen, suppressFocus: true, lang: "es",
+                sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent,
+                isFinalQuestion: session.isFinalQuestion,
+                awaitingSummary: session.awaitingSummary,
+                onViewSummary: session.openSummary,
+                onQuestionMissed,
+            })
+            return { session, game }
+        })
+        await resolveWord(0, "final")
+        act(() => {
+            result.current.game.setUserInput("fin")
+            result.current.game.skipWord()
+        })
+        expect(result.current.session).toMatchObject({
+            answeredCount: 1,
+            skippedCount: 1,
+            sessionComplete: true,
+            summaryOpen: false,
+            awaitingSummary: true,
+        })
+        expect(result.current.game.feedback).toBe("incorrect")
+        expect(result.current.game.displayRomaji).toBe("final")
+        expect(result.current.game.userInput).toBe("")
+        expect(result.current.game.isLoading).toBe(false)
+        expect(resolvers).toHaveLength(1)
+        expect(onQuestionMissed).toHaveBeenCalledTimes(1)
+
+        await act(async () => { await result.current.game.loadNewWord() })
+        expect(result.current.session.summaryOpen).toBe(true)
+        expect(resolvers).toHaveLength(1)
+    })
+
     for (const invalidate of ["skip", "next", "restart", "unmount"] as const) {
         it(`discards delayed validation after ${invalidate}`, async () => {
             let resolveDetection!: (value: ErrorDetectionResult) => void

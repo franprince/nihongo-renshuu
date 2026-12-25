@@ -73,6 +73,9 @@ export function useWordGame({
     lang,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
     onQuestionMissed,
@@ -286,7 +289,12 @@ export function useWordGame({
     }, [mode, stableFilter, effectiveDatasetLang, gameType, sessionId, baseConfigKey, configKey, reviewQuestions, setUserInput, onIncorrectCharsChange])
 
     const loadNewWord = useCallback(async () => {
-        if (disableNext || generation.current !== configKey) return
+        if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
+        if (generation.current !== configKey) return
         setLoadError(false)
         setPending(true)
         if (activeDatasetLang !== datasetLang) {
@@ -294,7 +302,7 @@ export function useWordGame({
             return
         }
         await generateWord()
-    }, [disableNext, configKey, activeDatasetLang, datasetLang, generateWord])
+    }, [disableNext, awaitingSummary, onViewSummary, configKey, activeDatasetLang, datasetLang, generateWord])
 
     const checkAnswer = useCallback(async (value?: string | React.MouseEvent) => {
         const answerToTest = (typeof value === "string" ? value : userInput).trim()
@@ -343,8 +351,12 @@ export function useWordGame({
         recordPracticeDemand()
         onQuestionMissed?.({ word: currentWord, options })
         setUserInput("")
+        if (isFinalQuestion) {
+            setDisplayRomaji(currentWord.romaji)
+            return
+        }
         void loadNewWord()
-    }, [disableNext, currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, loadNewWord])
+    }, [disableNext, currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, isFinalQuestion, loadNewWord])
 
     
     const handleClear = useCallback(() => {
