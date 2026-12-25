@@ -76,9 +76,10 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const overlay = useRef<HTMLDivElement>(null)
   const marked = useRef<HTMLSpanElement>(null)
   const popupRef = useRef<HTMLElement | null>(null)
+  const activeOptionRef = useRef<HTMLDivElement | null>(null)
   const placedWithPopup = useRef(false)
   const placeFrame = useRef<number | null>(null)
-  const [popup, setPopup] = useState<{ left: number; top: number }>()
+  const [popup, setPopup] = useState<{ left: number; top: number; maxHeight: number }>()
 
   useEffect(() => {
     if (ime) prepareConversion().catch(() => undefined)
@@ -307,11 +308,14 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const viewportRight = viewportLeft + viewportWidth
     const viewportBottom = viewportTop + viewportHeight
 
+    const maxHeight = Math.max(0, Math.floor(viewportHeight - POPUP_MARGIN * 2))
+
     const popupEl = popupRef.current
     placedWithPopup.current = Boolean(popupEl)
     const popupRect = popupEl?.getBoundingClientRect()
     const popupWidth = popupRect && popupRect.width > 0 ? popupRect.width : POPUP_WIDTH
-    const popupHeight = popupRect && popupRect.height > 0 ? popupRect.height : 0
+    const measuredPopupHeight = popupRect && popupRect.height > 0 ? popupRect.height : 0
+    const popupHeight = maxHeight > 0 ? Math.min(measuredPopupHeight, maxHeight) : measuredPopupHeight
 
     const minLeft = viewportLeft + POPUP_MARGIN
     const maxLeft = Math.max(minLeft, viewportRight - popupWidth - POPUP_MARGIN)
@@ -326,7 +330,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const rawTop = spaceBelow < popupHeight && spaceAbove > spaceBelow ? aboveTop : belowTop
     const top = Math.round(Math.min(Math.max(rawTop, minTop), maxTop))
 
-    setPopup((p) => (p && p.left === left && p.top === top ? p : { left, top }))
+    setPopup((p) => (p && p.left === left && p.top === top && p.maxHeight === maxHeight ? p : { left, top, maxHeight }))
   }, [textareaRef])
 
   useIsomorphicLayoutEffect(() => {
@@ -391,6 +395,14 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const page = phrase ? Math.floor(phrase.chosen / PAGE) : 0
   const optionId = (i: number) => `ime-candidate-${i}`
   const hasListbox = Boolean(ime && open && popup && !hint && phrase)
+  const chosenIndex = phrase?.chosen
+  const activePhrase = conversion?.active
+  const popupMaxHeight = popup?.maxHeight
+
+  useEffect(() => {
+    if (!hasListbox) return
+    activeOptionRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [hasListbox, activePhrase, chosenIndex, popupMaxHeight])
 
   return (
     <div className="relative">
@@ -462,7 +474,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
             popupRef.current = el
           }}
           className="ime-candidates"
-          style={{ left: popup.left, top: popup.top }}
+          style={{ left: popup.left, top: popup.top, maxHeight: popup.maxHeight }}
           // Clicks in the list must not take the focus from the text.
           onMouseDown={(e) => e.preventDefault()}
         >
@@ -476,6 +488,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
                   return (
                     <div
                       key={index}
+                      ref={index === phrase.chosen ? activeOptionRef : undefined}
                       id={optionId(index)}
                       role="option"
                       aria-selected={index === phrase.chosen}

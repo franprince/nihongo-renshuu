@@ -761,4 +761,70 @@ describe('JapaneseTextarea scroll coalescing, syncScroll, and memoization', () =
     })
     expect(document.querySelector('.ime-hint')).not.toBeNull()
   })
+
+  it('constrains candidate popup maxHeight to visualViewport height (220px in a 700px window) and keeps the last keyboard-selected option visible', async () => {
+    const user = userEvent.setup()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerHeight = window.innerHeight
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView
+    const scrolledOptions: Array<{ id: string; arg: unknown }> = []
+    const { vv } = createMockVisualViewport({ width: 390, height: 220 })
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {
+      scrolledOptions.push({ id: this.id, arg })
+    }
+
+    try {
+      const caretRect = makeRect(24, 160)
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        // Natural list height (320px) exceeds the 220px visualViewport while fitting in the 700px layout window
+        if (this.classList.contains('ime-candidates')) return makeRect(0, 320, 176, 320)
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 200, 360, 180)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      // 220px visual viewport minus 8px top + 8px bottom margins = 204px max-height, clamped to top=8px
+      expect(popup?.style.maxHeight).toBe('204px')
+      expect(popup?.style.top).toBe('8px')
+
+      // Navigate to the last option on the 9-item page via keyboard (ArrowDown x8 -> index 8)
+      scrolledOptions.length = 0
+      for (let i = 0; i < 8; i++) {
+        await user.keyboard('{ArrowDown}')
+      }
+
+      const lastPageOption = document.getElementById('ime-candidate-8')
+      expect(lastPageOption).not.toBeNull()
+      expect(lastPageOption).toHaveAttribute('aria-selected', 'true')
+      expect(scrolledOptions.at(-1)).toEqual({ id: 'ime-candidate-8', arg: { block: 'nearest' } })
+
+      // Navigate one more step to the very last candidate overall (index 9)
+      await user.keyboard('{ArrowDown}')
+      const lastOverallOption = document.getElementById('ime-candidate-9')
+      expect(lastOverallOption).not.toBeNull()
+      expect(lastOverallOption).toHaveAttribute('aria-selected', 'true')
+      expect(scrolledOptions.at(-1)).toEqual({ id: 'ime-candidate-9', arg: { block: 'nearest' } })
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView
+    }
+  })
 })
