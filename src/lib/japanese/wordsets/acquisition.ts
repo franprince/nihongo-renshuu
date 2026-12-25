@@ -314,7 +314,7 @@ export class WordsetAcquisition {
   async prime(language: string, raw: unknown, signal?: AbortSignal): Promise<WordSets> {
     const lang = normalizeLang(language)
     const data = validateWordset(raw)
-    return this.persistValidated(lang, data, createWordsetEnvelope(data), signal)
+    return this.persistValidated(lang, data, createWordsetEnvelope(data), signal, this.deps.mobile())
   }
   acquire(language: string, options: Options = {}): Promise<WordSets> {
     const lang = normalizeLang(language)
@@ -601,7 +601,7 @@ export class WordsetAcquisition {
     const metadata = resolveWordsetTierMetadata(manifest.datasets[lang], tier)
     const downloaded = await downloadWordsetWithEnvelope(this.deps.fetch, lang, { tier, metadata, decoder: this.decoder })
     if (typeof downloaded === "string") throw new WordsetError("http")
-    await this.persistValidated(lang, downloaded.data, { ...downloaded.envelope, tier })
+    await this.persistValidated(lang, downloaded.data, { ...downloaded.envelope, tier }, undefined, this.deps.mobile())
     if (tier === "full") this.awaitingFullTier.delete(lang)
     this.publish({ lang, status: "ready", persistence: "durable" })
     this.emit({ type: "updated", lang })

@@ -419,7 +419,7 @@ describe("acquisition lifecycle", () => {
     expect(stored.version).toBe(2)
     expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
   })
-  test("explicit prime and update await IndexedDB commit without post-write storage.read on mobile", async () => {
+  test("explicit prime and update await IndexedDB commit and verify read-back on mobile", async () => {
     const h = harness(true)
     const primeCommit = deferred<void>()
     const primeWriteStarted = deferred<void>()
@@ -438,7 +438,7 @@ describe("acquisition lifecycle", () => {
     expect(primeDone).toBe(false)
     primeCommit.resolve()
     expect(await primePending).toEqual(dataset(1))
-    expect(h.storage.read).not.toHaveBeenCalled()
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
     expect(h.confirmation).toHaveBeenCalledWith("en", true)
 
     const updateCommit = deferred<void>()
@@ -458,7 +458,51 @@ describe("acquisition lifecycle", () => {
     expect(updateDone).toBe(false)
     updateCommit.resolve()
     expect(await updatePending).toMatchObject(dataset(1))
-    expect(h.storage.read).not.toHaveBeenCalled()
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+  })
+  test("mobile prime rejects omitted write with storage error without confirming", async () => {
+    const h = harness(true)
+    h.storage.write = mock(async () => {})
+    await expect(h.service.prime("en", dataset(1))).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+  })
+  test("mobile prime rejects altered bytes on read-back with storage error without confirming", async () => {
+    const h = harness(true)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[0] = (altered[0]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.prime("en", dataset(1))).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+  })
+  test("mobile update rejects omitted write with storage error without confirming or emitting updated", async () => {
+    const h = harness(true)
+    h.storage.write = mock(async () => {})
+    await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.events).not.toContainEqual({ type: "updated", lang: "en" })
+  })
+  test("mobile update rejects altered bytes on read-back with storage error without confirming or emitting updated", async () => {
+    const h = harness(true)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.events).not.toContainEqual({ type: "updated", lang: "en" })
   })
   test.each([false, true])("cold acquire on mobile=%s validates downloaded compact payload exactly once", async mobile => {
     const sample = dataset()
@@ -1676,20 +1720,20 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
         confirmation,
       })
 
-      // Cold start: prime writes once via readwrite transaction without a post-write read-back.
+      // Cold start: write + verifyMobilePersistence (read) share 1 open total.
       await service.prime("en", dataset())
       expect(openCalls).toBe(1)
       expect(closeCalls).toBe(0)
-      expect(transactions).toEqual(["readwrite"])
+      expect(transactions).toEqual(["readwrite", "readonly"])
       expect(confirmation).toHaveBeenCalledWith("en", true)
 
-      // Active shared connection: subsequent persistValidated executes 0 additional opens and 0 read-backs.
+      // Active shared connection: subsequent persistValidated executes 0 additional opens.
       await openDb()
       const opensBefore = openCalls
       await service.prime("es", dataset())
       expect(openCalls - opensBefore).toBe(0)
       expect(closeCalls).toBe(0)
-      expect(transactions).toEqual(["readwrite", "readwrite"])
+      expect(transactions).toEqual(["readwrite", "readonly", "readwrite", "readonly"])
     } finally {
       resetDbConnection()
       Object.defineProperty(globalThis, "indexedDB", { value: originalIndexedDb, configurable: true, writable: true })
