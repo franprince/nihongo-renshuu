@@ -92,6 +92,7 @@ function formatKanaPreview(group: CharacterGroup, subgroupId: KanaSubgroupId): s
 // Renders group and length controls from the shell-owned draft.
 export function FilterSection({ mode, gameType, filter, characterGroups, onFilterChange, sectionRef }: FilterSectionProps) {
   const { t } = useI18n()
+  const descriptionIdPrefix = React.useId()
   // Queue changes against the latest shell-owned draft, including batched edits.
   const update = (change: (filter: WordFilter) => WordFilter) => onFilterChange(change)
   const toggleGroup = (groupId: string) => update(current => ({
@@ -206,38 +207,49 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
 
                   const isLookAlikes = subgroup.id === "lookAlikes"
                   const isExtended = subgroup.id === "extended"
+                  const subgroupTiles = subgroupItems.map(group => {
+                    const isSelected = filter.selectedGroups.includes(group.id)
+                    const kanaPreview = formatKanaPreview(group, subgroup.id)
+                    const romajiCue = extractRomajiCue(group)
+                    const memberCount = group.characters?.length ?? 0
+                    const groupDescriptor = isLookAlikes
+                      ? `${scriptLabel} · ${t("kanaGroups.lookAlikeLabel")}`
+                      : `${scriptLabel} · ${romajiCue}`
+                    const fullLabel = group.labelJp ? `${groupDescriptor} (${group.labelJp})` : groupDescriptor
+                    const secondaryCue = isLookAlikes
+                      ? t("kanaGroups.count", { count: memberCount })
+                      : isExtended
+                        ? `${romajiCue} · ${memberCount}`
+                        : romajiCue
+                    const descriptionId = `${descriptionIdPrefix}-${group.id}-desc`
+
+                    return {
+                      group,
+                      isSelected,
+                      kanaPreview,
+                      secondaryCue,
+                      fullLabel,
+                      descriptionId,
+                    }
+                  })
 
                   return (
                     <div key={subgroup.id} className="space-y-2" data-kana-subgroup={`${subsection.type}-${subgroup.id}`}>
                       <h5 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
                         {t(subgroup.labelKey)} ({subgroupItems.length})
                       </h5>
-                      <div
-                        className={cn(
-                          "grid w-full gap-2 sm:gap-2.5",
-                          isLookAlikes ? "grid-cols-2" : "grid-cols-4 sm:grid-cols-5"
-                        )}
-                      >
-                        {subgroupItems.map(group => {
-                          const isSelected = filter.selectedGroups.includes(group.id)
-                          const kanaPreview = formatKanaPreview(group, subgroup.id)
-                          const romajiCue = extractRomajiCue(group)
-                          const memberCount = group.characters?.length ?? 0
-                          const groupDescriptor = isLookAlikes
-                            ? `${scriptLabel} · ${t("kanaGroups.lookAlikeLabel")}`
-                            : `${scriptLabel} · ${romajiCue}`
-                          const fullLabel = group.labelJp ? `${groupDescriptor} (${group.labelJp})` : groupDescriptor
-                          const secondaryCue = isLookAlikes
-                            ? t("kanaGroups.count", { count: memberCount })
-                            : isExtended
-                              ? `${romajiCue} · ${memberCount}`
-                              : romajiCue
-
-                          return (
+                      <div>
+                        <div
+                          className={cn(
+                            "grid w-full gap-2 sm:gap-2.5",
+                            isLookAlikes ? "grid-cols-2" : "grid-cols-4 sm:grid-cols-5"
+                          )}
+                        >
+                          {subgroupTiles.map(({ group, isSelected, kanaPreview, secondaryCue, fullLabel, descriptionId }) => (
                             <button
                               type="button"
                               aria-pressed={isSelected}
-                              aria-label={fullLabel}
+                              aria-describedby={descriptionId}
                               title={fullLabel}
                               key={group.id}
                               onClick={() => toggleGroup(group.id)}
@@ -262,6 +274,7 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
                               >
                                 {kanaPreview}
                               </LangText>
+                              {" "}
                               <span
                                 className={cn(
                                   "kana-tile-cue text-xs font-medium leading-tight tabular-nums",
@@ -271,8 +284,13 @@ export function FilterSection({ mode, gameType, filter, characterGroups, onFilte
                                 {secondaryCue}
                               </span>
                             </button>
-                          )
-                        })}
+                          ))}
+                        </div>
+                        {subgroupTiles.map(({ group, fullLabel, descriptionId }) => (
+                          <span key={`${group.id}-desc`} id={descriptionId} className="sr-only">
+                            {fullLabel}
+                          </span>
+                        ))}
                       </div>
                     </div>
                   )

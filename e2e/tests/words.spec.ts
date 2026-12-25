@@ -156,7 +156,7 @@ test('settings cancel and unchanged Apply preserve the question; Custom has load
     await dialog.getByRole('button', { name: 'Select all', exact: true }).click()
     await expect(dialog.getByRole('button', { name: 'Save Settings', exact: true })).toBeEnabled()
     // Center the scaled button away from the scroll panel's clipped edge.
-    const hiraganaAButton = dialog.getByRole('button', { name: 'Hiragana · a (あ / い / う / え / お)', exact: true })
+    const hiraganaAButton = dialog.getByRole('button', { name: 'あ a', exact: true })
     await hiraganaAButton.evaluate(button => {
         button.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
     })

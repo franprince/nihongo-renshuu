@@ -51,7 +51,9 @@ describe('SpotifySource', () => {
 
     expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Show song lyrics' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    const loadButton = screen.getByRole('button', { name: 'Load lyrics' })
+    expect(loadButton).not.toHaveAttribute('aria-label')
+    await user.click(loadButton)
     expect(onRequestLyrics).toHaveBeenCalledTimes(1)
   })
 
@@ -65,21 +67,25 @@ describe('SpotifySource', () => {
   it('says when no lyrics were found and lets the user retry after an error', async () => {
     const { rerender } = render(withI18n(<SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} />))
     expect(screen.getByText('No lyrics found', { selector: '.ink-card span' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Load song lyrics' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load lyrics' })).toBeNull()
 
     const onRequestLyrics = vi.fn()
     rerender(withI18n(<SpotifySource state={song({ status: 'error', code: 'lyrics_failed' })} onRequestLyrics={onRequestLyrics} />))
     const lyricsError = screen.getByText('Could not load lyrics', { selector: '.ink-card span' })
     expect(lyricsError).toBeInTheDocument()
     expect(lyricsError).toHaveClass('text-destructive')
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry loading song lyrics' }))
+    const retryLyricsButton = screen.getByRole('button', { name: 'Retry' })
+    expect(retryLyricsButton).not.toHaveAttribute('aria-label')
+    expect(retryLyricsButton).toHaveAttribute('aria-describedby', lyricsError.id)
+    expect(retryLyricsButton).toHaveAccessibleDescription('Could not load lyrics')
+    await userEvent.setup().click(retryLyricsButton)
     expect(onRequestLyrics).toHaveBeenCalledTimes(1)
   })
 
   it('only offers lyrics for songs', () => {
     const album: SpotifyState = { status: 'done', link: { kind: 'album', url: 'https://open.spotify.com/album/2hoKhipu6bG2FpYDXLUk7v' }, title: 'Album' }
     render(withI18n(<SpotifySource state={album} onRequestLyrics={() => {}} />))
-    expect(screen.queryByRole('button', { name: 'Load song lyrics' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load lyrics' })).toBeNull()
   })
 
   it('lets the user toggle between loaded lyrics and the title', async () => {
@@ -88,7 +94,7 @@ describe('SpotifySource', () => {
 
     expect(screen.getByRole('button', { name: 'Show song lyrics' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Show song title' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByRole('button', { name: 'Load song lyrics' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load lyrics' })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Show song title' }))
     expect(screen.getByRole('button', { name: 'Show song title' })).toHaveAttribute('aria-pressed', 'true')
@@ -115,9 +121,13 @@ describe('SpotifySource', () => {
 
     const assertive = Array.from(container.querySelectorAll('[data-live-announcer] [role="alert"]')).map((el) => el.textContent)
     expect(assertive).toContain('Spotify: Could not read Spotify details')
-    expect(screen.getByText('Spotify: Could not read Spotify details', { selector: 'p' })).toHaveClass('text-destructive')
+    const linkError = screen.getByText('Spotify: Could not read Spotify details', { selector: 'p' })
+    expect(linkError).toHaveClass('text-destructive')
 
-    const retryButton = screen.getByRole('button', { name: 'Try loading the Spotify link again' })
+    const retryButton = screen.getByRole('button', { name: 'Retry' })
+    expect(retryButton).not.toHaveAttribute('aria-label')
+    expect(retryButton).toHaveAttribute('aria-describedby', linkError.id)
+    expect(retryButton).toHaveAccessibleDescription('Spotify: Could not read Spotify details')
     const openLink = screen.getByRole('link', { name: 'Open in Spotify' })
     expect(retryButton.closest('[role="alert"]')).toBeNull()
     expect(retryButton.closest('[role="status"]')).toBeNull()
@@ -248,7 +258,7 @@ describe('SpotifySource', () => {
     )
 
     expect(screen.getByText('Analyzing title')).toBeInTheDocument()
-    const loadButton = screen.getByRole('button', { name: 'Load song lyrics' })
+    const loadButton = screen.getByRole('button', { name: 'Load lyrics' })
     expect(loadButton).toHaveTextContent('Load lyrics')
     expect(loadButton).toHaveClass('rounded-full', 'border', 'bg-primary-soft', 'text-primary-soft-foreground')
     expect(loadButton.querySelector('svg')).not.toBeNull()
@@ -261,7 +271,7 @@ describe('SpotifySource', () => {
     }
     rerender(withI18n(<SpotifySource state={album} activeText="Album" onRequestLyrics={() => {}} onDismiss={() => {}} />))
     expect(screen.queryByText('Analyzing title')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Load song lyrics' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load lyrics' })).toBeNull()
   })
 
   it('renders both Lyrics and Title chips unpressed when activeText is edited away from both and restores either on click', async () => {
@@ -326,6 +336,80 @@ describe('SpotifySource', () => {
       expect(screen.getByText('歌詞を読み込む')).toBeInTheDocument()
       expect(screen.getAllByRole('button', { name: '閉じる' })).toHaveLength(2)
     })
+  })
+
+  it('exposes visible localized text as accessible names for Spotify action buttons and links errors via aria-describedby across EN, ES, and JA', async () => {
+    function SwitchableSpotifyActions() {
+      const { setLang } = useI18n()
+      return (
+        <div>
+          <button type="button" onClick={() => setLang('es')}>ES</button>
+          <button type="button" onClick={() => setLang('ja')}>JA</button>
+          <div data-testid="spotify-link-error">
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} />
+          </div>
+          <div data-testid="spotify-load-lyrics">
+            <SpotifySource state={song()} onRequestLyrics={() => {}} />
+          </div>
+          <div data-testid="spotify-lyrics-error">
+            <SpotifySource state={song({ status: 'error', code: 'lyrics_failed' })} onRequestLyrics={() => {}} />
+          </div>
+        </div>
+      )
+    }
+
+    const cases = [
+      {
+        switchButton: null,
+        retry: 'Retry',
+        loadLyrics: 'Load lyrics',
+        linkError: 'Spotify: Could not load Spotify details',
+        lyricsError: 'Could not load lyrics',
+      },
+      {
+        switchButton: 'ES',
+        retry: 'Reintentar',
+        loadLyrics: 'Cargar letra',
+        linkError: 'Spotify: No se pudieron cargar los detalles de Spotify',
+        lyricsError: 'No se pudo cargar la letra',
+      },
+      {
+        switchButton: 'JA',
+        retry: '再試行',
+        loadLyrics: '歌詞を読み込む',
+        linkError: 'Spotify: Spotifyの情報を読み込めませんでした',
+        lyricsError: '歌詞を読み込めませんでした',
+      },
+    ] as const
+
+    const user = userEvent.setup()
+    render(withI18n(<SwitchableSpotifyActions />))
+
+    for (const expected of cases) {
+      if (expected.switchButton) {
+        await user.click(screen.getByRole('button', { name: expected.switchButton }))
+      }
+
+      await waitFor(() => {
+        const linkRetry = screen.getByTestId('spotify-link-error').querySelector('button')!
+        expect(linkRetry).not.toHaveAttribute('aria-label')
+        expect(linkRetry).toHaveTextContent(expected.retry)
+        expect(linkRetry).toHaveAccessibleName(expected.retry)
+        expect(linkRetry).toHaveAccessibleDescription(expected.linkError)
+
+        const loadButton = screen.getByTestId('spotify-load-lyrics').querySelector('button')!
+        expect(loadButton).not.toHaveAttribute('aria-label')
+        expect(loadButton).not.toHaveAttribute('aria-describedby')
+        expect(loadButton).toHaveTextContent(expected.loadLyrics)
+        expect(loadButton).toHaveAccessibleName(expected.loadLyrics)
+
+        const lyricsRetry = screen.getByTestId('spotify-lyrics-error').querySelector('button')!
+        expect(lyricsRetry).not.toHaveAttribute('aria-label')
+        expect(lyricsRetry).toHaveTextContent(expected.retry)
+        expect(lyricsRetry).toHaveAccessibleName(expected.retry)
+        expect(lyricsRetry).toHaveAccessibleDescription(expected.lyricsError)
+      })
+    }
   })
 })
 
@@ -409,10 +493,10 @@ describe('ReaderApp persistent Spotify track banner', () => {
     // Editing text keeps the track banner mounted and Load lyrics usable.
     fireEvent.change(textarea, { target: { value: '花鬘 2' } })
     expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Load song lyrics' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Load lyrics' })).toBeInTheDocument()
 
     // Clicking Load lyrics fetches lyrics on demand and updates textarea.
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: 'Load lyrics' }))
     await waitFor(() => {
       expect(textarea).toHaveValue(fullLyrics)
       expect(screen.getByRole('button', { name: 'Show song lyrics' })).toHaveAttribute('aria-pressed', 'true')
@@ -453,7 +537,7 @@ describe('ReaderApp persistent Spotify track banner', () => {
     await waitFor(() => {
       expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     })
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: 'Load lyrics' }))
     expect(screen.getByText('Loading lyrics…', { selector: '.ink-card span' })).toBeInTheDocument()
 
     fireEvent.change(textarea, { target: { value: otherLink } })
@@ -486,7 +570,7 @@ describe('ReaderApp persistent Spotify track banner', () => {
     await waitFor(() => {
       expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     })
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: 'Load lyrics' }))
     expect(screen.getByText('Loading lyrics…', { selector: '.ink-card span' })).toBeInTheDocument()
     await waitFor(() => {
       expect(lyricsSignal).toBeDefined()
@@ -497,7 +581,7 @@ describe('ReaderApp persistent Spotify track banner', () => {
     expect(lyricsSignal?.aborted).toBe(true)
     expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     expect(screen.queryByText('Loading lyrics…', { selector: '.ink-card span' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Load song lyrics' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Load lyrics' })).toBeEnabled()
   })
 
   it('unmounts the track banner when pasting unrelated text via clipboard or direct paste', async () => {
@@ -610,7 +694,7 @@ describe('ReaderApp persistent Spotify track banner', () => {
       expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: 'Load lyrics' }))
     await waitFor(() => {
       expect(lyricsSignal).toBeDefined()
     })
@@ -648,7 +732,7 @@ describe('ReaderApp persistent Spotify track banner', () => {
     expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
 
     // Load lyrics, trim to one line and tweak a character: banner stays mounted.
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: 'Load lyrics' }))
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Show song lyrics' })).toBeInTheDocument()
     })
@@ -686,7 +770,7 @@ describe('ReaderApp persistent Spotify track banner', () => {
     await waitFor(() => {
       expect(screen.getByText('今日 · Test Artist')).toBeInTheDocument()
     })
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: 'Load lyrics' }))
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Show song lyrics' })).toBeInTheDocument()
     })
