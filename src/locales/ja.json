@@ -261,6 +261,8 @@
   "reviewDeck.reviewStartedMissed": "間違えた項目{count}件を復習中",
   "reviewDeck.confirmStart": "現在のセッションは終了します。",
   "reviewDeck.confirmStartAction": "セッションを終えて復習",
+  "reviewDeck.confirmExit": "現在の復習は終了します。",
+  "reviewDeck.confirmExitAction": "復習を終える",
   "reviewDeck.homeTitle": "復習デッキ",
   "reviewDeck.homeSubtitleOne": "保存・間違えた項目が{count}件あります",
   "reviewDeck.homeSubtitle": "保存・間違えた項目が{count}件あります",

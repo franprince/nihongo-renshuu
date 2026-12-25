@@ -12,7 +12,7 @@ interface ReviewDeckBannerProps {
   count: number
   reviewing: boolean
   reviewSource?: ReviewItemSource
-  /** Starting a review would discard answers in the current session, so it asks first. */
+  /** Starting or exiting a review would discard answers in the current session, so it asks first. */
   inProgress: boolean
   onStartReview: () => void
   onExitReview: () => void
@@ -37,7 +37,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
   const { t } = useI18n()
   const announce = useAnnounce()
   const confirmId = useId()
-  const [confirmRequested, setConfirmRequested] = useState(false)
+  const [confirmAction, setConfirmAction] = useState<"start" | "exit" | null>(null)
   const startButtonRef = useRef<HTMLButtonElement | null>(null)
   const exitButtonRef = useRef<HTMLButtonElement | null>(null)
   const focusFrameRef = useRef<number | null>(null)
@@ -50,30 +50,45 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
     }
   }, [])
 
-  if (confirmRequested && !inProgress) setConfirmRequested(false)
-  const confirming = confirmRequested && inProgress
+  const expectedAction = reviewing ? "exit" : "start"
+  if (confirmAction !== null && (!inProgress || confirmAction !== expectedAction)) {
+    setConfirmAction(null)
+  }
+  const confirmingStart = confirmAction === "start" && inProgress && !reviewing
+  const confirmingExit = confirmAction === "exit" && inProgress && reviewing
 
   const showDeckRow = reviewing || count > 0
   if (!showDeckRow && !storageError) return null
 
   const start = () => {
-    if (inProgress && !confirming) {
-      setConfirmRequested(true)
+    if (inProgress && !confirmingStart) {
+      setConfirmAction("start")
       announce(t("reviewDeck.confirmStart"))
       return
     }
-    setConfirmRequested(false)
+    setConfirmAction(null)
     onStartReview()
   }
 
+  const exit = () => {
+    if (inProgress && !confirmingExit) {
+      setConfirmAction("exit")
+      announce(t("reviewDeck.confirmExit"))
+      return
+    }
+    setConfirmAction(null)
+    onExitReview()
+  }
+
   const cancelConfirm = () => {
-    setConfirmRequested(false)
+    const targetRef = reviewing ? exitButtonRef : startButtonRef
+    setConfirmAction(null)
     if (focusFrameRef.current !== null) {
       cancelAnimationFrame(focusFrameRef.current)
     }
     focusFrameRef.current = requestAnimationFrame(() => {
       focusFrameRef.current = null
-      const button = startButtonRef.current
+      const button = targetRef.current
       if (button && button.isConnected && !button.disabled) {
         button.focus()
       }
@@ -100,7 +115,12 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
           </div>
           {reviewing ? (
             <div className="flex flex-wrap items-center gap-2">
-              {onManage && (
+              {confirmingExit && (
+                <span id={confirmId} className="text-xs text-muted-foreground">
+                  {t("reviewDeck.confirmExit")}
+                </span>
+              )}
+              {onManage && !confirmingExit && (
                 <Button
                   type="button"
                   variant="outline"
@@ -119,21 +139,33 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                 type="button"
                 variant="outline"
                 size="sm"
+                aria-describedby={confirmingExit ? confirmId : undefined}
                 className="min-h-9 gap-1.5 text-xs"
-                onClick={onExitReview}
+                onClick={exit}
               >
                 <RotateCcw className="size-3.5" aria-hidden="true" />
-                {t("reviewDeck.exitReview")}
+                {t(confirmingExit ? "reviewDeck.confirmExitAction" : "reviewDeck.exitReview")}
               </Button>
+              {confirmingExit && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-9 text-xs"
+                  onClick={cancelConfirm}
+                >
+                  {t("common.cancel")}
+                </Button>
+              )}
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              {confirming && (
+              {confirmingStart && (
                 <span id={confirmId} className="text-xs text-muted-foreground">
                   {t("reviewDeck.confirmStart")}
                 </span>
               )}
-              {onManage && !confirming && (
+              {onManage && !confirmingStart && (
                 <Button
                   type="button"
                   variant="outline"
@@ -152,13 +184,13 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-describedby={confirming ? confirmId : undefined}
+                aria-describedby={confirmingStart ? confirmId : undefined}
                 className="min-h-9 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground"
                 onClick={start}
               >
-                {t(confirming ? "reviewDeck.confirmStartAction" : "reviewDeck.startReview")}
+                {t(confirmingStart ? "reviewDeck.confirmStartAction" : "reviewDeck.startReview")}
               </Button>
-              {confirming && (
+              {confirmingStart && (
                 <Button
                   type="button"
                   variant="ghost"

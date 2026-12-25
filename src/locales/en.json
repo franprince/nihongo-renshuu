@@ -261,6 +261,8 @@
   "reviewDeck.reviewStartedMissed": "Reviewing {count} missed items",
   "reviewDeck.confirmStart": "This ends your current session.",
   "reviewDeck.confirmStartAction": "End session & review",
+  "reviewDeck.confirmExit": "This ends your current review.",
+  "reviewDeck.confirmExitAction": "End review",
   "reviewDeck.homeTitle": "Review Deck",
   "reviewDeck.homeSubtitleOne": "{count} saved or missed item ready to review",
   "reviewDeck.homeSubtitle": "{count} saved & missed items ready to review",

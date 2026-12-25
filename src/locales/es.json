@@ -261,6 +261,8 @@
   "reviewDeck.reviewStartedMissed": "Repasando {count} elementos fallados",
   "reviewDeck.confirmStart": "Esto termina tu sesión actual.",
   "reviewDeck.confirmStartAction": "Terminar sesión y repasar",
+  "reviewDeck.confirmExit": "Esto termina tu repaso actual.",
+  "reviewDeck.confirmExitAction": "Terminar repaso",
   "reviewDeck.homeTitle": "Mazo de repaso",
   "reviewDeck.homeSubtitleOne": "{count} elemento guardado o fallado para repasar",
   "reviewDeck.homeSubtitle": "{count} elementos guardados y fallados para repasar",

@@ -487,6 +487,89 @@ test.describe('Review deck keyboard focus handoffs', () => {
         await expect(banner).toBeHidden()
         await expect(page.locator('#main-content')).toBeFocused()
     })
+
+    test('/words confirms before exiting an in-progress review, restores focus on Cancel, and exits on End review', async ({ page }) => {
+        await page.route('**/wordsets/manifest.json', route => route.fulfill({ json: fixtureManifest(richWordset) }))
+        await page.route('**/wordsets/*-*.json', route => route.fulfill({ json: richWordset }))
+        await page.addInitScript((wordsDeck) => {
+            localStorage.setItem('review-deck-words-v1', JSON.stringify(wordsDeck))
+        }, seededWordsDeck)
+
+        await page.goto('/words?review=1')
+        const banner = page.getByTestId('review-deck-banner')
+        await expect(banner).toBeVisible()
+        const input = page.locator('#word-answer')
+        await expect(input).toBeVisible()
+
+        // Answer one review item so the review is in progress
+        await input.fill('zzzzz')
+        await input.press('Enter')
+
+        const exitBtn = banner.getByRole('button', { name: 'Back to practice', exact: true })
+        await exitBtn.focus()
+        await page.keyboard.press('Enter')
+
+        await expect(banner.getByText('This ends your current review.')).toBeVisible()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeHidden()
+        const confirmBtn = banner.getByRole('button', { name: 'End review', exact: true })
+        await expect(confirmBtn).toBeVisible()
+        await expect(confirmBtn).toHaveAttribute('aria-describedby', /.+/)
+
+        await page.keyboard.press('Tab')
+        const cancelBtn = banner.getByRole('button', { name: 'Cancel', exact: true })
+        await expect(cancelBtn).toBeFocused()
+        await page.keyboard.press('Enter')
+
+        await expect(exitBtn).toBeFocused()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeVisible()
+
+        // Confirm exit returns to normal practice
+        await page.keyboard.press('Enter')
+        await expect(confirmBtn).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(banner.getByRole('button', { name: 'Review saved & missed', exact: true })).toBeVisible()
+    })
+
+    test('/kanji confirms before exiting an in-progress review, restores focus on Cancel, and exits on End review', async ({ page }) => {
+        await page.route('**/data/kanji/n5.json', route => route.fulfill({ json: kanji }))
+        await page.addInitScript((kanjiDeck) => {
+            localStorage.setItem('review-deck-kanji-v1', JSON.stringify(kanjiDeck))
+        }, seededKanjiDeck)
+
+        await page.goto('/kanji?review=1')
+        const banner = page.getByTestId('review-deck-banner')
+        await expect(banner).toBeVisible()
+        const firstOption = page.locator('#kanji-options button').first()
+        await expect(firstOption).toBeVisible()
+
+        // Answer one review item so the review is in progress
+        await firstOption.focus()
+        await page.keyboard.press('Enter')
+
+        const exitBtn = banner.getByRole('button', { name: 'Back to practice', exact: true })
+        await exitBtn.focus()
+        await page.keyboard.press('Enter')
+
+        await expect(banner.getByText('This ends your current review.')).toBeVisible()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeHidden()
+        const confirmBtn = banner.getByRole('button', { name: 'End review', exact: true })
+        await expect(confirmBtn).toBeVisible()
+        await expect(confirmBtn).toHaveAttribute('aria-describedby', /.+/)
+
+        await page.keyboard.press('Tab')
+        const cancelBtn = banner.getByRole('button', { name: 'Cancel', exact: true })
+        await expect(cancelBtn).toBeFocused()
+        await page.keyboard.press('Enter')
+
+        await expect(exitBtn).toBeFocused()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeVisible()
+
+        // Confirm exit returns to normal practice
+        await page.keyboard.press('Enter')
+        await expect(confirmBtn).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(banner.getByRole('button', { name: 'Review saved & missed', exact: true })).toBeVisible()
+    })
 })
 
 test.describe('Analyzer lyrics mode keyboard focus handoffs', () => {
