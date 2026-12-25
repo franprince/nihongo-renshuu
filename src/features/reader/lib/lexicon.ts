@@ -96,15 +96,16 @@ const utf8Encoder = new TextEncoder()
 const NOUN_POS_BYTES = utf8Encoder.encode('名詞')
 const GENERAL_SUB_BYTES = utf8Encoder.encode('一般')
 
-// Compact binary reading index format ("NRLX" v1):
+// Compact binary reading index format ("NRLX" v2):
 // Header (32 bytes, little-endian uint32):
 //   0..3:   magic "NRLX" (0x4e, 0x52, 0x4c, 0x58)
-//   4..7:   version (1)
+//   4..7:   version (2)
 //   8..11:  readingCount (R)
 //   12..15: postingCount (P)
 //   16..19: nounId (byte offset into token_info_dictionary.dictionary, or NO_NOUN_ID)
 //   20..23: readingsByteLength (B)
-//   24..31: reserved (0, 0)
+//   24..27: payloadChecksum (Murmur3-32 over all bytes after the 32-byte header)
+//   28..31: dictFingerprint (32-bit fingerprint of tid.dat and tid_pos.dat byte lengths)
 // Sections (all Uint32Array sections are 4-byte aligned, followed by UTF-8 reading bytes):
 //   readingOffsets: Uint32Array(R + 1) at offset 32
 //   postingOffsets: Uint32Array(R + 1) at offset 32 + (R + 1) * 4
@@ -114,10 +115,12 @@ const INDEX_MAGIC_0 = 0x4e // 'N'
 const INDEX_MAGIC_1 = 0x52 // 'R'
 const INDEX_MAGIC_2 = 0x4c // 'L'
 const INDEX_MAGIC_3 = 0x58 // 'X'
-const INDEX_VERSION = 1
+const INDEX_VERSION = 2
 const INDEX_HEADER_BYTES = 32
 const NO_NOUN_ID = 0xffffffff
 const LOOKUP_SCRATCH_BYTES = 256
+const CHECKSUM_SEED = 0x9e3779b1
+const DICT_FINGERPRINT_SEED = 0x85ebca6b
 
 function isArrayBuffer(value: unknown): value is ArrayBuffer {
   return (
@@ -152,6 +155,190 @@ function compareByteSlices(
   return aLen - bLen
 }
 
+function fmix32(h: number): number {
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35)
+  h ^= h >>> 16
+  return h >>> 0
+}
+
+/** Derives a 32-bit dictionary compatibility fingerprint from tid.dat and tid_pos.dat byte lengths. */
+function computeDictFingerprint(dictByteLength: number, posByteLength: number): number {
+  let h = DICT_FINGERPRINT_SEED
+  let k1 = Math.imul(dictByteLength >>> 0, 0xcc9e2d51)
+  k1 = (k1 << 15) | (k1 >>> 17)
+  k1 = Math.imul(k1, 0x1b873593)
+  h ^= k1
+  h = (h << 13) | (h >>> 19)
+  h = (Math.imul(h, 5) + 0xe6546b64) | 0
+
+  let k2 = Math.imul(posByteLength >>> 0, 0xcc9e2d51)
+  k2 = (k2 << 15) | (k2 >>> 17)
+  k2 = Math.imul(k2, 0x1b873593)
+  h ^= k2
+  h = (h << 13) | (h >>> 19)
+  h = (Math.imul(h, 5) + 0xe6546b64) | 0
+
+  return fmix32(h ^ 8)
+}
+
+/** Computes a fast single-pass 32-bit Murmur3 checksum over all payload bytes after the 32-byte NRLX header. */
+function computePayloadChecksum(buffer: ArrayBuffer): number {
+  const payloadLength = buffer.byteLength - INDEX_HEADER_BYTES
+  const wordCount = payloadLength >>> 2
+  const words = new Uint32Array(buffer, INDEX_HEADER_BYTES, wordCount)
+  let h = CHECKSUM_SEED
+
+  for (let i = 0; i < wordCount; i++) {
+    let k = Math.imul(words[i]!, 0xcc9e2d51)
+    k = (k << 15) | (k >>> 17)
+    k = Math.imul(k, 0x1b873593)
+    h ^= k
+    h = (h << 13) | (h >>> 19)
+    h = (Math.imul(h, 5) + 0xe6546b64) | 0
+  }
+
+  const tailOffset = INDEX_HEADER_BYTES + wordCount * 4
+  const tailLen = payloadLength & 3
+  if (tailLen > 0) {
+    const tail = new Uint8Array(buffer, tailOffset, tailLen)
+    let k = 0
+    if (tailLen === 3) k ^= tail[2]! << 16
+    if (tailLen >= 2) k ^= tail[1]! << 8
+    k ^= tail[0]!
+    k = Math.imul(k, 0xcc9e2d51)
+    k = (k << 15) | (k >>> 17)
+    k = Math.imul(k, 0x1b873593)
+    h ^= k
+  }
+
+  return fmix32(h ^ payloadLength)
+}
+
+interface ParsedLexiconIndexHeader {
+  readingCount: number
+  postingCount: number
+  noun: number | undefined
+  readingsByteLength: number
+  payloadChecksum: number
+  dictFingerprint: number
+  readingOffsetsStart: number
+  postingOffsetsStart: number
+  postingsStart: number
+  readingsStart: number
+}
+
+function parseLexiconIndexHeader(value: unknown): ParsedLexiconIndexHeader | undefined {
+  if (!isArrayBuffer(value) || value.byteLength < INDEX_HEADER_BYTES) return undefined
+  const header = new DataView(value, 0, INDEX_HEADER_BYTES)
+  if (
+    header.getUint8(0) !== INDEX_MAGIC_0 ||
+    header.getUint8(1) !== INDEX_MAGIC_1 ||
+    header.getUint8(2) !== INDEX_MAGIC_2 ||
+    header.getUint8(3) !== INDEX_MAGIC_3
+  ) {
+    return undefined
+  }
+  if (header.getUint32(4, true) !== INDEX_VERSION) return undefined
+
+  const readingCount = header.getUint32(8, true)
+  const postingCount = header.getUint32(12, true)
+  const rawNounId = header.getUint32(16, true)
+  const readingsByteLength = header.getUint32(20, true)
+  const payloadChecksum = header.getUint32(24, true)
+  const dictFingerprint = header.getUint32(28, true)
+
+  if (rawNounId !== NO_NOUN_ID && rawNounId % RECORD !== 0) return undefined
+  if (readingCount === 0 && (postingCount !== 0 || readingsByteLength !== 0)) return undefined
+
+  const readingOffsetsStart = INDEX_HEADER_BYTES
+  const readingOffsetsLen = (readingCount + 1) * 4
+  const postingOffsetsStart = readingOffsetsStart + readingOffsetsLen
+  const postingOffsetsLen = (readingCount + 1) * 4
+  const postingsStart = postingOffsetsStart + postingOffsetsLen
+  const postingsLen = postingCount * 4
+  const readingsStart = postingsStart + postingsLen
+  const expectedByteLength = readingsStart + readingsByteLength
+
+  if (value.byteLength !== expectedByteLength) return undefined
+
+  return {
+    readingCount,
+    postingCount,
+    noun: rawNounId === NO_NOUN_ID ? undefined : rawNounId,
+    readingsByteLength,
+    payloadChecksum,
+    dictFingerprint,
+    readingOffsetsStart,
+    postingOffsetsStart,
+    postingsStart,
+    readingsStart,
+  }
+}
+
+/** O(1) validation of the NRLX v2 header and exact byte length without scanning or allocating payload views. */
+export function isValidLexiconIndexHeader(value: unknown): value is ArrayBuffer {
+  return parseLexiconIndexHeader(value) !== undefined
+}
+
+/** Validates the NRLX v2 header, checksum, offset tables, UTF-8 reading sort order, and posting record alignment. */
+export function isValidLexiconIndexBuffer(value: unknown): value is ArrayBuffer {
+  const parsed = parseLexiconIndexHeader(value)
+  if (!parsed) return false
+  const buffer = value as ArrayBuffer
+  if (computePayloadChecksum(buffer) !== parsed.payloadChecksum) return false
+
+  const {
+    readingCount,
+    postingCount,
+    readingsByteLength,
+    readingOffsetsStart,
+    postingOffsetsStart,
+    postingsStart,
+    readingsStart,
+  } = parsed
+  const readingOffsets = new Uint32Array(buffer, readingOffsetsStart, readingCount + 1)
+  const postingOffsets = new Uint32Array(buffer, postingOffsetsStart, readingCount + 1)
+  const postings = new Uint32Array(buffer, postingsStart, postingCount)
+  const readingsBytes = new Uint8Array(buffer, readingsStart, readingsByteLength)
+
+  if (readingOffsets[0] !== 0 || readingOffsets[readingCount] !== readingsByteLength) return false
+  if (postingOffsets[0] !== 0 || postingOffsets[readingCount] !== postingCount) return false
+
+  let prevReadingStart = 0
+  let prevReadingEnd = 0
+  for (let i = 0; i < readingCount; i++) {
+    const rStart = readingOffsets[i]!
+    const rEnd = readingOffsets[i + 1]!
+    if (rStart >= rEnd || rEnd > readingsByteLength) return false
+    if (i > 0 && compareByteSlices(readingsBytes, prevReadingStart, prevReadingEnd, rStart, rEnd) >= 0) {
+      return false
+    }
+    prevReadingStart = rStart
+    prevReadingEnd = rEnd
+
+    const pStart = postingOffsets[i]!
+    const pEnd = postingOffsets[i + 1]!
+    if (pStart >= pEnd || pEnd > postingCount) return false
+  }
+
+  for (let i = 0; i < postingCount; i++) {
+    if (postings[i]! % RECORD !== 0) return false
+  }
+
+  return true
+}
+
+function hasSurrogateCodeUnit(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c >= 0xd800 && c <= 0xdfff) return true
+  }
+  return false
+}
+
 function compareQueryToSlice(
   query: Uint8Array,
   queryLen: number,
@@ -168,103 +355,11 @@ function compareQueryToSlice(
   return queryLen - sliceLen
 }
 
-interface ParsedLexiconIndex {
-  readingCount: number
-  postingCount: number
-  noun: number | undefined
-  readingOffsets: Uint32Array
-  postingOffsets: Uint32Array
-  postings: Uint32Array
-  readingsBytes: Uint8Array
-}
-
-function parseLexiconIndexBuffer(value: unknown): ParsedLexiconIndex | undefined {
-  if (!isArrayBuffer(value) || value.byteLength < INDEX_HEADER_BYTES) return undefined
-  const header = new DataView(value, 0, INDEX_HEADER_BYTES)
-  if (
-    header.getUint8(0) !== INDEX_MAGIC_0 ||
-    header.getUint8(1) !== INDEX_MAGIC_1 ||
-    header.getUint8(2) !== INDEX_MAGIC_2 ||
-    header.getUint8(3) !== INDEX_MAGIC_3
-  ) {
-    return undefined
-  }
-  if (header.getUint32(4, true) !== INDEX_VERSION) return undefined
-  if (header.getUint32(24, true) !== 0 || header.getUint32(28, true) !== 0) return undefined
-
-  const readingCount = header.getUint32(8, true)
-  const postingCount = header.getUint32(12, true)
-  const rawNounId = header.getUint32(16, true)
-  const readingsByteLength = header.getUint32(20, true)
-
-  if (rawNounId !== NO_NOUN_ID && rawNounId % RECORD !== 0) return undefined
-  if (readingCount === 0 && (postingCount !== 0 || readingsByteLength !== 0)) return undefined
-
-  const readingOffsetsStart = INDEX_HEADER_BYTES
-  const readingOffsetsLen = (readingCount + 1) * 4
-  const postingOffsetsStart = readingOffsetsStart + readingOffsetsLen
-  const postingOffsetsLen = (readingCount + 1) * 4
-  const postingsStart = postingOffsetsStart + postingOffsetsLen
-  const postingsLen = postingCount * 4
-  const readingsStart = postingsStart + postingsLen
-  const expectedByteLength = readingsStart + readingsByteLength
-
-  if (value.byteLength !== expectedByteLength) return undefined
-
-  const readingOffsets = new Uint32Array(value, readingOffsetsStart, readingCount + 1)
-  const postingOffsets = new Uint32Array(value, postingOffsetsStart, readingCount + 1)
-  const postings = new Uint32Array(value, postingsStart, postingCount)
-  const readingsBytes = new Uint8Array(value, readingsStart, readingsByteLength)
-
-  if (readingOffsets[0] !== 0 || readingOffsets[readingCount] !== readingsByteLength) return undefined
-  if (postingOffsets[0] !== 0 || postingOffsets[readingCount] !== postingCount) return undefined
-
-  let prevReadingStart = 0
-  let prevReadingEnd = 0
-  for (let i = 0; i < readingCount; i++) {
-    const rStart = readingOffsets[i]!
-    const rEnd = readingOffsets[i + 1]!
-    if (rStart >= rEnd || rEnd > readingsByteLength) return undefined
-    if (i > 0 && compareByteSlices(readingsBytes, prevReadingStart, prevReadingEnd, rStart, rEnd) >= 0) {
-      return undefined
-    }
-    prevReadingStart = rStart
-    prevReadingEnd = rEnd
-
-    const pStart = postingOffsets[i]!
-    const pEnd = postingOffsets[i + 1]!
-    if (pStart >= pEnd || pEnd > postingCount) return undefined
-  }
-
-  for (let i = 0; i < postingCount; i++) {
-    if (postings[i]! % RECORD !== 0) return undefined
-  }
-
-  return {
-    readingCount,
-    postingCount,
-    noun: rawNounId === NO_NOUN_ID ? undefined : rawNounId,
-    readingOffsets,
-    postingOffsets,
-    postings,
-    readingsBytes,
-  }
-}
-
-/** Validates the header, offset tables, reading sort order, and posting record alignment of a serialized lexicon index. */
-export function isValidLexiconIndexBuffer(value: unknown): value is ArrayBuffer {
-  return parseLexiconIndexBuffer(value) !== undefined
-}
-
-function hasSurrogateCodeUnit(s: string): boolean {
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    if (c >= 0xd800 && c <= 0xdfff) return true
-  }
-  return false
-}
-
-function serializeReadingIndex(byReading: Map<string, number | number[]>, noun: number | undefined): ArrayBuffer {
+function serializeReadingIndex(
+  byReading: Map<string, number | number[]>,
+  noun: number | undefined,
+  dictFingerprint: number,
+): ArrayBuffer {
   const readingCount = byReading.size
   const readings = new Array<string>(readingCount)
   let postingCount = 0
@@ -334,7 +429,7 @@ function serializeReadingIndex(byReading: Map<string, number | number[]>, noun: 
   header.setUint32(16, noun === undefined ? NO_NOUN_ID : noun, true)
   header.setUint32(20, readingsByteLength, true)
   header.setUint32(24, 0, true)
-  header.setUint32(28, 0, true)
+  header.setUint32(28, dictFingerprint >>> 0, true)
 
   const readingOffsets = new Uint32Array(buffer, readingOffsetsStart, readingCount + 1)
   const postingOffsets = new Uint32Array(buffer, postingOffsetsStart, readingCount + 1)
@@ -368,6 +463,7 @@ function serializeReadingIndex(byReading: Map<string, number | number[]>, noun: 
     }
   }
   postingOffsets[readingCount] = pCursor
+  header.setUint32(24, computePayloadChecksum(buffer), true)
 
   return buffer
 }
@@ -653,7 +749,7 @@ function createLexiconBuilder(tokenizer: Tokenizer<IpadicFeatures>) {
   }
 
   function serializeIndex(): ArrayBuffer {
-    return serializeReadingIndex(byReading, noun)
+    return serializeReadingIndex(byReading, noun, computeDictFingerprint(dictionary.buffer.length, bytesLen))
   }
 
   return { totalLimit, indexRange, finalize, serializeIndex }
@@ -665,7 +761,7 @@ export function kuromojiLexiconFromIndex(
   indexBuffer: ArrayBuffer,
   common: CommonWords = new Map(),
 ): Lexicon {
-  const parsed = parseLexiconIndexBuffer(indexBuffer)
+  const parsed = parseLexiconIndexHeader(indexBuffer)
   if (!parsed) {
     throw new Error('Invalid lexicon index buffer')
   }
@@ -675,8 +771,12 @@ export function kuromojiLexiconFromIndex(
   const posBytesLen = features.buffer.length
   const maxRecordId = dictLen - RECORD
 
+  if (parsed.dictFingerprint !== computeDictFingerprint(dictLen, posBytesLen)) {
+    throw new Error('Lexicon index dictionary fingerprint mismatch')
+  }
+
   const isValidRecordId = (id: number): boolean => {
-    if (id > maxRecordId) return false
+    if (id % RECORD !== 0 || id > maxRecordId) return false
     const featureOffset = dictionary.getInt(id + 6)
     return !(id > 0 && featureOffset === 0) && featureOffset >= 0 && featureOffset < posBytesLen
   }
@@ -685,12 +785,52 @@ export function kuromojiLexiconFromIndex(
     throw new Error('Lexicon index noun record offset is out of range')
   }
 
-  const { readingCount, readingOffsets, postingOffsets, postings, readingsBytes } = parsed
+  if (computePayloadChecksum(indexBuffer) !== parsed.payloadChecksum) {
+    throw new Error('Lexicon index payload checksum mismatch')
+  }
+
+  const {
+    readingCount,
+    postingCount,
+    readingsByteLength,
+    readingOffsetsStart,
+    postingOffsetsStart,
+    postingsStart,
+    readingsStart,
+  } = parsed
+  const readingOffsets = new Uint32Array(indexBuffer, readingOffsetsStart, readingCount + 1)
+  const postingOffsets = new Uint32Array(indexBuffer, postingOffsetsStart, readingCount + 1)
+  const postings = new Uint32Array(indexBuffer, postingsStart, postingCount)
+  const readingsBytes = new Uint8Array(indexBuffer, readingsStart, readingsByteLength)
+
+  if (
+    readingOffsets[0] !== 0 ||
+    readingOffsets[readingCount] !== readingsByteLength ||
+    postingOffsets[0] !== 0 ||
+    postingOffsets[readingCount] !== postingCount
+  ) {
+    throw new Error('Invalid lexicon index buffer')
+  }
+
+  for (let i = 0; i < readingCount; i++) {
+    const rStart = readingOffsets[i]!
+    const rEnd = readingOffsets[i + 1]!
+    if (rStart >= rEnd || rEnd > readingsByteLength) {
+      throw new Error('Invalid lexicon index buffer')
+    }
+    const pStart = postingOffsets[i]!
+    const pEnd = postingOffsets[i + 1]!
+    if (pStart >= pEnd || pEnd > postingCount) {
+      throw new Error('Invalid lexicon index buffer')
+    }
+  }
+
   for (let i = 0; i < postings.length; i++) {
     if (!isValidRecordId(postings[i]!)) {
       throw new Error('Lexicon index posting record offset is out of range')
     }
   }
+
   const scratch = new Uint8Array(LOOKUP_SCRATCH_BYTES)
 
   return createLexicon(tokenizer, parsed.noun, common, (reading, entries, decodeEntry) => {
