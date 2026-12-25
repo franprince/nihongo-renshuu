@@ -59,6 +59,8 @@
   "reader.lyrics.closeWordDetails": "Close word details",
   "reader.lyrics.listenLine": "Listen to line {line}",
   "reader.lyrics.listenLines": "Listen to lines {start}–{end}",
+  "reader.lyrics.showMore": "Show more lines ({remaining} remaining)",
+  "reader.lyrics.showingCount": "Showing {shown} of {total} lines",
   "reader.word.fewerMeanings": "Fewer meanings",
   "reader.word.moreMeanings": "{count} more meanings",
   "reader.word.otherSpellings": "Other spellings",

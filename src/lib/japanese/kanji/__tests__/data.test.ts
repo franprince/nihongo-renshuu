@@ -1,15 +1,11 @@
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import { openDb, resetDbConnection } from "@/lib/core/db"
 import {
     clearKanjiMemoryCache,
     getRandomKanji,
     getRandomOptions,
     loadKanjiByLevels,
-    readKanjiCache,
-    runKanjiTransaction,
     seedKanjiMemoryCache,
-    writeKanjiCache,
-    type CachedKanjiData,
 } from "../data"
 import type { KanjiEntry } from "@/types/japanese"
 
@@ -76,212 +72,9 @@ describe("getRandomOptions", () => {
     })
 })
 
-interface MockKanjiIdbHarness<T> {
-    req: IDBRequest<T>
-    tx: IDBTransaction
-    storeGet: ReturnType<typeof mock>
-    storePut: ReturnType<typeof mock>
-    close: ReturnType<typeof mock>
-    open: () => Promise<IDBDatabase>
-    fireRequest: (event: "success" | "error") => void
-    fireTransaction: (event: "complete" | "error" | "abort") => void
-}
-
-function createKanjiIdbHarness<T>(initialResult: T): MockKanjiIdbHarness<T> {
-    const req = {
-        result: initialResult,
-        error: null,
-        onsuccess: null,
-        onerror: null,
-    } as unknown as IDBRequest<T>
-
-    const storeGet = mock((_key: string) => req)
-    const storePut = mock((_value: unknown, _key: string) => req)
-
-    const tx = {
-        objectStore: () => ({ get: storeGet, put: storePut }),
-        error: null,
-        oncomplete: null,
-        onerror: null,
-        onabort: null,
-    } as unknown as IDBTransaction
-
-    const close = mock(() => {})
-    const open = async () =>
-        ({
-            transaction: () => tx,
-            close,
-        }) as unknown as IDBDatabase
-
-    const fireRequest = (event: "success" | "error") => {
-        const handler = (req as unknown as Record<string, ((ev: Event) => void) | null>)[`on${event}`]
-        handler?.call(req, new Event(event))
-    }
-
-    const fireTransaction = (event: "complete" | "error" | "abort") => {
-        const handler = (tx as unknown as Record<string, ((ev: Event) => void) | null>)[`on${event}`]
-        handler?.call(tx, new Event(event))
-    }
-
-    return { req, tx, storeGet, storePut, close, open, fireRequest, fireTransaction }
-}
-
-describe("Kanji IndexedDB cache transactions and connection closing", () => {
-    it("resolves readKanjiCache hit on transaction completion and closes the database", async () => {
-        const expected = [entry("日"), entry("月")]
-        const harness = createKanjiIdbHarness<CachedKanjiData | undefined>({
-            data: expected,
-            timestamp: 1_000_000,
-        })
-
-        let settled = false
-        const pending = readKanjiCache("n5", harness.open, () => 1_001_000).then(result => {
-            settled = true
-            return result
-        })
-
-        await Promise.resolve()
-        harness.fireRequest("success")
-        await Promise.resolve()
-        expect(settled).toBe(false)
-        expect(harness.close).not.toHaveBeenCalled()
-
-        harness.fireTransaction("complete")
-        expect(await pending).toEqual(expected)
-        expect(harness.storeGet).toHaveBeenCalledWith("kanji-level-v2-n5")
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("returns null and closes the database on readKanjiCache miss", async () => {
-        const harness = createKanjiIdbHarness<CachedKanjiData | undefined>(undefined)
-
-        const pending = readKanjiCache("n4", harness.open, () => 1_000_000)
-        await Promise.resolve()
-        harness.fireTransaction("complete")
-
-        expect(await pending).toBeNull()
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("returns null and closes the database when cached kanji entry is expired", async () => {
-        const eightDaysMs = 8 * 24 * 60 * 60 * 1000
-        const harness = createKanjiIdbHarness<CachedKanjiData | undefined>({
-            data: [entry("水")],
-            timestamp: 1_000,
-        })
-
-        const pending = readKanjiCache("n3", harness.open, () => 1_000 + eightDaysMs)
-        await Promise.resolve()
-        harness.fireTransaction("complete")
-
-        expect(await pending).toBeNull()
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("waits for tx.oncomplete rather than req.onsuccess on writeKanjiCache and closes the database", async () => {
-        const harness = createKanjiIdbHarness<IDBValidKey>("kanji-level-v2-n5")
-        const entries = [entry("火"), entry("木")]
-
-        let settled = false
-        const pending = writeKanjiCache("n5", entries, harness.open, () => 50_000).then(() => {
-            settled = true
-        })
-
-        await Promise.resolve()
-        harness.fireRequest("success")
-        await Promise.resolve()
-        expect(settled).toBe(false)
-        expect(harness.close).not.toHaveBeenCalled()
-
-        harness.fireTransaction("complete")
-        await pending
-        expect(settled).toBe(true)
-        expect(harness.storePut).toHaveBeenCalledWith(
-            { data: entries, timestamp: 50_000 },
-            "kanji-level-v2-n5",
-        )
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("closes the database and rejects runKanjiTransaction when req.onerror fires", async () => {
-        const harness = createKanjiIdbHarness<undefined>(undefined)
-        Object.defineProperty(harness.req, "error", {
-            value: new Error("read request failed"),
-        })
-
-        const pending = runKanjiTransaction("readonly", store => store.get("kanji-level-n5"), harness.open)
-        const outcome = pending.catch((err: unknown) => err)
-        await Promise.resolve()
-        harness.fireRequest("error")
-
-        expect(await outcome).toBeInstanceOf(Error)
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("closes the database and rejects runKanjiTransaction when tx.onerror fires", async () => {
-        const harness = createKanjiIdbHarness<IDBValidKey>("kanji-level-n5")
-        Object.defineProperty(harness.tx, "error", {
-            value: new Error("transaction commit failed"),
-        })
-
-        const pending = runKanjiTransaction(
-            "readwrite",
-            store => store.put({ data: [], timestamp: 1 }, "kanji-level-n5"),
-            harness.open,
-        )
-        const outcome = pending.catch((err: unknown) => err)
-        await Promise.resolve()
-        harness.fireTransaction("error")
-
-        expect(await outcome).toBeInstanceOf(Error)
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("closes the database and rejects runKanjiTransaction when tx.onabort fires after req.onsuccess", async () => {
-        const harness = createKanjiIdbHarness<IDBValidKey>("kanji-level-n5")
-        Object.defineProperty(harness.tx, "error", {
-            value: new DOMException("Quota exceeded", "QuotaExceededError"),
-        })
-
-        const pending = runKanjiTransaction(
-            "readwrite",
-            store => store.put({ data: [], timestamp: 1 }, "kanji-level-n5"),
-            harness.open,
-        )
-        const outcome = pending.catch((err: unknown) => err)
-        await Promise.resolve()
-        harness.fireRequest("success")
-        harness.fireTransaction("abort")
-
-        expect(await outcome).toMatchObject({ name: "QuotaExceededError" })
-        expect(harness.close).toHaveBeenCalledTimes(1)
-    })
-
-    it("closes the database even when db.transaction throws synchronously", async () => {
-        const close = mock(() => {})
-        const openThrowingDb = async () =>
-            ({
-                transaction: () => {
-                    throw new DOMException("Store missing", "NotFoundError")
-                },
-                close,
-            }) as unknown as IDBDatabase
-
-        const originalError = console.error
-        console.error = mock(() => {})
-        try {
-            expect(await readKanjiCache("n5", openThrowingDb)).toBeNull()
-            expect(close).toHaveBeenCalledTimes(1)
-
-            await writeKanjiCache("n5", [entry("金")], openThrowingDb)
-            expect(close).toHaveBeenCalledTimes(2)
-        } finally {
-            console.error = originalError
-        }
-    })
-})
-
-function installInstrumentedIndexedDb(options: { holdWrites?: boolean } = {}) {
+function installInstrumentedIndexedDb(
+    options: { holdWrites?: boolean; failRead?: boolean; failWrite?: boolean } = {},
+) {
     const originalIndexedDb = globalThis.indexedDB
     const storeMap = new Map<string, unknown>()
     let openCalls = 0
@@ -300,6 +93,12 @@ function installInstrumentedIndexedDb(options: { holdWrites?: boolean } = {}) {
                     closeCalls++
                 },
                 transaction: (_storeName: string, mode: IDBTransactionMode) => {
+                    if (options.failRead && mode === "readonly") {
+                        throw new DOMException("Read transaction failed", "NotFoundError")
+                    }
+                    if (options.failWrite && mode === "readwrite") {
+                        throw new DOMException("Write transaction failed", "QuotaExceededError")
+                    }
                     const record = { mode, keys: [] as string[] }
                     transactions.push(record)
                     const tx = {
@@ -524,6 +323,112 @@ describe("loadKanjiByLevels batching, connection reuse, and memory seeding", () 
             ])
             expect(idb.openCalls).toBe(1)
         } finally {
+            fetchSpy.mockRestore()
+            idb.restore()
+        }
+    })
+
+    it("reuses valid cached levels without network requests and refetches and rewrites expired entries", async () => {
+        const idb = installInstrumentedIndexedDb()
+        const now = 20 * 24 * 60 * 60 * 1000
+        const sixDaysMs = 6 * 24 * 60 * 60 * 1000
+        const eightDaysMs = 8 * 24 * 60 * 60 * 1000
+        const validTimestamp = now - sixDaysMs
+        const expiredTimestamp = now - eightDaysMs
+
+        idb.storeMap.set("kanji-level-v2-n3", {
+            data: [entry("現")],
+            timestamp: validTimestamp,
+        })
+        idb.storeMap.set("kanji-level-v2-n4", {
+            data: [entry("旧")],
+            timestamp: expiredTimestamp,
+        })
+
+        const fetchedUrls: string[] = []
+        const dateNowSpy = spyOn(Date, "now").mockReturnValue(now)
+        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(
+                async (input: RequestInfo | URL) => {
+                    const url = String(input)
+                    fetchedUrls.push(url)
+                    return new Response(JSON.stringify([entry("新")]))
+                },
+                { preconnect: globalThis.fetch.preconnect },
+            ),
+        )
+
+        try {
+            const result = await loadKanjiByLevels(["n3", "n4"])
+            expect(result).toEqual([entry("現"), entry("新")])
+            expect(fetchedUrls).toEqual(["/kanji-n4.json"])
+
+            await new Promise(resolve => setTimeout(resolve, 0))
+            expect(idb.transactions).toEqual([
+                { mode: "readonly", keys: ["kanji-level-v2-n3", "kanji-level-v2-n4"] },
+                { mode: "readwrite", keys: ["kanji-level-v2-n4"] },
+            ])
+            expect(idb.storeMap.get("kanji-level-v2-n4")).toEqual({
+                data: [entry("新")],
+                timestamp: now,
+            })
+            expect(idb.storeMap.get("kanji-level-v2-n3")).toEqual({
+                data: [entry("現")],
+                timestamp: validTimestamp,
+            })
+        } finally {
+            dateNowSpy.mockRestore()
+            fetchSpy.mockRestore()
+            idb.restore()
+        }
+    })
+
+    it("falls back to network fetch when IndexedDB batch read fails", async () => {
+        const idb = installInstrumentedIndexedDb({ failRead: true })
+        const fetchedUrls: string[] = []
+        const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {})
+        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(
+                async (input: RequestInfo | URL) => {
+                    const url = String(input)
+                    fetchedUrls.push(url)
+                    return new Response(JSON.stringify([entry("網")]))
+                },
+                { preconnect: globalThis.fetch.preconnect },
+            ),
+        )
+
+        try {
+            const result = await loadKanjiByLevels(["n4"])
+            expect(result).toEqual([entry("網")])
+            expect(fetchedUrls).toEqual(["/kanji-n4.json"])
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+            expect(consoleErrorSpy.mock.calls[0]?.[0]).toBe("Kanji cache batch read failed")
+        } finally {
+            consoleErrorSpy.mockRestore()
+            fetchSpy.mockRestore()
+            idb.restore()
+        }
+    })
+
+    it("resolves fetched levels gracefully when IndexedDB batch write fails", async () => {
+        const idb = installInstrumentedIndexedDb({ failWrite: true })
+        const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {})
+        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(
+                async () => new Response(JSON.stringify([entry("書")])),
+                { preconnect: globalThis.fetch.preconnect },
+            ),
+        )
+
+        try {
+            const result = await loadKanjiByLevels(["n4"])
+            expect(result).toEqual([entry("書")])
+            await new Promise(resolve => setTimeout(resolve, 0))
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+            expect(consoleErrorSpy.mock.calls[0]?.[0]).toBe("Kanji cache batch write failed")
+        } finally {
+            consoleErrorSpy.mockRestore()
             fetchSpy.mockRestore()
             idb.restore()
         }
