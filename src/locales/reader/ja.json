@@ -103,6 +103,7 @@
   "reader.analyzerFailed": "解析ツールを起動できませんでした。もう一度お試しください。",
   "reader.word.hideMatches": "他の辞書候補を隠す",
   "reader.language.options": "翻訳言語",
+  "reader.language.noMatches": "一致する言語がありません",
   "reader.detected": "自動検出",
   "reader.translation.errors.invalid_input": "1,000文字以内の日本語テキストを入力してください。",
   "reader.translation.errors.unsupported_language": "指定された翻訳先の言語には対応していません。",

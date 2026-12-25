@@ -376,4 +376,65 @@ test.describe('Text Analyzer', () => {
         expect(mobileLinkBox!.y).toBeGreaterThanOrEqual(sheetBox!.y)
         expect(mobileLinkBox!.y + mobileLinkBox!.height).toBeLessThanOrEqual(sheetBox!.y + sheetBox!.height)
     })
+
+    test('opens default language options on focus, shows empty state, and stays inside 320px and 390px viewports in Sentence and Lyrics views', async ({ page }) => {
+        const LYRICS = '桜の花が咲いた\n春の風が吹く\n新しい朝が来る'
+        const modes = [
+            { name: 'sentence', query: SENTENCE },
+            { name: 'lyrics', query: LYRICS },
+        ]
+        const widths = [390, 320]
+
+        for (const width of widths) {
+            await page.setViewportSize({ width, height: 844 })
+            for (const mode of modes) {
+                await page.goto(`/analyzer?q=${encodeURIComponent(mode.query)}`)
+                const combobox = page.getByRole('combobox', { name: 'Other language' })
+                await expect(combobox).toBeVisible({ timeout: 30_000 })
+
+                // Focusing with an empty query immediately opens up to 8 default supported languages.
+                await combobox.click()
+                const listbox = page.getByRole('listbox', { name: 'Translation languages' })
+                await expect(listbox).toBeVisible()
+                const optionCount = await listbox.getByRole('option').count()
+                expect(optionCount).toBeGreaterThan(0)
+                expect(optionCount).toBeLessThanOrEqual(8)
+
+                // Dropdown stays completely inside the viewport with zero horizontal overflow.
+                const box = await listbox.boundingBox()
+                expect(box).not.toBeNull()
+                expect(box!.x).toBeGreaterThanOrEqual(0)
+                expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+                const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+                expect(overflow).toBeLessThanOrEqual(0)
+
+                // Unmatched query keeps the dropdown open with the muted empty-state message and clears active option.
+                await combobox.fill('klingon')
+                await expect(listbox).toHaveCount(0)
+                const emptyMsg = page.getByText('No matching languages')
+                await expect(emptyMsg).toBeVisible()
+                await expect(combobox).toHaveAttribute('aria-expanded', 'false')
+
+                const emptyBox = await emptyMsg.locator('..').boundingBox()
+                expect(emptyBox).not.toBeNull()
+                expect(emptyBox!.x).toBeGreaterThanOrEqual(0)
+                expect(emptyBox!.x + emptyBox!.width).toBeLessThanOrEqual(width)
+
+                // Selecting a language via Enter saves it, closes the menu, retains focus, and typing reopens suggestions.
+                await combobox.fill('espanol')
+                await expect(listbox).toBeVisible()
+                await expect(listbox.getByRole('option').first()).toContainText('Español')
+                await page.keyboard.press('Enter')
+                await expect(listbox).toHaveCount(0)
+                await expect(combobox).toBeFocused()
+
+                await page.keyboard.type('fr')
+                await expect(listbox).toBeVisible()
+                await expect(listbox.getByRole('option').first()).toContainText('Français')
+                await page.keyboard.press('Escape')
+                await expect(listbox).toHaveCount(0)
+                await expect(combobox).toBeFocused()
+            }
+        }
+    })
 })
