@@ -54,6 +54,7 @@ export const LanguagePicker = memo(function LanguagePicker({
   const [active, setActive] = useState(0)
   const [alignRight, setAlignRight] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const isComposingRef = useRef(false)
   const listId = useId()
   const indexedLanguages = useMemo(() => indexLanguages(languages), [languages])
   const trimmedQuery = query.trim()
@@ -132,7 +133,16 @@ export const LanguagePicker = memo(function LanguagePicker({
               setActive(0)
             }
           }}
-          onBlur={() => setEditing(false)}
+          onBlur={() => {
+            isComposingRef.current = false
+            setEditing(false)
+          }}
+          onCompositionStart={() => {
+            isComposingRef.current = true
+          }}
+          onCompositionEnd={() => {
+            isComposingRef.current = false
+          }}
           onChange={(e) => {
             const prevDisplay = choice.mode === 'custom' ? nativeName(choice.lang) : ''
             const raw = e.target.value
@@ -142,6 +152,7 @@ export const LanguagePicker = memo(function LanguagePicker({
             setActive(0)
           }}
           onKeyDown={(e) => {
+            if (isComposingRef.current || e.nativeEvent.isComposing || e.key === 'Process' || e.keyCode === 229) return
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               if (!editing) {

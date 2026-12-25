@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it, mock } from "bun:test"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
 import { LanguagePicker, targetOf, type LanguageChoice } from "../components/LanguagePicker"
@@ -280,5 +280,57 @@ describe("LanguagePicker", () => {
     expect(input.value).toBe("f")
     fireEvent.change(input, { target: { value: "fr" } })
     expect(screen.getByRole("option", { name: /French/i })).toBeInTheDocument()
+  })
+
+  it("ignores Enter, Arrow navigation, and Escape during IME composition without changing the language or closing the menu", () => {
+    const onChoice = mock()
+    render(
+      <I18nProvider initialLang="ja">
+        <LanguagePicker
+          languages={FALLBACK_LANGUAGES}
+          detected="EN-US"
+          choice={{ mode: "auto" }}
+          onChoice={onChoice}
+        />
+      </I18nProvider>
+    )
+
+    const input = screen.getByRole("combobox", { name: "その他の言語" })
+    fireEvent.focus(input)
+    const options = screen.getAllByRole("option")
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+
+    // Standard IME composition flag on keydown (e.g., confirming Japanese text with Enter).
+    fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true })
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "ArrowUp", isComposing: true })
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    expect(input).toHaveAttribute("aria-expanded", "true")
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true })
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+
+    // Composition lifecycle events and legacy keyCode 229 (WebKit/Safari IME confirmation).
+    fireEvent.compositionStart(input)
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    fireEvent.compositionEnd(input)
+
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+
+    // Once composition has ended, navigation and Enter selection work normally.
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(options[1]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(onChoice).toHaveBeenCalledWith({ mode: "custom", lang: FALLBACK_LANGUAGES[1]!.code })
+    expect(screen.queryByRole("listbox")).toBeNull()
   })
 })
