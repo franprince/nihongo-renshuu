@@ -219,4 +219,29 @@ describe("useSessionProgress syncDeckReview", () => {
         expect(result.current.sessionComplete).toBe(true)
         expect(result.current.sessionId).toBe(deckSessionId)
     })
+
+    it("uses reviewDeck.exitReview for deck reviews and infinite-mode returns, while keeping sessionRestart for standard and session mistake reviews", () => {
+        const { result: sessionHook } = renderSession(1, "session")
+        expect(sessionHook.current.sessionSummaryProps.restartLabel).toBe("sessionRestart")
+
+        // Mistake review started from session mode keeps sessionRestart
+        answer(sessionHook, false, "m1")
+        act(() => sessionHook.current.sessionSummaryProps.onReview())
+        expect(sessionHook.current.reviewSource).toBe("mistakes")
+        expect(sessionHook.current.sessionSummaryProps.restartLabel).toBe("sessionRestart")
+
+        // Deck review in session mode uses reviewDeck.exitReview
+        act(() => sessionHook.current.startReviewWith(["d1"], "deck", "saved"))
+        expect(sessionHook.current.reviewSource).toBe("deck")
+        expect(sessionHook.current.sessionSummaryProps.restartLabel).toBe("reviewDeck.exitReview")
+
+        // Deck review and chained mistake review in saved infinite mode use reviewDeck.exitReview
+        const { result: infiniteHook } = renderSession(10, "infinite")
+        act(() => infiniteHook.current.startReviewWith(["d1"], "deck", "saved"))
+        expect(infiniteHook.current.sessionSummaryProps.restartLabel).toBe("reviewDeck.exitReview")
+        answer(infiniteHook, false, "d1")
+        act(() => infiniteHook.current.sessionSummaryProps.onReview())
+        expect(infiniteHook.current.reviewSource).toBe("mistakes")
+        expect(infiniteHook.current.sessionSummaryProps.restartLabel).toBe("reviewDeck.exitReview")
+    })
 })

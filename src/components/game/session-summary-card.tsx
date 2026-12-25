@@ -11,9 +11,9 @@ interface SessionSummaryCardProps {
   targetCount: number
   accuracy: number
   onRestart: () => void
-  onSwitchToInfinite: () => void
+  onSwitchToInfinite?: () => void
   restartLabel: string
-  switchLabel: string
+  switchLabel?: string
   missedCount?: number
   onReview?: () => void
   incorrectChars?: Map<string, { count: number; romaji: string }>
@@ -63,7 +63,9 @@ export function SessionSummaryCard({
     <div className="flex flex-wrap gap-3">
       {missedCount > 0 && onReview && <Button className="min-h-11" onClick={onReview}>{t("practice.review")}</Button>}
       <Button className="min-h-11" variant={missedCount ? "outline" : "default"} onClick={onRestart}>{restartLabel}</Button>
-      <Button className="min-h-11" variant="ghost" onClick={onSwitchToInfinite}>{switchLabel}</Button>
+      {onSwitchToInfinite && switchLabel && (
+        <Button className="min-h-11" variant="ghost" onClick={onSwitchToInfinite}>{switchLabel}</Button>
+      )}
     </div>
   </section>
 }

@@ -22,7 +22,7 @@ export function SessionProgress({ answeredCount, targetCount, playMode, sessionC
     : t("practice.questionProgress").replace("{current}", String(answeredCount)).replace("{total}", String(targetCount))
   return <div data-testid="session-progress" className="session-progress flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
     <span className="whitespace-nowrap text-xs font-bold text-foreground">{label}</span>
-    {reviewing && (
+    {reviewing && !sessionComplete && (
       <span className="min-w-0 break-words text-xs font-medium text-primary">
         {t(reviewSource === "deck" ? getReviewingDeckBadgeKey(reviewItemSource) : "practice.reviewing")}
       </span>

@@ -160,4 +160,40 @@ describe("SessionProgress", () => {
     expect(infiniteLabel.className).toContain("ml-auto")
     expect(infiniteLabel.className).not.toContain("whitespace-nowrap")
   })
+
+  it("hides the active reviewing badge once the review session completes", () => {
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={1}
+          targetCount={2}
+          playMode="session"
+          sessionComplete={false}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="saved"
+        />
+      </I18nProvider>,
+    )
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing saved")
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <SessionProgress
+          answeredCount={2}
+          targetCount={2}
+          playMode="session"
+          sessionComplete={true}
+          reviewing
+          reviewSource="deck"
+          reviewItemSource="saved"
+        />
+      </I18nProvider>,
+    )
+    const progress = screen.getByTestId("session-progress")
+    expect(progress.textContent).toContain("2 questions completed")
+    expect(progress.textContent).not.toContain("Reviewing saved")
+    expect(progress.textContent).not.toContain("Reviewing deck")
+    expect(progress.textContent).not.toContain("Reviewing missed")
+  })
 })
