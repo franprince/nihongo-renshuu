@@ -172,6 +172,53 @@ describe('Kana IME behavior in English and Romaji modes', () => {
     expect(textarea.value).toBe('猫')
   })
 
+  it('invalidates an in-flight conversion when switching to English so a late resolution does not overwrite edited text or reopen candidates after re-enabling IME', async () => {
+    const deps = mockReaderDependencies()
+    let resolveConversion: ((phrases: Array<{ reading: string; candidates: string[] }>) => void) | undefined
+    deps.convertKana.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveConversion = resolve
+        }),
+    )
+    const user = userEvent.setup()
+
+    renderReader()
+
+    const imeButton = screen.getByRole('button', { name: en['reader.ime.label'] })
+    const textarea = screen.getByLabelText(en['reader.inputLabel']) as HTMLTextAreaElement
+
+    await user.click(imeButton)
+    await user.type(textarea, 'neko')
+    expect(textarea.value).toBe('ねこ')
+
+    // Start an in-flight conversion that stays pending.
+    await user.keyboard(' ')
+    expect(deps.convertKana).toHaveBeenCalledWith('ねこ')
+    expect(resolveConversion).toBeDefined()
+
+    // Switch to English without triggering blur on the textarea.
+    fireEvent.click(screen.getByRole('radio', { name: /^English$/i }))
+    expect(imeButton).toHaveAttribute('aria-pressed', 'false')
+
+    // Edit the text while IME is off in English mode.
+    await user.type(textarea, ' cat')
+    expect(textarea.value).toBe('ねこ cat')
+
+    // Re-enable Kana IME before the stale conversion resolves.
+    await user.click(imeButton)
+    expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+
+    // Resolve the stale conversion promise; it must be ignored.
+    await act(async () => {
+      resolveConversion?.([{ reading: 'ねこ', candidates: ['猫', 'ねこ'] }])
+      await Promise.resolve()
+    })
+
+    expect(textarea.value).toBe('ねこ cat')
+    expect(screen.queryByRole('listbox', { name: en['reader.ime.conversions'] })).toBeNull()
+  })
+
   it('keeps Kana IME off across reload after switching to English or Romaji', async () => {
     mockReaderDependencies()
     const user = userEvent.setup()
