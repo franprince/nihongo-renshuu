@@ -3,7 +3,7 @@ import type { AcquisitionState, DatasetLanguage, StoredWordsetEnvelope, WordsetE
 import { ConsentRequired, wordsetFailure as failure, WordsetError } from "./errors"
 import { resolveWordsetTierMetadata } from "./manifest"
 import { normalizeLang, isMobileDevice, isSaveDataEnabled, recordConfirmation } from "./policy"
-import { createWordsetEnvelope, indexedDbStorage, isStoredWordsetEnvelope } from "./storage"
+import { createWordsetEnvelope, hasValidEnvelopeShape, indexedDbStorage, isStoredWordsetEnvelope } from "./storage"
 import { downloadWordsetWithEnvelope, fetchWordsetManifest } from "./transport"
 import { validateWordset } from "./validation"
 import { defaultWordsetDecoder, type WordsetDecoder } from "./worker-client"
@@ -12,6 +12,30 @@ const checkAbort = (signal?: AbortSignal) => { signal?.throwIfAborted() }
 const downloadingPercent = (received: number, total: number | null) =>
   total && total > 0 ? Math.max(0, Math.min(99, Math.floor((received / total) * 100))) : 0
 const DEFAULT_MANIFEST_CACHE_TTL_MS = 30_000
+
+function areBytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true
+  const { byteLength } = a
+  if (byteLength !== b.byteLength) return false
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const wordCount = Math.floor(byteLength / 4)
+    if (wordCount > 0) {
+      const aWords = new Uint32Array(a.buffer, a.byteOffset, wordCount)
+      const bWords = new Uint32Array(b.buffer, b.byteOffset, wordCount)
+      for (let i = 0; i < wordCount; i++) {
+        if (aWords[i] !== bWords[i]) return false
+      }
+    }
+    for (let i = wordCount * 4; i < byteLength; i++) {
+      if (a[i] !== b[i]) return false
+    }
+    return true
+  }
+  for (let i = 0; i < byteLength; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
 
 type Options = { consent?: boolean; signal?: AbortSignal; verifyCache?: boolean; tier?: WordsetTier }
 type SharedOperation<T> = { controller: AbortController; promise: Promise<T>; users: number }
@@ -243,13 +267,40 @@ export class WordsetAcquisition {
       this.publish({ lang, status: "ready", persistence: "durable" })
     })
   }
-  private persistValidated(lang: DatasetLanguage, data: WordSets, envelope: StoredWordsetEnvelope, signal?: AbortSignal): Promise<WordSets> {
+  private async verifyMobilePersistence(lang: DatasetLanguage, envelope: StoredWordsetEnvelope, signal?: AbortSignal): Promise<void> {
+    let saved: unknown
+    try { saved = await this.deps.storage.read(lang) }
+    catch (error) { checkAbort(signal); throw failure(error, "storage") }
+    checkAbort(signal)
+    if (
+      !hasValidEnvelopeShape(saved) ||
+      saved.format !== envelope.format ||
+      saved.version !== envelope.version ||
+      saved.assetChecksum !== envelope.assetChecksum ||
+      saved.bytes.byteLength !== envelope.bytes.byteLength ||
+      !areBytesEqual(saved.bytes, envelope.bytes)
+    ) {
+      this.memory.delete(lang)
+      this.confirm(lang, false)
+      throw new WordsetError("storage")
+    }
+  }
+  private persistValidated(
+    lang: DatasetLanguage,
+    data: WordSets,
+    envelope: StoredWordsetEnvelope,
+    signal?: AbortSignal,
+    verifyReadBack = false,
+  ): Promise<WordSets> {
     const generation = this.nextWriteGeneration(lang)
     return this.enqueueWrite(lang, async () => {
       checkAbort(signal)
       try { await this.deps.storage.write(lang, envelope, signal) }
       catch (error) { throw failure(error, "storage") }
       checkAbort(signal)
+      if (verifyReadBack) {
+        await this.verifyMobilePersistence(lang, envelope, signal)
+      }
       if (this.writeGenerations.get(lang) === generation) {
         this.confirm(lang, true)
         this.memory.set(lang, data)
@@ -388,7 +439,7 @@ export class WordsetAcquisition {
       const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: mobileTier }
       if (requiresConsent) {
         publish({ lang, status: "persisting" })
-        await this.persistValidated(lang, data, tieredEnvelope, signal)
+        await this.persistValidated(lang, data, tieredEnvelope, signal, true)
         publish({ lang, status: "ready", persistence: "durable" })
         return data
       }

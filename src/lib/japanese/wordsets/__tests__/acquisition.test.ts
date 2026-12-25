@@ -268,6 +268,78 @@ describe("acquisition lifecycle", () => {
     expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
     expect(h.storage.read).toHaveBeenCalledTimes(1)
   })
+  test("mobile Save-Data acquire reads back after commit and rejects when write omits saving without confirming", async () => {
+    const h = harness(true, undefined, true)
+    h.storage.write = mock(async () => {})
+    await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+  })
+  test.each([
+    ["non-object record", () => "corrupt"],
+    ["mismatched format", (data: StoredWordsetEnvelope) => ({ ...data, format: "legacy" })],
+    ["legacy format on binary bytes", (data: StoredWordsetEnvelope) => ({ ...data, format: LEGACY_STORED_WORDSET_FORMAT })],
+    ["mismatched version", (data: StoredWordsetEnvelope) => ({ ...data, version: data.version + 1 })],
+    ["mismatched checksum", (data: StoredWordsetEnvelope) => ({ ...data, assetChecksum: "0".repeat(64) })],
+    ["mismatched byte length", (data: StoredWordsetEnvelope) => ({ ...data, bytes: data.bytes.slice(0, data.bytes.byteLength - 1) })],
+    ["same-size altered bytes", (data: StoredWordsetEnvelope) => {
+      const altered = new Uint8Array(data.bytes)
+      altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
+      return { ...data, bytes: altered }
+    }],
+    ["empty bytes", (data: StoredWordsetEnvelope) => ({ ...data, bytes: new Uint8Array(0) })],
+    ["non-Uint8Array bytes", (data: StoredWordsetEnvelope) => ({ ...data, bytes: "not-bytes" })],
+  ] as const)("mobile Save-Data read-back rejects %s with storage error without confirming", async (_label, mutate) => {
+    const h = harness(true, undefined, true)
+    h.storage.write = mock(async (lang, data) => {
+      h.entries.set(lang, mutate(data as StoredWordsetEnvelope))
+    })
+    await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+  })
+  test("mobile full-tier consent acquire reads back after commit and rejects altered bytes without confirming", async () => {
+    const h = harness(true, undefined, false)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[0] = (altered[0]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.acquire("en", { consent: true, tier: "full" })).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+  })
+  test("mobile Save-Data acquire confirms only after commit and matching read-back", async () => {
+    const h = harness(true, undefined, true)
+    const readBackGate = deferred<unknown>()
+    let readCalls = 0
+    h.storage.read = mock(async lang => {
+      readCalls += 1
+      if (readCalls === 1) return h.entries.get(lang)
+      return readBackGate.promise
+    })
+
+    let settled = false
+    const pending = h.service.acquire("en", { consent: true }).then(value => {
+      settled = true
+      return value
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(readCalls).toBe(2)
+    expect(settled).toBe(false)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    readBackGate.resolve(h.entries.get("en"))
+    expect(await pending).toMatchObject(dataset())
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
   test("cold start with Save-Data on mobile issues zero network requests before consent is granted", async () => {
     const h = harness(true, undefined, true)
     await expect(h.service.acquire("en")).rejects.toBeInstanceOf(ConsentRequired)
