@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, spyOn } from 'bun:test'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
+import { resetReaderDataHashForTests, setReaderDataHash } from '../lib/data-url'
 import {
   getGlossBoundaryIndices,
   type DictionaryDecodeWorkerRequest,
@@ -196,12 +199,14 @@ class StreamingFakeWorker {
 }
 
 describe('dictionary worker batched streaming', () => {
-  const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
-  const glossCommonJson = readFileSync('public/reader/data/gloss-common.json', 'utf8')
+  const readerDataDir = resolveReaderDataDir()
+  const commonRaw = JSON.parse(readFileSync(join(readerDataDir, 'words-common.json'), 'utf8')) as RawWord[]
+  const glossCommonJson = readFileSync(join(readerDataDir, 'gloss-common.json'), 'utf8')
   const glossCommonParsed = JSON.parse(glossCommonJson) as { source: string; glosses: PreNormalizedWordGlosses[] }
 
   afterEach(() => {
     StreamingFakeWorker.instances = []
+    resetReaderDataHashForTests()
   })
 
   it('streams words-common.json and gloss-common.json in batches with exact Word.id, byForm, IME, kanji, and English search parity', async () => {
@@ -210,7 +215,7 @@ describe('dictionary worker batched streaming', () => {
     const prevFetch = globalThis.fetch
     const fetchedUrls: string[] = []
 
-    const { glossDigests } = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8'))
+    const { glossDigests } = JSON.parse(readFileSync(join(readerDataDir, 'meta.json'), 'utf8'))
     expect(glossCommonParsed.source).toBe(glossDigests.common)
     refDict.addWords(commonRaw)
 
@@ -820,26 +825,28 @@ describe('dictionary worker batched streaming', () => {
   })
 
   it('real dictionary-decode.worker.ts fetches, parses, and streams words-common.json and gloss-common.json in batches and surfaces HTTP/JSON/digest errors', async () => {
-    const wordsCommonBytes = readFileSync('public/reader/data/words-common.json')
-    const glossCommonBytes = readFileSync('public/reader/data/gloss-common.json')
+    const sampleHash = 'd5c9ddf26297121a'
+    setReaderDataHash(sampleHash)
+    const wordsCommonBytes = readFileSync(join(readerDataDir, 'words-common.json'))
+    const glossCommonBytes = readFileSync(join(readerDataDir, 'gloss-common.json'))
     const server = createServer((req, res) => {
       const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
-      if (pathname === '/reader/data/words-common.json') {
+      if (pathname === `/reader/data/${sampleHash}/words-common.json`) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(wordsCommonBytes)
         return
       }
-      if (pathname === '/reader/data/gloss-common.json') {
+      if (pathname === `/reader/data/${sampleHash}/gloss-common.json`) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(glossCommonBytes)
         return
       }
-      if (pathname === '/reader/data/bad-json.json') {
+      if (pathname === `/reader/data/${sampleHash}/bad-json.json`) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end('{invalid-json')
         return
       }
-      if (pathname === '/reader/data/not-array.json') {
+      if (pathname === `/reader/data/${sampleHash}/not-array.json`) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ not: 'an array' }))
         return
@@ -961,4 +968,91 @@ describe('dictionary worker batched streaming', () => {
       win.happyDOM?.setURL(prevHref)
     }
   }, 15_000)
+
+  it('resolves hashed /reader/data/<hash>/* URLs when hydrated and falls back to /reader/data/manifest.json when unhydrated', async () => {
+    const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
+    const prevHref = location.href
+    const prevFetch = globalThis.fetch
+    const seenUrls: string[] = []
+    const fetchedManifestUrls: string[] = []
+    win.happyDOM?.setURL('http://localhost/analyzer')
+
+    const makeCaptureWorker = () => {
+      const worker = {
+        onmessage: null as ((e: MessageEvent<DictionaryDecodeWorkerResponse>) => void) | null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(msg: DictionaryDecodeWorkerRequest) {
+          if (msg.type === 'load' || msg.type === 'loadGlosses') {
+            seenUrls.push(msg.url)
+            queueMicrotask(() => {
+              worker.onmessage?.({ data: { type: 'done', id: msg.id, total: 0 } } as MessageEvent<DictionaryDecodeWorkerResponse>)
+            })
+          }
+        },
+        terminate() {},
+      }
+      return worker as unknown as Worker
+    }
+
+    const createReadyWorker = () => {
+      const worker = makeCaptureWorker()
+      queueMicrotask(() => {
+        worker.onmessage?.({ data: { type: 'ready' } } as MessageEvent<DictionaryDecodeWorkerResponse>)
+      })
+      return worker
+    }
+
+    const decoder = createDictionaryWorkerDecoder({ createWorker: createReadyWorker, idleTimeoutMs: 0 })
+
+    try {
+      // Hydrated path: zero manifest fetch, hashed URLs for both words and glosses.
+      setReaderDataHash('1122334455667788')
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        fetchedManifestUrls.push(url)
+        return new Response('unexpected', { status: 500 })
+      }) as typeof fetch
+
+      await decoder.streamWords('words-common.json', { onBatch: async () => true })
+      await decoder.streamGlosses('gloss-common.json?v=abc', {
+        expectedSource: 'abc',
+        expectedCount: 0,
+        onBatch: () => true,
+      })
+
+      expect(fetchedManifestUrls).toHaveLength(0)
+      expect(seenUrls).toEqual([
+        'http://localhost/reader/data/1122334455667788/words-common.json',
+        'http://localhost/reader/data/1122334455667788/gloss-common.json?v=abc',
+      ])
+
+      // Unhydrated path: fetches /reader/data/manifest.json once and reuses resolved hash.
+      seenUrls.length = 0
+      resetReaderDataHashForTests()
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        fetchedManifestUrls.push(url)
+        return Response.json({ schemaVersion: 1, hash: '99aabbccddeeff00', basePath: '/reader/data/99aabbccddeeff00/' })
+      }) as typeof fetch
+
+      await decoder.streamWords('words-rest.json', { onBatch: async () => true })
+      await decoder.streamGlosses('gloss-rest.json', {
+        expectedSource: 'def',
+        expectedCount: 0,
+        onBatch: () => true,
+      })
+
+      expect(fetchedManifestUrls).toEqual(['http://localhost/reader/data/manifest.json'])
+      expect(seenUrls).toEqual([
+        'http://localhost/reader/data/99aabbccddeeff00/words-rest.json',
+        'http://localhost/reader/data/99aabbccddeeff00/gloss-rest.json',
+      ])
+    } finally {
+      decoder.terminate()
+      globalThis.fetch = prevFetch
+      resetReaderDataHashForTests()
+      win.happyDOM?.setURL(prevHref)
+    }
+  })
 })

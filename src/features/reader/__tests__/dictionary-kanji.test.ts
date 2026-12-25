@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
 import { afterEach, describe, expect, it } from 'bun:test'
 import type { RawWord, Word } from '../lib/dictionary'
 
@@ -39,7 +41,7 @@ function percentile(values: number[], p: number): number {
 }
 
 describe('wordsWithKanji lazy inverted index', () => {
-  const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+  const commonRaw = JSON.parse(readFileSync(join(resolveReaderDataDir(), 'words-common.json'), 'utf8')) as RawWord[]
   const commonWords = toWords(commonRaw)
 
   afterEach(() => {
@@ -240,7 +242,7 @@ const loadFreshDictionary = (tag: string): Promise<typeof import('../lib/diction
   import(`../lib/dictionary.ts?${tag}`)
 
 describe('wordsWithKanjiAsync and time-sliced kanji indexing', () => {
-  const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+  const commonRaw = JSON.parse(readFileSync(join(resolveReaderDataDir(), 'words-common.json'), 'utf8')) as RawWord[]
   const commonWords = toWords(commonRaw)
 
   it('matches wordsWithKanji and referenceWordsWithKanji identically across words-common.json and edge cases', async () => {

@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
+import { resolveReaderDataDir } from "../src/features/reader/lib/data-manifest.server"
 import { toHiragana } from "wanakana"
 import type { KanjiEntry } from "../src/types/japanese"
 
@@ -408,14 +409,15 @@ export async function buildKanjiSet(baseDir: string = process.cwd()): Promise<{
   versionUsed: string
   entries: KanjiEntry[]
 }> {
-  const readerKanjiPath = path.join(baseDir, "public", "reader", "data", "kanji.json")
+  const readerDataDir = resolveReaderDataDir(baseDir)
+  const readerKanjiPath = path.join(readerDataDir, "kanji.json")
   if (!fs.existsSync(readerKanjiPath)) {
     throw new Error(
       `Missing ${readerKanjiPath}. Run "bun run reader:data" before building kanji datasets.`,
     )
   }
 
-  const readerWordsCommonPath = path.join(baseDir, "public", "reader", "data", "words-common.json")
+  const readerWordsCommonPath = path.join(readerDataDir, "words-common.json")
   const dataDir = path.join(baseDir, "data")
   const n3Path = path.join(dataDir, "kanji-jlpt-n3.json")
   const spanishGlossesPath = path.join(dataDir, "kanji-glosses-es.json")

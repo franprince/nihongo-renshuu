@@ -8,6 +8,7 @@ import {
     type ReaderWordTuple,
 } from "../../../../../scripts/build-kanjiset"
 import { isValidKanjiEntry } from "@/lib/review-deck"
+import { resolveReaderDataDir } from "@/features/reader/lib/data-manifest.server"
 import type { KanjiEntry } from "@/types/japanese"
 
 const ROOT = path.resolve(import.meta.dir, "../../../../..")
@@ -18,8 +19,9 @@ function readJson<T>(relativePath: string): T {
     return JSON.parse(readFileSync(path.join(ROOT, relativePath), "utf8")) as T
 }
 
-const readerKanji = readJson<ReaderKanjiTuple[]>("public/reader/data/kanji.json")
-const readerWordsCommon = readJson<ReaderWordTuple[]>("public/reader/data/words-common.json")
+const readerDataDir = resolveReaderDataDir(ROOT)
+const readerKanji = JSON.parse(readFileSync(path.join(readerDataDir, "kanji.json"), "utf8")) as ReaderKanjiTuple[]
+const readerWordsCommon = JSON.parse(readFileSync(path.join(readerDataDir, "words-common.json"), "utf8")) as ReaderWordTuple[]
 const kanjiOverrides = readJson<Record<string, KanjiOverride>>("data/kanji-overrides.json")
 const joyoSet = new Set(readerKanji.map(entry => entry[0]))
 const authoritativeN5Set = new Set(

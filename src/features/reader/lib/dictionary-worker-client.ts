@@ -1,5 +1,10 @@
 /** Worker client for off-thread reader dictionary JSON parsing with pull-based batched streaming and fallback. */
 import {
+  buildReaderDataPath,
+  getConfiguredReaderDataHash,
+  resolveReaderDataHash,
+} from './data-url'
+import {
   DEFAULT_DICTIONARY_BATCH_SIZE,
   type DictionaryDecodeWorkerRequest,
   type DictionaryDecodeWorkerResponse,
@@ -23,8 +28,8 @@ export const canUseDefaultBrowserWorker = (): boolean =>
   typeof window !== 'undefined' &&
   !('happyDOM' in window)
 
-function resolveDictionaryUrl(file: string): string {
-  const path = `/reader/data/${file}`
+function resolveDictionaryUrl(file: string, hash?: string): string {
+  const path = buildReaderDataPath(file, hash)
   if (typeof location !== 'undefined' && location.href) {
     try {
       return new URL(path, location.href).href
@@ -469,26 +474,42 @@ export function createDictionaryWorkerDecoder(
 
   return {
     streamWords(file: string, handlers: DictionaryStreamHandlers): Promise<DictionaryStreamResult> {
-      const url = resolveDictionaryUrl(file)
-      return startStream(handlers.signal, (id, base) => ({
-        entry: { ...base, kind: 'words', onBatch: handlers.onBatch },
-        request: { type: 'load', id, url, batchSize },
-      }))
+      if (handlers.signal?.aborted) {
+        return Promise.resolve({ usedWorker: true, count: 0, cancelled: true })
+      }
+      const startWithHash = (hash?: string) => {
+        const url = resolveDictionaryUrl(file, hash)
+        return startStream(handlers.signal, (id, base) => ({
+          entry: { ...base, kind: 'words', onBatch: handlers.onBatch },
+          request: { type: 'load', id, url, batchSize },
+        }))
+      }
+      const configuredHash = getConfiguredReaderDataHash()
+      if (configuredHash) return startWithHash(configuredHash)
+      return resolveReaderDataHash().then(startWithHash)
     },
 
     streamGlosses(file: string, handlers: GlossStreamHandlers): Promise<DictionaryStreamResult> {
-      const url = resolveDictionaryUrl(file)
-      return startStream(handlers.signal, (id, base) => ({
-        entry: { ...base, kind: 'glosses', onMeta: handlers.onMeta, onBatch: handlers.onBatch },
-        request: {
-          type: 'loadGlosses',
-          id,
-          url,
-          expectedSource: handlers.expectedSource,
-          expectedCount: handlers.expectedCount,
-          batchSize,
-        },
-      }))
+      if (handlers.signal?.aborted) {
+        return Promise.resolve({ usedWorker: true, count: 0, cancelled: true })
+      }
+      const startWithHash = (hash?: string) => {
+        const url = resolveDictionaryUrl(file, hash)
+        return startStream(handlers.signal, (id, base) => ({
+          entry: { ...base, kind: 'glosses', onMeta: handlers.onMeta, onBatch: handlers.onBatch },
+          request: {
+            type: 'loadGlosses',
+            id,
+            url,
+            expectedSource: handlers.expectedSource,
+            expectedCount: handlers.expectedCount,
+            batchSize,
+          },
+        }))
+      }
+      const configuredHash = getConfiguredReaderDataHash()
+      if (configuredHash) return startWithHash(configuredHash)
+      return resolveReaderDataHash().then(startWithHash)
     },
 
     cancelAll() {
