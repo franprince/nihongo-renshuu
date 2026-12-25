@@ -1,3 +1,16 @@
+## [3.32.2](https://github.com/franprince/nihongo-renshuu/compare/v3.32.1...v3.32.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **a11y:** remove aria-pressed from ReviewDeckSaveButton ([#393](https://github.com/franprince/nihongo-renshuu/issues/393)) ([61ec521](https://github.com/franprince/nihongo-renshuu/commit/61ec5211e6bf7022eef650617b07341fe51ae18a))
+
+
+### Performance Improvements
+
+* **fonts:** unify remaining dynamic kanji surfaces on Klee One ([#398](https://github.com/franprince/nihongo-renshuu/issues/398)) ([fd22c97](https://github.com/franprince/nihongo-renshuu/commit/fd22c97614526b5d03f7cd9ce4befb89c4164694))
+* **reader:** coalesce IME scroll listeners and memoize JapaneseTextarea ([#396](https://github.com/franprince/nihongo-renshuu/issues/396)) ([8bb388f](https://github.com/franprince/nihongo-renshuu/commit/8bb388fd24b7278e7ec71cd8ea5fe522a02f20d1))
+
 ## [3.32.1](https://github.com/franprince/nihongo-renshuu/compare/v3.32.0...v3.32.1) (2026-12-24)
 
 
