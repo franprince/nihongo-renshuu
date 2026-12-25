@@ -37,69 +37,83 @@ function waitForAck(stream: ActiveStream): Promise<void> {
   })
 }
 
-async function handleLoad(request: Extract<DictionaryDecodeWorkerRequest, { type: 'load' }>): Promise<void> {
-  const stream: ActiveStream = {
-    controller: new AbortController(),
-    cancelled: false,
+async function streamBatches<T>(
+  stream: ActiveStream,
+  items: T[],
+  batchSize: number | undefined,
+  buildMessage: (batch: T[], offset: number) => DictionaryDecodeWorkerResponse,
+): Promise<boolean> {
+  const size = normalizeBatchSize(batchSize)
+  for (let offset = 0; offset < items.length; offset += size) {
+    if (stream.cancelled) return false
+    const batch = items.slice(offset, offset + size)
+    workerScope.postMessage(buildMessage(batch, offset))
+    await waitForAck(stream)
+    if (stream.cancelled) return false
   }
-  activeStreams.set(request.id, stream)
-
-  try {
-    const response = await fetch(request.url, { signal: stream.controller.signal })
-    if (stream.cancelled) return
-    if (!response.ok) {
-      const filename = request.url.split('/').pop() || request.url
-      throw new Error(`Could not load ${filename} (${response.status})`)
-    }
-
-    const parsed: unknown = await response.json()
-    if (stream.cancelled) return
-    if (!Array.isArray(parsed)) {
-      throw new Error('Invalid dictionary payload: expected JSON array')
-    }
-
-    const words = parsed as RawWord[]
-    const batchSize = normalizeBatchSize(request.batchSize)
-    for (let offset = 0; offset < words.length; offset += batchSize) {
-      if (stream.cancelled) return
-      const batch = words.slice(offset, offset + batchSize)
-      workerScope.postMessage({ type: 'batch', id: request.id, words: batch })
-      await waitForAck(stream)
-      if (stream.cancelled) return
-    }
-
-    workerScope.postMessage({ type: 'done', id: request.id, total: words.length })
-  } catch (err) {
-    if (stream.cancelled) return
-    const message = err instanceof Error ? err.message : String(err)
-    workerScope.postMessage({ type: 'error', id: request.id, message })
-  } finally {
-    stream.resolveAck = undefined
-    if (activeStreams.get(request.id) === stream) {
-      activeStreams.delete(request.id)
-    }
-  }
+  return !stream.cancelled
 }
 
-async function handleLoadGlosses(
-  request: Extract<DictionaryDecodeWorkerRequest, { type: 'loadGlosses' }>,
+async function runJsonStream(
+  id: number,
+  url: string,
+  stripQuery: boolean,
+  onParsed: (parsed: unknown, stream: ActiveStream) => Promise<number | undefined>,
 ): Promise<void> {
   const stream: ActiveStream = {
     controller: new AbortController(),
     cancelled: false,
   }
-  activeStreams.set(request.id, stream)
+  activeStreams.set(id, stream)
 
   try {
-    const response = await fetch(request.url, { signal: stream.controller.signal })
+    const response = await fetch(url, { signal: stream.controller.signal })
     if (stream.cancelled) return
     if (!response.ok) {
-      const filename = request.url.split('?')[0]?.split('/').pop() || request.url
+      const pathPart = stripQuery ? url.split('?')[0] : url
+      const filename = pathPart?.split('/').pop() || url
       throw new Error(`Could not load ${filename} (${response.status})`)
     }
 
     const parsed: unknown = await response.json()
     if (stream.cancelled) return
+
+    const total = await onParsed(parsed, stream)
+    if (stream.cancelled || total === undefined) return
+
+    workerScope.postMessage({ type: 'done', id, total })
+  } catch (err) {
+    if (stream.cancelled) return
+    const message = err instanceof Error ? err.message : String(err)
+    workerScope.postMessage({ type: 'error', id, message })
+  } finally {
+    stream.resolveAck = undefined
+    if (activeStreams.get(id) === stream) {
+      activeStreams.delete(id)
+    }
+  }
+}
+
+async function handleLoad(request: Extract<DictionaryDecodeWorkerRequest, { type: 'load' }>): Promise<void> {
+  await runJsonStream(request.id, request.url, false, async (parsed, stream) => {
+    if (!Array.isArray(parsed)) {
+      throw new Error('Invalid dictionary payload: expected JSON array')
+    }
+
+    const words = parsed as RawWord[]
+    const completed = await streamBatches(stream, words, request.batchSize, (batch) => ({
+      type: 'batch',
+      id: request.id,
+      words: batch,
+    }))
+    return completed ? words.length : undefined
+  })
+}
+
+async function handleLoadGlosses(
+  request: Extract<DictionaryDecodeWorkerRequest, { type: 'loadGlosses' }>,
+): Promise<void> {
+  await runJsonStream(request.id, request.url, true, async (parsed, stream) => {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('Invalid gloss payload: expected JSON object')
     }
@@ -123,34 +137,17 @@ async function handleLoadGlosses(
       samples,
     })
     await waitForAck(stream)
-    if (stream.cancelled) return
+    if (stream.cancelled) return undefined
 
     const typedGlosses = glosses as PreNormalizedWordGlosses[]
-    const batchSize = normalizeBatchSize(request.batchSize)
-    for (let offset = 0; offset < typedGlosses.length; offset += batchSize) {
-      if (stream.cancelled) return
-      const batch = typedGlosses.slice(offset, offset + batchSize)
-      workerScope.postMessage({
-        type: 'glossBatch',
-        id: request.id,
-        offset,
-        glosses: batch,
-      })
-      await waitForAck(stream)
-      if (stream.cancelled) return
-    }
-
-    workerScope.postMessage({ type: 'done', id: request.id, total: typedGlosses.length })
-  } catch (err) {
-    if (stream.cancelled) return
-    const message = err instanceof Error ? err.message : String(err)
-    workerScope.postMessage({ type: 'error', id: request.id, message })
-  } finally {
-    stream.resolveAck = undefined
-    if (activeStreams.get(request.id) === stream) {
-      activeStreams.delete(request.id)
-    }
-  }
+    const completed = await streamBatches(stream, typedGlosses, request.batchSize, (batch, offset) => ({
+      type: 'glossBatch',
+      id: request.id,
+      offset,
+      glosses: batch,
+    }))
+    return completed ? typedGlosses.length : undefined
+  })
 }
 
 workerScope.onmessage = (event: MessageEvent<DictionaryDecodeWorkerRequest>) => {

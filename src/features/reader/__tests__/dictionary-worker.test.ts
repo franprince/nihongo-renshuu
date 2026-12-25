@@ -961,4 +961,79 @@ describe('dictionary worker batched streaming', () => {
       win.happyDOM?.setURL(prevHref)
     }
   }, 15_000)
+
+  it('cancels stream, removes abort listener, and rejects once when onBatch or onMeta throws', async () => {
+    const sampleWords: RawWord[] = [makeWord('記憶', 'きおく', ['memory'])]
+    const digest = createHash('sha256')
+      .update(JSON.stringify(sampleWords.map((w) => w[2].map((s) => s[1]))))
+      .digest('hex')
+
+    let fakeWorker: StreamingFakeWorker | undefined
+    const decoder = createDictionaryWorkerDecoder({
+      batchSize: 1,
+      idleTimeoutMs: 0,
+      createWorker: () => {
+        fakeWorker = new StreamingFakeWorker(
+          { 'words-common.json': sampleWords },
+          {
+            glossPayloads: {
+              'gloss-common.json': { source: digest, glosses: [[['memory']]] },
+            },
+          },
+        )
+        return fakeWorker as unknown as Worker
+      },
+    })
+
+    try {
+      const wordsController = new AbortController()
+      const removeWordsAbortSpy = spyOn(wordsController.signal, 'removeEventListener')
+      let wordsRejections = 0
+
+      await decoder
+        .streamWords('words-common.json', {
+          signal: wordsController.signal,
+          onBatch: async () => {
+            throw new Error('onBatch exploded')
+          },
+        })
+        .catch((err: unknown) => {
+          wordsRejections++
+          expect(err).toBeInstanceOf(Error)
+          expect((err as Error).message).toBe('onBatch exploded')
+        })
+
+      expect(wordsRejections).toBe(1)
+      expect(removeWordsAbortSpy).toHaveBeenCalledTimes(1)
+      expect(fakeWorker?.sent.filter((m) => m.type === 'cancel')).toHaveLength(1)
+      expect(fakeWorker?.sent.filter((m) => m.type === 'ack')).toHaveLength(0)
+
+      const glossController = new AbortController()
+      const removeGlossAbortSpy = spyOn(glossController.signal, 'removeEventListener')
+      let glossRejections = 0
+
+      await decoder
+        .streamGlosses('gloss-common.json', {
+          expectedSource: digest,
+          expectedCount: 1,
+          signal: glossController.signal,
+          onMeta: async () => {
+            throw new Error('onMeta exploded')
+          },
+          onBatch: () => true,
+        })
+        .catch((err: unknown) => {
+          glossRejections++
+          expect(err).toBeInstanceOf(Error)
+          expect((err as Error).message).toBe('onMeta exploded')
+        })
+
+      expect(glossRejections).toBe(1)
+      expect(removeGlossAbortSpy).toHaveBeenCalledTimes(1)
+      expect(fakeWorker?.sent.filter((m) => m.type === 'cancel')).toHaveLength(2)
+      expect(fakeWorker?.sent.filter((m) => m.type === 'ack')).toHaveLength(0)
+    } finally {
+      decoder.terminate()
+    }
+  })
 })
