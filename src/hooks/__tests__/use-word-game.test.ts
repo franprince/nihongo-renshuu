@@ -169,16 +169,96 @@ describe("Words session integration", () => {
         act(() => { void result.current.game.loadNewWord() })
         await resolveWord()
         act(() => {
+            result.current.game.setUserInput("partial")
             result.current.game.skipWord()
             result.current.game.skipWord()
         })
         expect(result.current.session.answeredCount).toBe(2)
         expect(result.current.session.correctCount).toBe(1)
         expect(result.current.session.submittedCount).toBe(1)
+        expect(result.current.session.skippedCount).toBe(1)
         expect(result.current.session.answerAccuracy).toBe(100)
         expect(result.current.session.accuracy).toBe(50)
         expect(result.current.session.streak).toBe(0)
+        expect(result.current.game.userInput).toBe("")
+        expect(result.current.game.feedback).toBeNull()
+        expect(result.current.game.isLoading).toBe(true)
+        expect(resolvers).toHaveLength(3)
+        await resolveWord(2, "next-word")
+        expect(result.current.game.isLoading).toBe(false)
+        expect(result.current.game.feedback).toBeNull()
+        expect(result.current.game.userInput).toBe("")
+        expect(result.current.game.currentWord?.romaji).toBe("next-word")
+    })
+
+    it("completes the session and records the missed word when skipping the final prompt", async () => {
+        resolvers = []
+        const onQuestionMissed = mock()
+        const { result } = renderHook(() => {
+            const session = useSessionProgress({ basePoints: 1, defaultTargetCount: 1 })
+            const game = useWordGame({
+                mode: "hiragana", filter, gameType: "words",
+                disableNext: session.sessionComplete, suppressFocus: true, lang: "es",
+                sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent,
+                onQuestionMissed,
+            })
+            return { session, game }
+        })
+        await resolveWord(0, "final")
+        act(() => {
+            result.current.game.setUserInput("fin")
+            result.current.game.skipWord()
+        })
+        expect(result.current.session).toMatchObject({
+            answeredCount: 1,
+            skippedCount: 1,
+            correctCount: 0,
+            streak: 0,
+            sessionComplete: true,
+        })
+        expect(result.current.game.userInput).toBe("")
+        expect(onQuestionMissed).toHaveBeenCalledTimes(1)
+        expect(onQuestionMissed.mock.calls[0]![0].word.romaji).toBe("final")
+    })
+
+    it("holds final-question missed feedback on final skip until advancing to summary", async () => {
+        resolvers = []
+        const onQuestionMissed = mock()
+        const { result } = renderHook(() => {
+            const session = useSessionProgress({ basePoints: 1, defaultTargetCount: 1 })
+            const game = useWordGame({
+                mode: "hiragana", filter, gameType: "words",
+                disableNext: session.summaryOpen, suppressFocus: true, lang: "es",
+                sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent,
+                isFinalQuestion: session.isFinalQuestion,
+                awaitingSummary: session.awaitingSummary,
+                onViewSummary: session.openSummary,
+                onQuestionMissed,
+            })
+            return { session, game }
+        })
+        await resolveWord(0, "final")
+        act(() => {
+            result.current.game.setUserInput("fin")
+            result.current.game.skipWord()
+        })
+        expect(result.current.session).toMatchObject({
+            answeredCount: 1,
+            skippedCount: 1,
+            sessionComplete: true,
+            summaryOpen: false,
+            awaitingSummary: true,
+        })
         expect(result.current.game.feedback).toBe("incorrect")
+        expect(result.current.game.displayRomaji).toBe("final")
+        expect(result.current.game.userInput).toBe("")
+        expect(result.current.game.isLoading).toBe(false)
+        expect(resolvers).toHaveLength(1)
+        expect(onQuestionMissed).toHaveBeenCalledTimes(1)
+
+        await act(async () => { await result.current.game.loadNewWord() })
+        expect(result.current.session.summaryOpen).toBe(true)
+        expect(resolvers).toHaveLength(1)
     })
 
     for (const invalidate of ["skip", "next", "restart", "unmount"] as const) {
@@ -201,11 +281,11 @@ describe("Words session integration", () => {
                 })
                 await act(async () => { resolveDetection(incorrect) })
                 if (invalidate === "unmount") return
-                if (invalidate === "next" || invalidate === "restart") await resolveWord()
+                if (invalidate === "skip" || invalidate === "next" || invalidate === "restart") await resolveWord()
                 expect(result.current.session.answeredCount).toBe(invalidate === "skip" ? 1 : 0)
                 expect(result.current.game.incorrectChars.size).toBe(0)
                 expect(result.current.game.errorDetails).toBeNull()
-                expect(result.current.game.feedback).toBe(invalidate === "skip" ? "incorrect" : null)
+                expect(result.current.game.feedback).toBeNull()
             } finally {
                 validate.mockRestore()
             }

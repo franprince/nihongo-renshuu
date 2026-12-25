@@ -73,6 +73,7 @@ export function useWordGame({
     lang,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
     awaitingSummary = false,
     onViewSummary,
     onIncorrectCharsChange,
@@ -346,11 +347,16 @@ export function useWordGame({
     }, [currentWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
 
     const skipWord = useCallback(() => {
-        if (!currentWord || isLoading || !skipQuestion()) return
+        if (disableNext || !currentWord || isLoading || !skipQuestion()) return
         recordPracticeDemand()
         onQuestionMissed?.({ word: currentWord, options })
-        setDisplayRomaji(currentWord.romaji)
-    }, [currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options])
+        setUserInput("")
+        if (isFinalQuestion) {
+            setDisplayRomaji(currentWord.romaji)
+            return
+        }
+        void loadNewWord()
+    }, [disableNext, currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, isFinalQuestion, loadNewWord])
 
     
     const handleClear = useCallback(() => {
@@ -419,7 +425,7 @@ export function useWordGame({
         isVocabularyWord,
         userInput: loaded?.sessionId === sessionId ? userInput : "",
         setUserInput,
-        feedback,
+        feedback: isLoading ? null : feedback,
         noWordsAvailable,
         loadError: isLoading ? false : loadError,
         isLoading,
