@@ -1001,6 +1001,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
   }, [wide, shouldPreloadKanji])
   const folded = lyrics && !kanjiOpen
+  const showKanjiSidebar = Boolean(wide && panelKanji && !folded && !noMatches)
   useEffect(() => () => clearTimeout(pasteTimer.current), [])
   const showPasteFeedback = (message: string) => {
     clearTimeout(pasteTimer.current)
@@ -1331,7 +1332,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
 
       {hasResults && (
         <ActiveKanji value={wide ? panelKanji : undefined}>
-          <div className={`mt-8 grid items-start gap-6 ${folded || noMatches ? '' : 'lg:grid-cols-[minmax(0,1fr)_340px]'}`}>
+          <div className={`mt-8 grid items-start gap-6 ${showKanjiSidebar ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
             <div className="min-w-0">
               {result?.kind === 'analysis' && lyrics && (
                 <LyricsView
@@ -1355,7 +1356,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border pb-2.5">
                     <h2 id="reader-words" className="font-hand text-2xl font-semibold">{t('reader.words')}</h2>
                     {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[17px] text-primary">単語</span>}
-                    <KanjiHint wide={wide} />
+                    <KanjiHint wide={wide} panelOpen={showKanjiSidebar} />
                   </div>
                   <div className="grid gap-4 md:grid-cols-2">
                     {visibleWords.map(({ segment: s, key }) => (
@@ -1428,7 +1429,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               )}
             </div>
 
-            {wide && panelKanji && !folded && !noMatches && (
+            {showKanjiSidebar && panelKanji && (
               <aside aria-label={t('reader.kanji')} className="ink-card sticky top-6 flex max-h-[calc(100dvh-3rem)] flex-col overflow-hidden">
                 <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-5 pb-4">
                   <div className="flex items-baseline gap-2">

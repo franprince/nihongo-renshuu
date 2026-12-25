@@ -79,13 +79,13 @@ function Senses({ word, max = 5 }: { word: Word; max?: number }) {
 export { ActiveKanji }
 
 /** Says where a click on a kanji goes: the side panel on wide screens, a sheet on narrow ones. */
-export function KanjiHint({ wide }: { wide: boolean }) {
+export function KanjiHint({ wide, panelOpen = false }: { wide: boolean; panelOpen?: boolean }) {
   const { t } = useI18n()
   return (
     <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       <span lang="ja" aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded border border-border bg-card font-hand text-[13px] text-foreground">字</span>
       {wide ? t('reader.kanjiHint.wide') : t('reader.kanjiHint.narrow')}
-      {wide && <ArrowRight className="size-3.5" aria-hidden="true" />}
+      {wide && panelOpen && <ArrowRight className="size-3.5" aria-hidden="true" />}
     </span>
   )
 }
