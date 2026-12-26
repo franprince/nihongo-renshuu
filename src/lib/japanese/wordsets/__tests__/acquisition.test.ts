@@ -2894,6 +2894,166 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(requests.slice(countBefore)).toEqual(["/wordsets/manifest.json"])
   })
 
+  test("delayed mobile revalidation finishing after full-tier upgrade does not overwrite full data in memory or storage", async () => {
+    const starter = starterDataset(1)
+    const starterV2 = starterDataset(2)
+    const full = fullDataset()
+    const initialManifest = fixtureManifest(full, starter)
+    const updatedManifest = fixtureManifest(full, starterV2)
+    const starterEnvelope = createWordsetEnvelope(
+      { ...starter, assetChecksum: initialManifest.datasets.en.mobile!.checksum },
+      undefined,
+      "mobile",
+    )
+    const expectedFull = { ...full, assetChecksum: updatedManifest.datasets.en.checksum }
+    const entries = new Map<string, unknown>([["en", starterEnvelope]])
+    const mobileRevalStarted = deferred<void>()
+    const releaseMobileReval = deferred<void>()
+    const fullDurable = deferred<void>()
+    const events: string[] = []
+    let fullWriteSeen = false
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => {
+          entries.set(lang, data)
+          if ((data as StoredWordsetEnvelope).tier === "full") {
+            fullWriteSeen = true
+          }
+        },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return response(updatedManifest)
+        if (url === updatedManifest.datasets.en.mobile!.url) {
+          mobileRevalStarted.resolve()
+          await releaseMobileReval.promise
+          return response(starterV2)
+        }
+        if (url === updatedManifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (fullWriteSeen && state.status === "ready" && state.persistence === "durable") {
+        fullDurable.resolve()
+      }
+    })
+    service.subscribeUpdates(event => {
+      events.push(event.type)
+    })
+
+    // 1. Warm cache hit loads starter v1 and starts background mobile revalidation for starter v2.
+    const cached = await service.acquire("en")
+    expect(cached).toEqual({ ...starter, assetChecksum: initialManifest.datasets.en.mobile!.checksum })
+    await mobileRevalStarted.promise
+    const inFlightRevalidation = service.revalidate("en", cached)
+
+    // 2. While mobile revalidation is delayed, full-tier upgrade downloads and persists durably.
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+    await fullDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(updatedManifest.datasets.en.checksum)
+
+    // 3. Release the delayed mobile revalidation and await its completion.
+    releaseMobileReval.resolve()
+    await inFlightRevalidation
+
+    // 4. Full-tier data in storage and memory must remain intact, with no stale "updated" event.
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(updatedManifest.datasets.en.checksum)
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+    expect(await service.readCache("en")).toEqual(expectedFull)
+    expect(events).not.toContain("updated")
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+
+  test("queued mobile persistValidated skips writing when full-tier upgrade becomes protected before queue turn", async () => {
+    const starter = starterDataset(1)
+    const starterV2 = starterDataset(2)
+    const full = fullDataset()
+    const initialManifest = fixtureManifest(full, starter)
+    const updatedManifest = fixtureManifest(full, starterV2)
+    const expectedFull = { ...full, assetChecksum: updatedManifest.datasets.en.checksum }
+    const entries = new Map<string, unknown>()
+    const starterWriteStarted = deferred<void>()
+    const releaseStarterWrite = deferred<void>()
+    const fullDurable = deferred<void>()
+    const writtenTiers: Array<string | undefined> = []
+    const events: string[] = []
+    let manifestCall = 0
+    let fullWriteSeen = false
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => {
+          const envelope = data as StoredWordsetEnvelope
+          writtenTiers.push(envelope.tier)
+          if (writtenTiers.length === 1) {
+            starterWriteStarted.resolve()
+            await releaseStarterWrite.promise
+          }
+          entries.set(lang, data)
+          if (envelope.tier === "full") {
+            fullWriteSeen = true
+          }
+        },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) {
+          manifestCall++
+          return response(manifestCall === 1 ? initialManifest : updatedManifest)
+        }
+        if (url === initialManifest.datasets.en.mobile!.url) return response(starter)
+        if (url === updatedManifest.datasets.en.mobile!.url) return response(starterV2)
+        if (url === updatedManifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (fullWriteSeen && state.status === "ready" && state.persistence === "durable") {
+        fullDurable.resolve()
+      }
+    })
+    service.subscribeUpdates(event => {
+      events.push(event.type)
+    })
+
+    // 1. Cold acquire loads starter v1 into memory and blocks the write queue on its background persist.
+    const acquiredStarter = await service.acquire("en")
+    await starterWriteStarted.promise
+
+    // 2. Mobile revalidation downloads starter v2 and queues its persistValidated behind the blocked write.
+    const revalidation = service.revalidate("en", acquiredStarter)
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    // 3. Before the blocked write releases, full-tier acquire updates memory/tier to full and queues its write.
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+
+    // 4. Release the blocked write; the queued mobile persistValidated must skip and full must commit durably.
+    releaseStarterWrite.resolve()
+    await revalidation
+    await fullDurable.promise
+
+    expect(writtenTiers).toEqual(["mobile", "full"])
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(updatedManifest.datasets.en.checksum)
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(await service.readCache("en")).toEqual(expectedFull)
+    expect(events).not.toContain("updated")
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+
   test("mobile parity: mobile requires consent, verifies persistence, and never upgrades to full tier", async () => {
     const starter = starterDataset()
     const full = fullDataset()

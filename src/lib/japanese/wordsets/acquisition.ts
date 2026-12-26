@@ -374,7 +374,7 @@ export class WordsetAcquisition {
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
     if (!this.isMatchingStoredEnvelope(saved, envelope)) {
-      if (clearMemoryOnFailure) {
+      if (clearMemoryOnFailure && !isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) {
         this.memory.delete(lang)
         this.memoryOnly.delete(lang)
         this.cachedTiers.delete(lang)
@@ -390,7 +390,7 @@ export class WordsetAcquisition {
     envelope: StoredWordsetEnvelope,
     signal?: AbortSignal,
     clearMemoryOnFailure = true,
-  ): Promise<WordSets> {
+  ): Promise<{ data: WordSets; persisted: boolean }> {
     checkAbort(signal)
     const activeTier = envelope.tier
     const activeTiers = activeTier !== undefined
@@ -403,13 +403,19 @@ export class WordsetAcquisition {
     try {
       return await this.enqueueWrite(lang, async () => {
         checkAbort(signal)
+        if (isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) {
+          return { data: this.memory.get(lang) ?? data, persisted: false }
+        }
         const generation = this.nextWriteGeneration(lang)
         try { await this.deps.storage.write(lang, envelope, signal) }
         catch (error) { throw failure(error, "storage") }
         checkAbort(signal)
         await this.verifyPersistedEnvelope(lang, envelope, signal, clearMemoryOnFailure)
         this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
-        if (this.writeGenerations.get(lang) === generation) {
+        if (
+          this.writeGenerations.get(lang) === generation &&
+          !isInferiorTier(envelope.tier, this.highestProtectedTier(lang))
+        ) {
           this.confirm(lang, true)
           this.memory.set(lang, data)
           this.memoryOnly.delete(lang)
@@ -419,8 +425,9 @@ export class WordsetAcquisition {
           } else {
             this.cachedTiers.delete(lang)
           }
+          return { data, persisted: true }
         }
-        return data
+        return { data: this.memory.get(lang) ?? data, persisted: false }
       })
     } finally {
       if (activeTiers && activeTier !== undefined) {
@@ -434,7 +441,7 @@ export class WordsetAcquisition {
     checkAbort(signal)
     const lang = normalizeLang(language)
     const data = validateWordset(raw)
-    return this.persistValidated(lang, data, createWordsetEnvelope(data), signal)
+    return (await this.persistValidated(lang, data, createWordsetEnvelope(data), signal)).data
   }
   private requiresConsent(requestedTier?: WordsetTier): boolean {
     const mobileTier: WordsetTier = requestedTier ?? "mobile"
@@ -655,9 +662,11 @@ export class WordsetAcquisition {
       const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: mobileTier }
       if (requiresConsent) {
         publish({ lang, status: "persisting" })
-        await this.persistValidated(lang, data, tieredEnvelope, signal)
-        publish({ lang, status: "ready", persistence: "durable" })
-        return data
+        const { data: persistedData, persisted } = await this.persistValidated(lang, data, tieredEnvelope, signal)
+        if (persisted) {
+          publish({ lang, status: "ready", persistence: "durable" })
+        }
+        return persistedData
       }
       const generation = this.nextWriteGeneration(lang)
       this.memory.set(lang, data)
@@ -785,10 +794,13 @@ export class WordsetAcquisition {
               mobileMeta.checksum !== manifest.datasets[lang].checksum &&
               cached.assetChecksum === mobileMeta.checksum
             tier = isCachedStarter ? "mobile" : "full"
-            this.cachedTiers.set(lang, tier)
-            if (tier === "mobile") this.awaitingFullTier.add(lang)
+            if (!isInferiorTier(tier, this.highestProtectedTier(lang))) {
+              this.cachedTiers.set(lang, tier)
+              if (tier === "mobile") this.awaitingFullTier.add(lang)
+            }
           }
         }
+        if (isInferiorTier(tier, this.highestProtectedTier(lang))) return
         const metadata = resolveWordsetTierMetadata(manifest.datasets[lang], tier)
         const result = await downloadWordsetWithEnvelope(this.deps.fetch, lang, {
           checksum: cached.assetChecksum,
@@ -798,13 +810,17 @@ export class WordsetAcquisition {
           decoder: this.decoder,
         })
         if (result === "not-modified") return
+        if (isInferiorTier(tier, this.highestProtectedTier(lang))) return
         if (result === "update-available") { this.emit({ type: result, lang }); return }
-        await this.persistValidated(lang, result.data, { ...result.envelope, tier }, undefined, false)
+        const { persisted } = await this.persistValidated(lang, result.data, { ...result.envelope, tier }, undefined, false)
+        if (!persisted) return
         this.emit({ type: "updated", lang })
       } catch (error) {
         this.emit({ type: "revalidation-failed", lang, error: failure(error, "network") })
       }
-    })().finally(() => this.refreshing.delete(lang))
+    })().finally(() => {
+      if (this.refreshing.get(lang) === pending) this.refreshing.delete(lang)
+    })
     this.refreshing.set(lang, pending)
     return pending
   }
@@ -822,11 +838,13 @@ export class WordsetAcquisition {
     const metadata = resolveWordsetTierMetadata(manifest.datasets[lang], tier)
     const downloaded = await downloadWordsetWithEnvelope(this.deps.fetch, lang, { tier, metadata, decoder: this.decoder })
     if (typeof downloaded === "string") throw new WordsetError("http")
-    await this.persistValidated(lang, downloaded.data, { ...downloaded.envelope, tier })
-    if (tier === "full") this.awaitingFullTier.delete(lang)
-    this.publish({ lang, status: "ready", persistence: "durable" })
-    this.emit({ type: "updated", lang })
-    return downloaded.data
+    const { data: persistedData, persisted } = await this.persistValidated(lang, downloaded.data, { ...downloaded.envelope, tier })
+    if (persisted) {
+      if (tier === "full") this.awaitingFullTier.delete(lang)
+      this.publish({ lang, status: "ready", persistence: "durable" })
+      this.emit({ type: "updated", lang })
+    }
+    return persistedData
   }
 }
 
