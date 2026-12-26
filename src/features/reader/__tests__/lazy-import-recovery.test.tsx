@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { IpadicFeatures } from 'kuromoji'
-import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
+import { lazy, Suspense, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
+import { setJapaneseTextareaImeLoaderForTests } from '../components/JapaneseTextarea'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
 import * as romajiLib from '../lib/romaji'
@@ -49,6 +51,14 @@ async function importFreshReaderApp() {
   freshModuleCounter += 1
   return import(`../reader-app.tsx?lazy-import-recovery=${freshModuleCounter}`) as Promise<
     typeof import('../reader-app')
+  >
+}
+
+let freshTextareaCounter = 0
+async function importFreshJapaneseTextarea() {
+  freshTextareaCounter += 1
+  return import(`../components/JapaneseTextarea.tsx?lazy-import-recovery=${freshTextareaCounter}`) as Promise<
+    typeof import('../components/JapaneseTextarea')
   >
 }
 
@@ -255,6 +265,195 @@ describe('ReaderApp lazy dynamic import failure recovery', () => {
       expect(screen.queryByTestId('study-bridge-bar')).toBeNull()
     } finally {
       readerMod.setReaderModuleLoadersForTests()
+    }
+  })
+
+  it('keeps JapaneseTextarea operational and preserves content when the lazy IME import rejects', async () => {
+    const user = userEvent.setup()
+    const textareaMod = await importFreshJapaneseTextarea()
+    const FreshJapaneseTextarea = textareaMod.JapaneseTextarea
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onPageBoundaryError = vi.fn()
+    textareaMod.setJapaneseTextareaImeLoaderForTests(() =>
+      Promise.reject(new Error('ChunkLoadError: JapaneseTextareaIme failed')),
+    )
+
+    function TextareaHarness() {
+      const [value, setValue] = useState('元の文章')
+      const [ime, setIme] = useState(false)
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <FreshJapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button type="button" onClick={() => setIme(true)}>
+            Enable IME
+          </button>
+        </>
+      )
+    }
+
+    try {
+      // 1. Verify React.lazy directly: loadJapaneseTextareaIme() must resolve to a no-op
+      // component instead of rejecting into the page ErrorBoundary.
+      const LazyIme = lazy(async () => ({
+        default: (await textareaMod.loadJapaneseTextareaIme()) as ComponentType,
+      }))
+      const { unmount } = render(
+        <ErrorBoundary onError={onPageBoundaryError}>
+          <Suspense fallback={null}>
+            <LazyIme />
+          </Suspense>
+        </ErrorBoundary>,
+        { wrapper: Wrapper },
+      )
+
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalled()
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(onPageBoundaryError).not.toHaveBeenCalled()
+      unmount()
+
+      // 2. Verify JapaneseTextarea inside the page-level ErrorBoundary stays mounted with
+      // existing text intact and allows continued typing when the IME chunk fails to load.
+      consoleErrorSpy.mockClear()
+      render(
+        <ErrorBoundary onError={onPageBoundaryError}>
+          <TextareaHarness />
+        </ErrorBoundary>,
+        { wrapper: Wrapper },
+      )
+
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+      expect(textarea).toHaveValue('元の文章')
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalled()
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+
+      expect(onPageBoundaryError).not.toHaveBeenCalled()
+      expect(textarea).toBeInTheDocument()
+      expect(textarea).toHaveValue('元の文章')
+
+      await user.click(textarea)
+      await user.type(textarea, ' neko')
+      expect(textarea).toHaveValue('元の文章 neko')
+    } finally {
+      textareaMod.setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
+  it('isolates a JapaneseTextareaIme render crash inside its local ErrorBoundary so typing continues without losing content', async () => {
+    const user = userEvent.setup()
+    const textareaMod = await importFreshJapaneseTextarea()
+    const FreshJapaneseTextarea = textareaMod.JapaneseTextarea
+
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onPageBoundaryError = vi.fn()
+    textareaMod.setJapaneseTextareaImeLoaderForTests(() =>
+      Promise.resolve({
+        JapaneseTextareaIme: () => {
+          throw new Error('JapaneseTextareaIme render crash')
+        },
+      } as unknown as typeof import('../components/JapaneseTextareaIme')),
+    )
+
+    function TextareaHarness() {
+      const [value, setValue] = useState('日本語')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <FreshJapaneseTextarea
+          aria-label="Japanese text"
+          value={value}
+          onValueChange={setValue}
+          ime={true}
+          textareaRef={ref}
+        />
+      )
+    }
+
+    try {
+      render(
+        <ErrorBoundary onError={onPageBoundaryError}>
+          <TextareaHarness />
+        </ErrorBoundary>,
+        { wrapper: Wrapper },
+      )
+
+      await new Promise((resolve) => setTimeout(resolve, 40))
+
+      expect(onPageBoundaryError).not.toHaveBeenCalled()
+      const textarea = screen.getByLabelText('Japanese text') as HTMLTextAreaElement
+      expect(textarea).toHaveValue('日本語')
+
+      await user.click(textarea)
+      await user.type(textarea, 'テスト')
+      expect(textarea).toHaveValue('日本語テスト')
+    } finally {
+      textareaMod.setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
+  it('keeps the full ReaderApp analyzer mounted and editable when enabling IME fails to load the IME chunk', async () => {
+    const user = userEvent.setup()
+    const readerMod = await importFreshReaderApp()
+    const ReaderApp = readerMod.default
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(languages, 'detectLanguages').mockResolvedValue({
+      languages: [],
+      detected: 'EN-US',
+      translationConfigured: false,
+    })
+    vi.spyOn(dictionary, 'loadCore').mockResolvedValue({ words: 'test', kanji: 'test', restCount: 0 })
+    vi.spyOn(dictionary, 'loadRest').mockResolvedValue(0)
+
+    const onPageBoundaryError = vi.fn()
+    setJapaneseTextareaImeLoaderForTests(() =>
+      Promise.reject(new Error('ChunkLoadError: JapaneseTextareaIme failed in ReaderApp')),
+    )
+
+    try {
+      render(
+        <ErrorBoundary onError={onPageBoundaryError}>
+          <ReaderApp title="Text Analyzer" />
+        </ErrorBoundary>,
+        { wrapper: Wrapper },
+      )
+
+      const textarea = screen.getByLabelText('Text to read') as HTMLTextAreaElement
+      await user.click(textarea)
+      await user.type(textarea, 'hello')
+      expect(textarea).toHaveValue('hello')
+
+      const imeToggle = screen.getByRole('button', { name: /Kana IME/i })
+      await user.click(imeToggle)
+
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalled()
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+
+      expect(onPageBoundaryError).not.toHaveBeenCalled()
+      expect(screen.getByRole('heading', { name: 'Text Analyzer' })).toBeInTheDocument()
+      expect(textarea).toBeInTheDocument()
+      expect(textarea).toHaveValue('hello')
+
+      await user.click(textarea)
+      await user.type(textarea, ' world')
+      expect(textarea).toHaveValue('hello world')
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
     }
   })
 })

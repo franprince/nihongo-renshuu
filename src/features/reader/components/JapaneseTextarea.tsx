@@ -1,6 +1,7 @@
 'use client'
 // Lightweight textarea shell with paste detection; the romaji IME controller loads lazily only when `ime` is enabled.
 import dynamic from 'next/dynamic'
+import { ErrorBoundary } from '@/components/error-boundary'
 import {
   memo,
   useCallback,
@@ -19,10 +20,30 @@ import type {
   PreloadedImeRange,
 } from './JapaneseTextareaIme'
 
-const JapaneseTextareaIme = dynamic(
-  () => import('./JapaneseTextareaIme').then((m) => m.JapaneseTextareaIme),
-  { ssr: false },
-)
+type JapaneseTextareaImeModule = typeof import('./JapaneseTextareaIme')
+
+function MissingJapaneseTextareaIme(): null {
+  return null
+}
+
+const defaultJapaneseTextareaImeImporter = () => import('./JapaneseTextareaIme')
+let japaneseTextareaImeImporter: () => Promise<JapaneseTextareaImeModule> = defaultJapaneseTextareaImeImporter
+
+export function loadJapaneseTextareaIme() {
+  return japaneseTextareaImeImporter()
+    .then((m) => m.JapaneseTextareaIme)
+    .catch((err) => {
+      console.error('Failed to load JapaneseTextareaIme module', err)
+      return MissingJapaneseTextareaIme
+    })
+}
+
+let JapaneseTextareaIme = dynamic(loadJapaneseTextareaIme, { ssr: false })
+
+export function setJapaneseTextareaImeLoaderForTests(loader?: () => Promise<JapaneseTextareaImeModule>) {
+  japaneseTextareaImeImporter = loader ?? defaultJapaneseTextareaImeImporter
+  JapaneseTextareaIme = dynamic(loadJapaneseTextareaIme, { ssr: false })
+}
 
 const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/
 
@@ -57,6 +78,12 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     setImeAria((prev) =>
       prev.hasListbox === next.hasListbox && prev.activeDescendant === next.activeDescendant ? prev : next,
     )
+  }, [])
+
+  const handleImeError = useCallback(() => {
+    imeControllerRef.current = null
+    preloadedRangeRef.current = undefined
+    setImeAria((prev) => (prev.hasListbox || prev.activeDescendant !== undefined ? { hasListbox: false } : prev))
   }, [])
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -107,15 +134,17 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   return (
     <div className="relative">
       {ime && (
-        <JapaneseTextareaIme
-          value={value}
-          onValueChange={onValueChange}
-          textareaRef={textareaRef}
-          className={className}
-          controllerRef={imeControllerRef}
-          preloadedRangeRef={preloadedRangeRef}
-          onAriaChange={handleImeAriaChange}
-        />
+        <ErrorBoundary fallback={null} onError={handleImeError}>
+          <JapaneseTextareaIme
+            value={value}
+            onValueChange={onValueChange}
+            textareaRef={textareaRef}
+            className={className}
+            controllerRef={imeControllerRef}
+            preloadedRangeRef={preloadedRangeRef}
+            onAriaChange={handleImeAriaChange}
+          />
+        </ErrorBoundary>
       )}
       <textarea
         {...props}
