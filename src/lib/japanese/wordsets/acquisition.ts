@@ -303,6 +303,7 @@ export class WordsetAcquisition {
       saved.format === envelope.format &&
       saved.version === envelope.version &&
       saved.assetChecksum === envelope.assetChecksum &&
+      saved.tier === envelope.tier &&
       saved.bytes.byteLength === envelope.bytes.byteLength &&
       areBytesEqual(saved.bytes, envelope.bytes)
     )

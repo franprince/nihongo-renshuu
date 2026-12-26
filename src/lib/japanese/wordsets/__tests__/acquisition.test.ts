@@ -278,6 +278,38 @@ describe("acquisition lifecycle", () => {
     expect(await h.service.acquire("en")).toMatchObject(dataset())
     expect(h.fetcher).toHaveBeenCalledTimes(1)
   })
+  test.each([false, true])("deferred background persist detects altered tier on read-back and preserves memory without confirming (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    const settled = deferred<"diagnostic" | "durable">()
+    let diagnosticEvent: WordsetEvent | null = null
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") settled.resolve("durable")
+    })
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") {
+        diagnosticEvent = event
+        settled.resolve("diagnostic")
+      }
+    })
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      h.entries.set(lang, { ...env, tier: env.tier === "full" ? "mobile" : "full" })
+    })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    expect(await settled.promise).toBe("diagnostic")
+    expect(diagnosticEvent).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
   test.each([false, true])("deferred background persist confirms only after background read-back succeeds (mobile=%p)", async mobile => {
     const h = harness(mobile)
     const readBackStarted = deferred<void>()
@@ -990,6 +1022,18 @@ describe("acquisition lifecycle", () => {
       const altered = new Uint8Array(env.bytes)
       altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
       h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.events).not.toContainEqual({ type: "updated", lang: "en" })
+  })
+  test.each([false, true])("update rejects altered tier on read-back with storage error without confirming or emitting updated (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      h.entries.set(lang, { ...env, tier: env.tier === "full" ? "mobile" : "full" })
     })
     await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
     expect(h.storage.read).toHaveBeenCalledTimes(1)
