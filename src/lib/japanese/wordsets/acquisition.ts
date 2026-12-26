@@ -276,23 +276,6 @@ export class WordsetAcquisition {
       }
       const storedTier = this.resolveStoredTier(lang, raw, decoded)
       const explicitTier = isStoredWordsetEnvelope(raw) ? raw.tier : storedTier
-      const currentMemory = this.memory.get(lang)
-      const currentMemoryTier = this.cachedTiers.get(lang)
-      const preserveMemoryState =
-        currentMemory !== undefined &&
-        (
-          isInferiorTier(storedTier, currentMemoryTier) ||
-          this.isMemoryOnlyCacheMismatch(lang, decoded.assetChecksum, explicitTier, currentMemory, currentMemoryTier)
-        )
-      if (
-        storedTier !== undefined &&
-        !preserveMemoryState &&
-        !isInferiorTier(storedTier, this.highestProtectedTier(lang))
-      ) {
-        this.cachedTiers.set(lang, storedTier)
-        if (storedTier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
-        else if (storedTier === "full") this.awaitingFullTier.delete(lang)
-      }
       return { data: decoded, tier: storedTier, explicitTier }
     }
     catch (error) {
@@ -394,6 +377,8 @@ export class WordsetAcquisition {
       if (clearMemoryOnFailure) {
         this.memory.delete(lang)
         this.memoryOnly.delete(lang)
+        this.cachedTiers.delete(lang)
+        this.awaitingFullTier.delete(lang)
         this.confirm(lang, false)
       }
       throw new WordsetError("storage")
@@ -430,6 +415,9 @@ export class WordsetAcquisition {
           this.memoryOnly.delete(lang)
           if (envelope.tier !== undefined) {
             this.cachedTiers.set(lang, envelope.tier)
+            if (envelope.tier === "full") this.awaitingFullTier.delete(lang)
+          } else {
+            this.cachedTiers.delete(lang)
           }
         }
         return data
@@ -587,6 +575,13 @@ export class WordsetAcquisition {
         this.nextWriteGeneration(lang)
         this.memory.set(lang, cached.data)
         this.memoryOnly.delete(lang)
+        if (cached.tier !== undefined) {
+          this.cachedTiers.set(lang, cached.tier)
+          if (cached.tier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
+          else if (cached.tier === "full") this.awaitingFullTier.delete(lang)
+        } else {
+          this.cachedTiers.delete(lang)
+        }
         this.confirm(lang, true)
         publish({ lang, status: "ready", persistence: "durable" })
         handedOffManifest = true

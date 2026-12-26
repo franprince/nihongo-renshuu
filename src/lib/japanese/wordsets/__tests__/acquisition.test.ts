@@ -2761,6 +2761,83 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
   })
 
+  test("public readCache while consented full-tier verification is pending never causes a full request to receive mobile data", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const expectedStarter = { ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum }
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    const entries = new Map<string, unknown>()
+    const starterDurable = deferred<void>()
+    const verifyReadBlocked = deferred<void>()
+    const releaseVerifyRead = deferred<void>()
+    let blockNextReadForVerify = false
+
+    const storage: WordsetStorage = {
+      read: mock(async lang => {
+        if (blockNextReadForVerify) {
+          blockNextReadForVerify = false
+          verifyReadBlocked.resolve()
+          await releaseVerifyRead.promise
+        }
+        return entries.get(lang)
+      }),
+      write: mock(async (lang, data) => {
+        entries.set(lang, data)
+        if ((data as StoredWordsetEnvelope).tier === "full") {
+          blockNextReadForVerify = true
+        }
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => true,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+
+    // 1. Mobile acquire loads starter tier into memory and persists it durably.
+    expect(await service.acquire("en")).toEqual(expectedStarter)
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 2. Consented full-tier acquire finishes storage.write but blocks on verification read-back.
+    const fullAcquire = service.acquire("en", { consent: true, tier: "full" })
+    await verifyReadBlocked.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+
+    // 3. Public readCache reads the written full envelope while memory still holds mobile data.
+    expect(await service.readCache("en")).toEqual(expectedFull)
+
+    // 4. Subsequent full-tier requests must never receive the in-memory mobile dataset.
+    const concurrentConsentedFull = service.acquire("en", { consent: true, tier: "full" })
+    const raceResult = await Promise.race([
+      concurrentConsentedFull.then(data => ({ settled: true as const, data })),
+      new Promise<{ settled: false }>(resolve => setTimeout(() => resolve({ settled: false }), 10)),
+    ])
+    expect(raceResult).toEqual({ settled: false })
+
+    const unconsentedFull = await service.acquire("en", { tier: "full" })
+    expect(unconsentedFull).toEqual(expectedFull)
+
+    // 5. Release verification and confirm the consented full-tier acquire completes with full data.
+    releaseVerifyRead.resolve()
+    expect(await fullAcquire).toEqual(expectedFull)
+    expect(await concurrentConsentedFull).toEqual(expectedFull)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+
   test("desktop revalidate compares against the cached starter tier without silently upgrading to full", async () => {
     const starter = starterDataset()
     const starterV2 = starterDataset(2)
