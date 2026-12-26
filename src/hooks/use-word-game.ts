@@ -303,7 +303,9 @@ export function useWordGame({
         if (validationRequestRef.current === requestId) return
         validationRequestRef.current = requestId
 
-        const evaluation = evaluateWordAnswer(currentWord, answerToTest, gameType)
+        const evaluationGameType: WordsGameType =
+            gameType === "characters" && isVocabularyWord ? "words" : gameType
+        const evaluation = evaluateWordAnswer(currentWord, answerToTest, evaluationGameType)
         const outcome = evaluation instanceof Promise ? await evaluation : evaluation
         const { isCorrect, errorDetails: detectionResult, diagnosticError } = outcome
         if ("diagnosticError" in outcome) console.error("Validation error:", diagnosticError)
@@ -336,7 +338,7 @@ export function useWordGame({
                 setIncorrectChars(newMap)
             })
         }
-    }, [currentWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
+    }, [currentWord, isVocabularyWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
 
     const skipWord = useCallback(() => {
         if (disableNext || !currentWord || isLoading || !skipQuestion()) return
