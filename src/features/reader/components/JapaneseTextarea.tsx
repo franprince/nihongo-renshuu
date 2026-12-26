@@ -132,13 +132,43 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     } else if (
       ime &&
       !isPaste &&
+      (native.inputType === 'insertLineBreak' || (native.inputType === 'insertText' && native.data === '\n')) &&
+      !native.isComposing &&
+      el.selectionStart === el.selectionEnd
+    ) {
+      const prev = preloadedRangeRef.current
+      const prevCaret = prev?.caret ?? prev?.end
+      if (
+        prev?.commit &&
+        prevCaret !== undefined &&
+        el.selectionEnd === prevCaret + 1 &&
+        el.value.length === value.length + 1 &&
+        el.value[prevCaret] === '\n'
+      ) {
+        preloadedRangeRef.current = { ...prev, caret: el.selectionEnd }
+      } else {
+        preloadedRangeRef.current = undefined
+      }
+    } else if (
+      ime &&
+      !isPaste &&
       native.inputType === 'deleteContentBackward' &&
       !native.isComposing &&
       el.selectionStart === el.selectionEnd
     ) {
       const prev = preloadedRangeRef.current
       const removed = value.length - el.value.length
-      if (prev && removed > 0 && el.selectionEnd === prev.end - removed) {
+      const prevCaret = prev?.caret ?? prev?.end
+      if (
+        prev?.commit &&
+        prevCaret !== undefined &&
+        prevCaret > prev.end &&
+        removed > 0 &&
+        el.selectionEnd === prevCaret - removed &&
+        el.selectionEnd >= prev.end
+      ) {
+        preloadedRangeRef.current = { ...prev, caret: el.selectionEnd }
+      } else if (prev && removed > 0 && el.selectionEnd === prev.end - removed) {
         const end = prev.end - removed
         preloadedRangeRef.current = end > prev.start ? { start: prev.start, end } : undefined
       } else {

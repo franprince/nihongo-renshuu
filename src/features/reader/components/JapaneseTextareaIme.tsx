@@ -35,7 +35,7 @@ const MAX_PICKS = 500
 type Range = { start: number; end: number }
 type Conversion = { start: number; phrases: (Phrase & { chosen: number })[]; active: number }
 
-export type PreloadedImeRange = { start: number; end: number; commit?: boolean }
+export type PreloadedImeRange = { start: number; end: number; commit?: boolean; caret?: number }
 export type JapaneseTextareaImeAria = { hasListbox: boolean; activeDescendant?: string }
 export interface JapaneseTextareaImeController {
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -133,13 +133,16 @@ export function JapaneseTextareaIme({
     if (!preloaded) return
     const { value: currentValue, update: currentUpdate } = latestRef.current
     const el = textareaRef.current
+    const expectedCaret = preloaded.commit ? (preloaded.caret ?? preloaded.end) : preloaded.end
     if (
       !el ||
       preloaded.start < 0 ||
       preloaded.end > currentValue.length ||
       preloaded.end <= preloaded.start ||
-      el.selectionStart !== preloaded.end ||
-      el.selectionEnd !== preloaded.end
+      expectedCaret < preloaded.end ||
+      expectedCaret > currentValue.length ||
+      el.selectionStart !== expectedCaret ||
+      el.selectionEnd !== expectedCaret
     ) {
       return
     }
@@ -149,7 +152,7 @@ export function JapaneseTextareaIme({
     if (preloaded.commit) {
       const kana = finish(next.value.slice(preloaded.start, next.caret))
       const committedValue = next.value.slice(0, preloaded.start) + kana + next.value.slice(next.caret)
-      const committedCaret = preloaded.start + kana.length
+      const committedCaret = expectedCaret + kana.length - (preloaded.end - preloaded.start)
       pending.current = undefined
       setComposition(undefined)
       if (committedValue !== currentValue) {
