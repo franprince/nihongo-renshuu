@@ -167,11 +167,10 @@ describe('captured independent translations', () => {
 
     expect(elapsedMs).toBeLessThan(100)
     expect(result.text).toBe(swapped)
-    expect(result.groups.flatMap(group => Array.from({ length: group.end - group.start + 1 }, (_, i) => i + group.start)))
-      .toEqual([0, 1, 2, 3])
+    // (0,1)/(1,0) tie at weight 105 and merge; (2,3) weight 60 loses to (3,2) weight 61, collapsing cuts into one group.
+    expect(result.groups).toEqual([{ start: 0, end: 3, text: swapped }])
     const spans = alignSpans(lines, swapped)
-    expect(spans.map(span => swapped.slice(span.from, span.to)).join('')).toBe(swapped)
-    expect(spans.every((span, j) => span.from <= span.to && span.from === (j ? spans[j - 1]!.to : 0))).toBe(true)
+    expect(spans).toEqual([{ start: 0, end: 3, from: 0, to: swapped.length }])
   })
 
   it('aligns a multi-line swapped stanza quickly with full span coverage', () => {
@@ -189,10 +188,55 @@ describe('captured independent translations', () => {
 
     expect(elapsedMs).toBeLessThan(100)
     expect(result.text).toBe(swapped)
-    expect(result.groups.flatMap(group => Array.from({ length: group.end - group.start + 1 }, (_, i) => i + group.start)))
-      .toEqual(lines.map((_, i) => i))
+    // Each adjacent swapped pair ties at weight 2 and distance 1, so every pair merges into its own 2-line group.
+    expect(result.groups).toEqual(Array.from({ length: 60 }, (_, k) => ({
+      start: k * 2,
+      end: k * 2 + 1,
+      text: `${swappedLines[k * 2]}\n${swappedLines[k * 2 + 1]}`,
+    })))
     const spans = alignSpans(lines, swapped)
+    let offset = 0
+    const expectedSpans = Array.from({ length: 60 }, (_, k) => {
+      const from = offset
+      const pairLen = swappedLines[k * 2]!.length + 1 + swappedLines[k * 2 + 1]!.length + (k < 59 ? 1 : 0)
+      offset += pairLen
+      return { start: k * 2, end: k * 2 + 1, from, to: offset }
+    })
+    expect(spans).toEqual(expectedSpans)
     expect(spans.map(span => swapped.slice(span.from, span.to)).join('')).toBe(swapped)
-    expect(spans.every((span, j) => span.from <= span.to && span.from === (j ? spans[j - 1]!.to : 0))).toBe(true)
+  })
+
+  it('preserves weighted crossing votes and distance tie-breaking with exact span boundaries', () => {
+    // Heavier off-diagonal anchor (0,2) with weight 3 outvotes lighter diagonal anchor (1,1) with weight 1.
+    const weightedSource = ['一 ALPHA BRAVO CHARLIE', '二 STRAY', '三 DELTA', '四 ECHO']
+    const weightedText = ['Intro', 'Two STRAY', 'Three ALPHA BRAVO CHARLIE', 'Four DELTA', 'Five ECHO'].join('\n')
+    const weightedResult = alignTranslation(weightedSource, weightedText)
+    expect(weightedResult.groups).toEqual([
+      { start: 0, end: 2, text: 'Intro\nTwo STRAY\nThree ALPHA BRAVO CHARLIE\nFour DELTA' },
+      { start: 3, end: 3, text: 'Five ECHO' },
+    ])
+    const weightedCut = weightedText.indexOf('Five ECHO')
+    expect(alignSpans(weightedSource, weightedText)).toEqual([
+      { start: 0, end: 2, from: 0, to: weightedCut },
+      { start: 3, end: 3, from: weightedCut, to: weightedText.length },
+    ])
+
+    // Equal-weight crossing anchors (0,2) and (1,1) (weight 2 each) break ties by Math.abs(source - target),
+    // pruning (0,2) (distance 2) and preserving (1,1) (distance 0).
+    const tiedSource = ['一 ALPHA BRAVO', '二 CHARLIE DELTA', '三 ECHO', '四 FOXTROT']
+    const tiedText = ['Intro', 'Two CHARLIE DELTA', 'Three ALPHA BRAVO', 'Four ECHO', 'Five FOXTROT'].join('\n')
+    const tiedResult = alignTranslation(tiedSource, tiedText)
+    expect(tiedResult.groups).toEqual([
+      { start: 0, end: 0, text: 'Intro' },
+      { start: 1, end: 2, text: 'Two CHARLIE DELTA\nThree ALPHA BRAVO\nFour ECHO' },
+      { start: 3, end: 3, text: 'Five FOXTROT' },
+    ])
+    const firstCut = tiedText.indexOf('Two CHARLIE DELTA')
+    const secondCut = tiedText.indexOf('Five FOXTROT')
+    expect(alignSpans(tiedSource, tiedText)).toEqual([
+      { start: 0, end: 0, from: 0, to: firstCut },
+      { start: 1, end: 2, from: firstCut, to: secondCut },
+      { start: 3, end: 3, from: secondCut, to: tiedText.length },
+    ])
   })
 })
