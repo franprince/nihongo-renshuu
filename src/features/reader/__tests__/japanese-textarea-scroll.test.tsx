@@ -827,4 +827,69 @@ describe('JapaneseTextarea scroll coalescing, syncScroll, and memoization', () =
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView
     }
   })
+
+  it('re-measures and repositions candidate popup after visualViewport grows so the bottom edge stays within the 8px margin', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerHeight = window.innerHeight
+    const { vv } = createMockVisualViewport({ width: 390, height: 220 })
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(24, 160) // top=140, bottom=160
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-candidates')) {
+          const naturalHeight = 320
+          const appliedMaxHeight = Number.parseFloat((this as HTMLElement).style.maxHeight)
+          const renderedHeight =
+            Number.isFinite(appliedMaxHeight) && appliedMaxHeight > 0
+              ? Math.min(naturalHeight, appliedMaxHeight)
+              : naturalHeight
+          return makeRect(0, renderedHeight, 176, renderedHeight)
+        }
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 240, 360, 220)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      expect(popup?.style.maxHeight).toBe('204px')
+      expect(popup?.style.top).toBe('8px')
+
+      // Grow visualViewport from 220px to 400px (e.g. mobile keyboard dismissed).
+      // Applying the new 384px maxHeight lets the 320px panel expand, so it must be re-measured
+      // and clamped to top=72px (72 + 320 = 392 <= 400 - 8), not left below at top=164px (484px).
+      vv.height = 400
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+
+      expect(popup?.style.maxHeight).toBe('384px')
+      expect(popup?.style.top).toBe('72px')
+      const renderedTop = Number.parseFloat(popup!.style.top)
+      const renderedHeight = popup!.getBoundingClientRect().height
+      expect(renderedHeight).toBe(320)
+      expect(renderedTop + renderedHeight).toBeLessThanOrEqual(vv.height - 8)
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
 })

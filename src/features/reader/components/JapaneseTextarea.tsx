@@ -78,6 +78,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const popupRef = useRef<HTMLElement | null>(null)
   const activeOptionRef = useRef<HTMLDivElement | null>(null)
   const placedWithPopup = useRef(false)
+  const lastMeasuredMaxHeight = useRef<number | undefined>(undefined)
   const placeFrame = useRef<number | null>(null)
   const [popup, setPopup] = useState<{ left: number; top: number; maxHeight: number }>()
 
@@ -343,12 +344,20 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   }, [open, hint, converting, conversion, value, place])
 
   const hasPopup = Boolean(open && popup)
+  const popupMaxHeight = popup?.maxHeight
   useIsomorphicLayoutEffect(() => {
-    if (!hasPopup || placedWithPopup.current) return
+    if (!hasPopup) {
+      lastMeasuredMaxHeight.current = undefined
+      return
+    }
+    const needsInitialMeasure = !placedWithPopup.current
+    const needsMaxHeightRemeasure = !hint && lastMeasuredMaxHeight.current !== popupMaxHeight
+    if (!needsInitialMeasure && !needsMaxHeightRemeasure) return
+    lastMeasuredMaxHeight.current = popupMaxHeight
     const rect = popupRef.current?.getBoundingClientRect()
     if (!rect || (rect.width === 0 && rect.height === 0)) return
     place()
-  }, [hasPopup, place])
+  }, [hasPopup, hint, popupMaxHeight, place])
 
   useEffect(() => {
     if (!open) return
@@ -397,7 +406,6 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const hasListbox = Boolean(ime && open && popup && !hint && phrase)
   const chosenIndex = phrase?.chosen
   const activePhrase = conversion?.active
-  const popupMaxHeight = popup?.maxHeight
 
   useEffect(() => {
     if (!hasListbox) return
