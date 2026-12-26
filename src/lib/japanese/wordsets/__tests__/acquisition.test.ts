@@ -1982,6 +1982,99 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
   })
 
+  test("verifyCache keeps in-memory full tier and does not confirm stale starter cache after full-tier persistence fails", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const requests: string[] = []
+    const events: WordsetEvent[] = []
+    const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+    const starterDurable = deferred<void>()
+    const upgraded = deferred<void>()
+    let failFullWrite = false
+
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        if (failFullWrite) throw new DOMException("quota", "QuotaExceededError")
+        entries.set(lang, data)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => false,
+      confirmation,
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+    service.subscribeUpdates(event => {
+      events.push(event)
+      if (event.type === "tier-upgraded") upgraded.resolve()
+    })
+
+    // 1. Cold desktop acquire persists the starter tier durably in IndexedDB.
+    const initial = await service.acquire("en")
+    expect(initial).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+    expect(confirmation).toHaveBeenCalledWith("en", true)
+
+    // 2. Full-tier upgrade downloads full data, but IndexedDB rejects the write, leaving starter stored.
+    failFullWrite = true
+    await service.requestFullTier("en")
+    await upgraded.promise
+
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    expect(service.state("en")).toMatchObject({
+      lang: "en",
+      status: "ready",
+      persistence: "memory",
+      warning: { kind: "storage" },
+    })
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+    expect(events).toContainEqual(expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "storage" }) }))
+
+    // 3. Cache verification sees the inferior starter entry in IndexedDB and must preserve the in-memory full tier.
+    confirmation.mockClear()
+    const requestsBeforeVerify = requests.length
+    const readsBeforeVerify = (storage.read as ReturnType<typeof mock>).mock.calls.length
+
+    const verified = await service.acquire("en", { verifyCache: true })
+    expect(verified).toEqual(expectedFull)
+    expect((storage.read as ReturnType<typeof mock>).mock.calls.length).toBeGreaterThan(readsBeforeVerify)
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(service.state("en")).toMatchObject({
+      lang: "en",
+      status: "ready",
+      persistence: "memory",
+      warning: { kind: "storage" },
+    })
+
+    // 4. Subsequent acquires (both memory-fast and verifyCache with tier: "full") keep the full tier without re-downloading.
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toEqual(expectedFull)
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(requests.length).toBe(requestsBeforeVerify)
+
+    // 5. Public readCache does not downgrade the tracked in-memory full tier either.
+    expect(await service.readCache("en")).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toEqual(expectedFull)
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(requests.length).toBe(requestsBeforeVerify)
+  })
+
   test("desktop revalidate compares against the cached starter tier without silently upgrading to full", async () => {
     const starter = starterDataset()
     const starterV2 = starterDataset(2)

@@ -40,6 +40,9 @@ function areBytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 type Options = { consent?: boolean; signal?: AbortSignal; verifyCache?: boolean; tier?: WordsetTier }
 type SharedOperation<T> = { controller: AbortController; promise: Promise<T>; users: number }
 const FULL_TIER_RETRY_DELAYS_MS = [5_000, 30_000, 120_000]
+const TIER_RANK: Record<WordsetTier, number> = { mobile: 0, full: 1 }
+const isInferiorTier = (storedTier: WordsetTier | undefined, memoryTier: WordsetTier | undefined): boolean =>
+  storedTier !== undefined && memoryTier !== undefined && TIER_RANK[storedTier] < TIER_RANK[memoryTier]
 export class WordsetAcquisition {
   private states = new Map<DatasetLanguage, AcquisitionState>()
   private readonly idleStates: Record<DatasetLanguage, AcquisitionState> = {
@@ -181,14 +184,29 @@ export class WordsetAcquisition {
     try { this.deps.confirmation(lang, confirmed) }
     catch (error) { this.emit({ type: "diagnostic", lang, error: failure(error, "storage") }) }
   }
+  private resolveStoredTier(lang: DatasetLanguage, raw: unknown, decoded: WordSets): WordsetTier | undefined {
+    if (isStoredWordsetEnvelope(raw) && raw.tier !== undefined) {
+      return raw.tier
+    }
+    const entry = this.cachedManifest?.manifest.datasets[lang]
+    if (
+      entry?.mobile !== undefined &&
+      entry.mobile.checksum !== entry.checksum &&
+      decoded.assetChecksum === entry.mobile.checksum
+    ) {
+      return "mobile"
+    }
+    return undefined
+  }
   async readCache(language: string, signal?: AbortSignal): Promise<WordSets | null> {
-    return this.readCacheEntry(normalizeLang(language), signal, false)
+    const entry = await this.readCacheEntry(normalizeLang(language), signal, false)
+    return entry?.data ?? null
   }
   private async readCacheEntry(
     lang: DatasetLanguage,
     signal: AbortSignal | undefined,
     preserveMemory: boolean,
-  ): Promise<WordSets | null> {
+  ): Promise<{ data: WordSets; tier: WordsetTier | undefined } | null> {
     checkAbort(signal)
     const commitsBeforeRead = this.committedWrites.get(lang) ?? 0
     let raw: unknown
@@ -212,12 +230,14 @@ export class WordsetAcquisition {
       const decoded = isStoredWordsetEnvelope(raw)
         ? await this.decoder.decodeEnvelope(raw, signal)
         : validateWordset(raw)
-      if (isStoredWordsetEnvelope(raw) && raw.tier !== undefined) {
-        this.cachedTiers.set(lang, raw.tier)
-        if (raw.tier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
-        else if (raw.tier === "full") this.awaitingFullTier.delete(lang)
+      const storedTier = this.resolveStoredTier(lang, raw, decoded)
+      const preserveHigherMemoryTier = this.memory.has(lang) && isInferiorTier(storedTier, this.cachedTiers.get(lang))
+      if (storedTier !== undefined && !preserveHigherMemoryTier) {
+        this.cachedTiers.set(lang, storedTier)
+        if (storedTier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
+        else if (storedTier === "full") this.awaitingFullTier.delete(lang)
       }
-      return decoded
+      return { data: decoded, tier: storedTier }
     }
     catch (error) {
       if (signal?.aborted || (error instanceof WordsetError && error.kind === "storage")) throw error
@@ -375,11 +395,12 @@ export class WordsetAcquisition {
     const mobileTier: WordsetTier = requestedTier ?? "mobile"
     const requiresConsent = this.deps.mobile() && (mobileTier === "full" || this.isSaveData())
     const previousState = this.state(lang)
+    const memoryTier = this.cachedTiers.get(lang)
     const memoryFallback =
       !requiresConsent &&
       previousState.status === "ready" &&
       previousState.persistence === "memory" &&
-      (requestedTier === undefined || this.cachedTiers.get(lang) === requestedTier)
+      (requestedTier === undefined || memoryTier === requestedTier)
         ? this.memory.get(lang) ?? null
         : null
     const hasFreshManifest = Boolean(
@@ -400,7 +421,7 @@ export class WordsetAcquisition {
     manifestPromise?.catch(() => {})
     try {
       publish({ lang, status: "checking-cache" })
-      let cached: WordSets | null = null
+      let cached: { data: WordSets; tier: WordsetTier | undefined } | null = null
       try { cached = await this.readCacheEntry(lang, signal, memoryFallback !== null) }
       catch (error) {
         checkAbort(signal)
@@ -408,15 +429,15 @@ export class WordsetAcquisition {
         this.emit({ type: "diagnostic", lang, error: failure(error, "storage") })
       }
       checkAbort(signal)
-      if (cached) {
+      if (cached && !(memoryFallback && isInferiorTier(cached.tier, memoryTier))) {
         this.nextWriteGeneration(lang)
-        this.memory.set(lang, cached)
+        this.memory.set(lang, cached.data)
         this.confirm(lang, true)
         publish({ lang, status: "ready", persistence: "durable" })
         handedOffManifest = true
         signal.removeEventListener("abort", onRunAbort)
-        void this.revalidate(lang, cached, manifestPromise ?? undefined)
-        return cached
+        void this.revalidate(lang, cached.data, manifestPromise ?? undefined)
+        return cached.data
       }
       if (memoryFallback) {
         if (this.state(lang).status === "checking-cache") {
