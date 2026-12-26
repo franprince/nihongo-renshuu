@@ -361,6 +361,55 @@ describe("acquisition lifecycle", () => {
     expect(await service.acquire("en", { tier: "mobile" })).toMatchObject(starter)
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
+  test("mobile acquire for full tier without consent requires confirmation after persisting mobile wordset", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => { entries.set(lang, value) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const fetcher = mock<WordsetFetch>(async input =>
+      String(input).includes(manifest.datasets.en.mobile!.checksum) ? response(starter) : response(full),
+    )
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+    const durable = deferred<AcquisitionState>()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve(state)
+    })
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await durable.promise).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(confirmation).toHaveBeenCalledWith("en", true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    await expect(service.acquire("en", { tier: "full" })).rejects.toBeInstanceOf(ConsentRequired)
+    expect(service.state("en")).toEqual({ lang: "en", status: "awaiting-consent" })
+    await expect(service.acquire("en", { verifyCache: true, tier: "full" })).rejects.toBeInstanceOf(ConsentRequired)
+    expect(service.state("en")).toEqual({ lang: "en", status: "awaiting-consent" })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await service.acquire("en", { tier: "mobile" })).toMatchObject(starter)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect(await service.acquire("en", { tier: "full", consent: true })).toMatchObject(full)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toMatchObject(full)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
   test("deferred background persist detects stripped tier on read-back and subsequent verifyCache does not confirm even with matching starter manifest checksum", async () => {
     const starter = dataset(1)
     const full = dataset(2)

@@ -520,7 +520,7 @@ export class WordsetAcquisition {
       if (memoryOnlyMismatch) {
         cached = null
       }
-      if (cached) {
+      if (cached && satisfiesRequestedTier(cached.tier, requestedTier)) {
         this.nextWriteGeneration(lang)
         this.memory.set(lang, cached.data)
         this.memoryOnly.delete(lang)
