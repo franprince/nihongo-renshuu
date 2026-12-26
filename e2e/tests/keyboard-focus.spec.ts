@@ -144,6 +144,7 @@ test.describe('Keyboard focus visibility and contrast', () => {
             await expect(page.locator('#word-answer')).toBeVisible()
             await expect(page.getByTestId('question-display')).toHaveText('あいう')
             for (const { name, locator } of [
+                { name: '.theme-trigger', locator: page.locator('.theme-trigger') },
                 { name: '.lang-switch button', locator: page.locator('.lang-switch button').first() },
                 { name: 'settings-trigger', locator: page.getByTestId('settings-trigger') },
                 { name: 'input#word-answer', locator: page.locator('#word-answer') },

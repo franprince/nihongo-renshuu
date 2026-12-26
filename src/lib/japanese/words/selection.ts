@@ -9,9 +9,11 @@ import {
 import type { DatasetLanguage, WordGroupMatcher, WordSets } from "../wordsets"
 import {
   buildFilterKey,
-  clampWordsetForMobile,
   filterWordPools,
+  getLengthBucketedPools,
   isMeaningBlacklisted,
+  isPoolLazyDerivedGroups,
+  MOBILE_WORDSET_MAX,
   selectWordPools,
 } from "./filtering"
 import type { GameMode } from "@/types/game"
@@ -32,9 +34,11 @@ type CachedWordPool =
   | {
       kind: "lazy"
       lang: DatasetLanguage
-      pools: JapaneseWord[][]
+      mobile: boolean
+      pools: readonly (readonly JapaneseWord[])[]
       totalLength: number
       filter?: WordFilter
+      skipLengthCheck: boolean
       matchesGroups: WordGroupMatcher | null
       validationMap: WordValidationMap
     }
@@ -79,35 +83,36 @@ function isWordPlayable(validationMap: WordValidationMap, word: JapaneseWord): b
   return playable
 }
 
-function pickFromPools(pools: readonly (readonly JapaneseWord[])[], index: number): JapaneseWord | undefined {
-  let offset = index
-  for (let p = 0; p < pools.length; p += 1) {
-    const pool = pools[p]!
-    if (offset < pool.length) return pool[offset]
-    offset -= pool.length
-  }
-  return undefined
-}
-
 function sampleValidWord(
   pools: readonly (readonly JapaneseWord[])[],
   totalLength: number,
   filter: WordFilter | undefined,
   matchesGroups: WordGroupMatcher | null,
   validationMap: WordValidationMap,
+  skipLengthCheck = false,
 ): JapaneseWord | null {
   if (totalLength === 0) return null
   const minLength = filter?.minLength
   const maxLength = filter?.maxLength
 
   for (let attempt = 0; attempt < REJECTION_SAMPLE_ATTEMPTS; attempt += 1) {
-    const index = Math.floor(Math.random() * totalLength)
-    const candidate = pickFromPools(pools, index)
+    let offset = Math.floor(Math.random() * totalLength)
+    let candidate: JapaneseWord | undefined
+    let sourcePool: readonly JapaneseWord[] | undefined
+    for (let p = 0; p < pools.length; p += 1) {
+      const pool = pools[p]!
+      if (offset < pool.length) {
+        candidate = pool[offset]
+        sourcePool = pool
+        break
+      }
+      offset -= pool.length
+    }
     if (!candidate) continue
-    if (filter && (candidate.kana.length < minLength! || candidate.kana.length > maxLength!)) {
+    if (!skipLengthCheck && filter && (candidate.kana.length < minLength! || candidate.kana.length > maxLength!)) {
       continue
     }
-    if (matchesGroups && !matchesGroups(candidate)) {
+    if (matchesGroups && !matchesGroups(candidate, isPoolLazyDerivedGroups(sourcePool!))) {
       continue
     }
     if (isWordPlayable(validationMap, candidate)) {
@@ -115,6 +120,37 @@ function sampleValidWord(
     }
   }
   return null
+}
+
+function fallbackFilterAndDraw(
+  pools: readonly (readonly JapaneseWord[])[],
+  filter: WordFilter | undefined,
+  matchesGroups: WordGroupMatcher | null,
+  validationMap: WordValidationMap,
+  mobile: boolean,
+  skipLengthCheck: boolean,
+): { choice: JapaneseWord | null; poolToCache: JapaneseWord[] } {
+  const filtered = filterWordPools(pools, filter, {
+    skipBlacklist: true,
+    matchesGroups,
+    skipLengthCheck,
+    mobile,
+  })
+  const mayHaveBeenClamped = mobile && filtered.length >= MOBILE_WORDSET_MAX
+  let choice = drawValidWord(filtered, validationMap)
+  let poolToCache = filtered
+  if (choice === null && mayHaveBeenClamped) {
+    // A wholly invalid reservoir sample must not leave the full corpus in the mobile cache.
+    poolToCache = filterWordPools(pools, filter, {
+      skipBlacklist: true,
+      matchesGroups,
+      skipLengthCheck,
+      mobile,
+      predicate: word => isWordPlayable(validationMap, word),
+    })
+    choice = drawValidWord(poolToCache, validationMap)
+  }
+  return { choice, poolToCache }
 }
 
 function drawValidWord(words: JapaneseWord[], validationMap: WordValidationMap): JapaneseWord | null {
@@ -182,17 +218,21 @@ export async function getRandomWord(
       cached.filter,
       cached.matchesGroups,
       cached.validationMap,
+      cached.skipLengthCheck,
     )
     if (sampled !== null) return sampled
-    const filtered = filterWordPools(cached.pools, cached.filter, {
-      skipBlacklist: true,
-      matchesGroups: cached.matchesGroups,
-    })
-    const choice = drawValidWord(filtered, cached.validationMap)
+    const { choice, poolToCache } = fallbackFilterAndDraw(
+      cached.pools,
+      cached.filter,
+      cached.matchesGroups,
+      cached.validationMap,
+      cached.mobile,
+      cached.skipLengthCheck,
+    )
     setCachedEntry(cacheKey, {
       kind: "filtered",
       lang: cached.lang,
-      words: filtered,
+      words: poolToCache,
       validationMap: cached.validationMap,
     })
     return choice
@@ -209,7 +249,9 @@ export async function getRandomWord(
     return null
   }
 
-  const pools = selectWordPools(wordSets, type)
+  const rawPools = selectWordPools(wordSets, type, filter)
+  const pools = getLengthBucketedPools(wordSets, rawPools, filter)
+  const skipLengthCheck = filter !== undefined
   let totalLength = 0
   for (let p = 0; p < pools.length; p += 1) {
     totalLength += pools[p]!.length
@@ -217,17 +259,19 @@ export async function getRandomWord(
 
   const matchesGroups = filter ? createWordGroupMatcher(filter.selectedGroups) : null
 
-  if (!mobile && totalLength > 0) {
-    const sampled = sampleValidWord(pools, totalLength, filter, matchesGroups, validationMap)
+  if (totalLength > 0) {
+    const sampled = sampleValidWord(pools, totalLength, filter, matchesGroups, validationMap, skipLengthCheck)
     if (sampled !== null) {
       setCachedEntry(cacheKey, {
         kind: "lazy",
         lang: datasetLang,
+        mobile,
         pools,
         totalLength,
         filter: filter
           ? { selectedGroups: [...filter.selectedGroups], minLength: filter.minLength, maxLength: filter.maxLength }
           : undefined,
+        skipLengthCheck,
         matchesGroups,
         validationMap,
       })
@@ -235,17 +279,14 @@ export async function getRandomWord(
     }
   }
 
-  const filtered = filterWordPools(pools, filter, { skipBlacklist: true, matchesGroups })
-  const clamped = clampWordsetForMobile(filtered, mobile)
-
-  let choice = drawValidWord(clamped, validationMap)
-  let poolToCache = clamped
-  if (choice === null && clamped !== filtered) {
-    // A wholly invalid sample must not leave the full corpus in the mobile cache.
-    const playable = filtered.filter(word => isWordPlayable(validationMap, word))
-    poolToCache = clampWordsetForMobile(playable, mobile)
-    choice = drawValidWord(poolToCache, validationMap)
-  }
+  const { choice, poolToCache } = fallbackFilterAndDraw(
+    pools,
+    filter,
+    matchesGroups,
+    validationMap,
+    mobile,
+    skipLengthCheck,
+  )
   setCachedEntry(cacheKey, {
     kind: "filtered",
     lang: datasetLang,
