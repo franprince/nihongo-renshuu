@@ -385,7 +385,7 @@ export class WordsetAcquisition {
       try { cached = await this.readCacheEntry(lang, signal, memoryFallback !== null) }
       catch (error) {
         checkAbort(signal)
-        if (this.deps.mobile()) throw error
+        if (this.deps.mobile() && !memoryFallback) throw error
         this.emit({ type: "diagnostic", lang, error: failure(error, "storage") })
       }
       checkAbort(signal)

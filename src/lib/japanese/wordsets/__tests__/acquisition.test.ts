@@ -400,6 +400,31 @@ describe("acquisition lifecycle", () => {
     expect(h.fetcher).toHaveBeenCalledTimes(1)
     expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "memory", warning: { kind: "storage" } })
   })
+  test("mobile verifyCache preserves ready in-memory fallback when storage.read rejects without re-downloading", async () => {
+    const h = harness(true)
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    await diagnostic.promise
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+    const readError = new DOMException("read blocked", "InvalidStateError")
+    h.storage.read = mock(async () => { throw readError })
+    const diagnosticsBefore = h.events.filter(event => event.type === "diagnostic").length
+
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    const diagnosticsAfter = h.events.filter(event => event.type === "diagnostic")
+    expect(diagnosticsAfter).toHaveLength(diagnosticsBefore + 1)
+    expect(diagnosticsAfter.at(-1)).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+  })
   test("mobile acquire requiring consent awaits commit and rejects on storage failure without confirming", async () => {
     const h = harness(true, undefined, true)
     const writeStarted = deferred<void>()

@@ -529,6 +529,53 @@ describe("manifest coordination and post-hydration preference reconciliation", (
         expect(fetcher).toHaveBeenCalledTimes(1)
     })
 
+    test("re-selecting words on mobile keeps ready state and avoids re-downloading when IndexedDB read rejects with in-memory fallback", async () => {
+        const manifest = fixtureManifest(data)
+        const saved = new Map<string, unknown>()
+        let failRead = false
+        const storageRead = mock(async (lang: string) => {
+            if (failRead) throw new DOMException("read blocked", "InvalidStateError")
+            return saved.get(lang)
+        })
+        const fetcher = mock<WordsetFetch>(async () => new Response(JSON.stringify(data)))
+        const service = new WordsetAcquisition({
+            storage: {
+                read: storageRead,
+                write: async () => { throw new DOMException("quota", "QuotaExceededError") },
+                remove: async lang => { saved.delete(lang) },
+            },
+            fetch: (input, init) => String(input).endsWith("manifest.json")
+                ? Promise.resolve(new Response(JSON.stringify(manifest)))
+                : fetcher(input, init),
+            mobile: () => true,
+            saveData: () => false,
+            confirmation: () => {},
+        })
+
+        const { result } = renderHook(() => useMobileWordset("en", service))
+
+        await waitFor(() => {
+            expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.downloadError).toBeNull()
+        expect(fetcher).toHaveBeenCalledTimes(1)
+
+        // Simulate IndexedDB read rejection when re-selecting words.
+        failRead = true
+        const readsBefore = storageRead.mock.calls.length
+        act(() => result.current.setGameType("characters"))
+        act(() => result.current.setGameType("words"))
+
+        await waitFor(() => expect(storageRead.mock.calls.length).toBeGreaterThan(readsBefore))
+        await waitFor(() => expect(result.current.busy).toBe(false))
+        expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.downloadError).toBeNull()
+        expect(fetcher).toHaveBeenCalledTimes(1)
+    })
+
     test("Save-Data consent awaits IndexedDB commit and surfaces storage error in modal when write rejects", async () => {
         const manifest = fixtureManifest(data)
         const saved = new Map<string, unknown>()
