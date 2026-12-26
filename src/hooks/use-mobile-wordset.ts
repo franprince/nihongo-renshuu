@@ -19,17 +19,40 @@ const formatWordsetSize = (bytes: number): string => {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
-export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition = wordsetAcquisition, preferredType: WordsGameType | null = null) => {
+type NonWordsGameType = Exclude<WordsGameType, "words">
+
+export interface UseMobileWordsetOptions {
+    enabled?: boolean
+    onWordsAcquired?: (source: "auto" | "confirm") => void
+}
+
+export const useMobileWordset = (
+    lang: Language,
+    acquisition: WordsetAcquisition = wordsetAcquisition,
+    preferredType: WordsGameType | null = null,
+    options: UseMobileWordsetOptions = {},
+) => {
+    const { enabled = true, onWordsAcquired } = options
     const datasetLang = normalizeLang(lang)
     const mobile = useMobileDevice()
     const [selectedType, setSelectedType] = useState<WordsGameType | null>(null)
+    const [fallbackType, setFallbackType] = useState<NonWordsGameType>(() =>
+        preferredType === "guess" ? "guess" : "characters",
+    )
     const [modal, setModal] = useState({ lang: datasetLang, open: false, dismissed: false })
     const [size, setSize] = useState<{ lang: string; bytes: number } | null>(null)
     const [checkedLang, setCheckedLang] = useState<string | null>(null)
     const active = useRef<AbortController | null>(null)
     const selected = useRef<WordsGameType | null>(null)
+    const onWordsAcquiredRef = useRef(onWordsAcquired)
+    useEffect(() => {
+        onWordsAcquiredRef.current = onWordsAcquired
+    }, [onWordsAcquired])
     const isMobile = mobile === true
     const desiredType = selectedType ?? preferredType ?? (mobile === null ? "characters" : "words")
+    if (mobile !== null && desiredType !== "words" && fallbackType !== desiredType) {
+        setFallbackType(desiredType)
+    }
     // The server and desktop never acquire a mobile dataset. Their stable snapshot must stay idle.
     const serverState = idleStates[datasetLang]
     const subscribe = useCallback((notify: () => void) => {
@@ -46,18 +69,20 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
     const currentState = useSyncExternalStore(subscribe, snapshot, serverSnapshot)
 
     const dismissed = modal.lang === datasetLang && modal.dismissed
-    const mobileConfirmOpen =
+    const mobileConfirmOpen = enabled && (
         (modal.lang === datasetLang && modal.open) ||
         (isMobile && checkedLang === datasetLang && !dismissed && desiredType === "words" && currentState.status === "awaiting-consent")
+    )
 
     useEffect(() => {
-        if (mobile !== true || desiredType !== "words") return
+        if (!enabled || mobile !== true || desiredType !== "words") return
         const controller = new AbortController()
         active.current = controller
         acquisition.acquire(datasetLang, { signal: controller.signal, verifyCache: true }).then(() => {
             if (!controller.signal.aborted) {
                 setCheckedLang(datasetLang)
                 setModal(current => current.lang === datasetLang && current.open ? { lang: datasetLang, open: false, dismissed: false } : current)
+                onWordsAcquiredRef.current?.("auto")
             }
         }).catch(error => {
             if (controller.signal.aborted) return
@@ -69,7 +94,7 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
             }
         })
         return () => { controller.abort(); active.current?.abort() }
-    }, [acquisition, datasetLang, mobile, desiredType])
+    }, [acquisition, datasetLang, mobile, desiredType, enabled])
 
     useEffect(() => {
         if (!isMobile || !mobileConfirmOpen) return
@@ -94,6 +119,7 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
             await acquisition.acquire(datasetLang, { consent, signal: controller.signal, verifyCache: true })
             if (controller.signal.aborted) return
             setModal({ lang: datasetLang, open: false, dismissed: false })
+            onWordsAcquiredRef.current?.(consent ? "confirm" : "auto")
         } catch (error) {
             if (controller.signal.aborted) return
             if (error instanceof ConsentRequired) {
@@ -108,12 +134,13 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
         selected.current = type
         setSelectedType(type)
         if (type === "words" && isMobileDevice()) {
-            if (desiredType === "words") void requestWords(false)
+            if (enabled && desiredType === "words") void requestWords(false)
             return
         }
+        if (type !== "words") setFallbackType(type)
         active.current?.abort()
         setModal({ lang: datasetLang, open: false, dismissed: true })
-    }, [desiredType, requestWords, datasetLang])
+    }, [enabled, desiredType, requestWords, datasetLang])
     const confirmWordMode = useCallback(() => {
         selected.current = "words"
         setSelectedType("words")
@@ -121,12 +148,12 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
     }, [requestWords])
     const cancelConfirm = useCallback(() => {
         active.current?.abort()
-        selected.current = "characters"
-        setSelectedType("characters")
+        selected.current = fallbackType
+        setSelectedType(fallbackType)
         setModal({ lang: datasetLang, open: false, dismissed: true })
-    }, [datasetLang])
+    }, [datasetLang, fallbackType])
 
-    const awaitingConsent = isMobile && desiredType === "words" && (mobileConfirmOpen || currentState.status === "awaiting-consent")
+    const awaitingConsent = enabled && isMobile && desiredType === "words" && (mobileConfirmOpen || currentState.status === "awaiting-consent")
     const busy = !dismissed && ["checking-cache", "downloading", "persisting"].includes(currentState.status)
     const downloadProgress = !dismissed && currentState.status === "downloading" && currentState.total
         ? Math.min(99, Math.floor(currentState.received / currentState.total * 100))
@@ -137,7 +164,7 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
     const sizeBytes = knownBytes ?? defaultBytes
     const knownSizeMB = knownBytes !== null ? Math.round(knownBytes / 1024 / 1024 * 10) / 10 : null
     return {
-        gameType: awaitingConsent ? "characters" as const : desiredType,
+        gameType: awaitingConsent ? fallbackType : desiredType,
         isMobile, mobileConfirmOpen, downloadProgress, busy,
         downloadError: !dismissed && currentState.status === "failed" ? currentState.error.messageKey : null,
         persisting: currentState.status === "persisting",

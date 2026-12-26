@@ -467,3 +467,123 @@ describe("manifest coordination and post-hydration preference reconciliation", (
         expect(manifestFetch.mock.calls.every(([, init]) => !init?.signal?.aborted)).toBe(true)
     })
 })
+
+describe("demand gating, prior-mode restoration, and deferred persistence", () => {
+    test("suspends acquisition and keeps modal closed while enabled is false, then resumes when enabled becomes true", async () => {
+        const h = harness(true)
+        const acquireSpy = mock(h.service.acquire.bind(h.service))
+        h.service.acquire = acquireSpy
+
+        const { result, rerender } = renderHook(
+            ({ enabled }: { enabled: boolean }) => useMobileWordset("en", h.service, "words", { enabled }),
+            { initialProps: { enabled: false } },
+        )
+
+        await new Promise(resolve => setTimeout(resolve, 20))
+        expect(acquireSpy).not.toHaveBeenCalled()
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.gameType).toBe("words")
+
+        rerender({ enabled: true })
+        await waitForConsentModal(result)
+        expect(acquireSpy).toHaveBeenCalledTimes(1)
+        expect(result.current.mobileConfirmOpen).toBe(true)
+        expect(result.current.gameType).toBe("characters")
+    })
+
+    test("restores guess mode on cancel instead of hardcoding characters when switching from guess to words", async () => {
+        const h = harness(true)
+        const { result } = renderHook(() => useMobileWordset("en", h.service, "guess"))
+        await waitFor(() => expect(result.current.busy).toBe(false))
+        expect(result.current.gameType).toBe("guess")
+
+        act(() => result.current.setGameType("words"))
+        await waitForConsentModal(result)
+        expect(result.current.gameType).toBe("guess")
+
+        act(() => result.current.cancelConfirm())
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.gameType).toBe("guess")
+        expect(h.fetcher).not.toHaveBeenCalled()
+    })
+
+    test("tracks latest confirmed non-words mode across preferredType and setGameType transitions", async () => {
+        const h = harness(true)
+        const { result, rerender } = renderHook(
+            ({ preferred, enabled }: { preferred: "words" | "characters" | "guess" | null; enabled: boolean }) =>
+                useMobileWordset("en", h.service, preferred, { enabled }),
+            { initialProps: { preferred: null as "words" | "characters" | "guess" | null, enabled: false } },
+        )
+
+        // Hydrate Beginner preset ("guess") before enabling acquisition
+        rerender({ preferred: "guess", enabled: true })
+        await new Promise(resolve => setTimeout(resolve, 10))
+        expect(result.current.gameType).toBe("guess")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+
+        // Switch to words -> cancel restores guess
+        act(() => result.current.setGameType("words"))
+        await waitForConsentModal(result)
+        act(() => result.current.cancelConfirm())
+        expect(result.current.gameType).toBe("guess")
+
+        // Switch to characters -> words -> cancel restores characters
+        act(() => result.current.setGameType("characters"))
+        expect(result.current.gameType).toBe("characters")
+        act(() => result.current.setGameType("words"))
+        await waitForConsentModal(result)
+        act(() => result.current.cancelConfirm())
+        expect(result.current.gameType).toBe("characters")
+    })
+
+    test("invokes onWordsAcquired only after confirmWordMode succeeds, not on prompt, failure, or cancel", async () => {
+        const h = harness(true)
+        h.fetcher.mockImplementationOnce(async () => new Response(null, { status: 503 }))
+        const onWordsAcquired = mock((_source: "auto" | "confirm") => {})
+
+        const { result } = renderHook(() =>
+            useMobileWordset("en", h.service, "guess", { onWordsAcquired }),
+        )
+        expect(result.current.gameType).toBe("guess")
+
+        act(() => result.current.setGameType("words"))
+        await waitForConsentModal(result)
+        expect(onWordsAcquired).not.toHaveBeenCalled()
+
+        // Failed download does not trigger onWordsAcquired
+        await act(async () => { await result.current.confirmWordMode() })
+        expect(result.current.downloadError).toBe("words.downloadError.http")
+        expect(onWordsAcquired).not.toHaveBeenCalled()
+
+        // Cancel restores guess and does not trigger onWordsAcquired
+        act(() => result.current.cancelConfirm())
+        expect(result.current.gameType).toBe("guess")
+        expect(onWordsAcquired).not.toHaveBeenCalled()
+
+        // Re-try and succeed -> triggers onWordsAcquired("confirm")
+        act(() => result.current.setGameType("words"))
+        await waitForConsentModal(result)
+        await act(async () => { await result.current.confirmWordMode() })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(onWordsAcquired).toHaveBeenCalledTimes(1)
+        expect(onWordsAcquired).toHaveBeenCalledWith("confirm")
+    })
+
+    test("invokes onWordsAcquired with 'auto' when switching from guess to words on standard mobile connection", async () => {
+        const h = harness(false)
+        const onWordsAcquired = mock((_source: "auto" | "confirm") => {})
+
+        const { result } = renderHook(() =>
+            useMobileWordset("en", h.service, "guess", { onWordsAcquired }),
+        )
+        expect(result.current.gameType).toBe("guess")
+        expect(onWordsAcquired).not.toHaveBeenCalled()
+
+        act(() => result.current.setGameType("words"))
+        await waitFor(() => expect(onWordsAcquired).toHaveBeenCalledTimes(1))
+        expect(onWordsAcquired).toHaveBeenCalledWith("auto")
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+    })
+})
