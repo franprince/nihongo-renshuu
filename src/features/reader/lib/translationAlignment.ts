@@ -42,27 +42,57 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
 
   const sourceAnchors = anchors(source)
   const targetAnchors = anchors(target)
-  const points: Cut[] = []
+  const pointMap = new Map<string, { source: number; target: number; weight: number }>()
   for (const [token, indices] of sourceAnchors) {
     const other = targetAnchors.get(token)
     // Repeated words/numbers cannot establish which occurrence owns the translation.
-    if (indices.length === 1 && other?.length === 1) points.push({ source: indices[0]!, target: other[0]! })
+    if (indices.length === 1 && other?.length === 1) {
+      const s = indices[0]!
+      const t = other[0]!
+      const key = `${s}:${t}`
+      const existing = pointMap.get(key)
+      if (existing) existing.weight += 1
+      else pointMap.set(key, { source: s, target: t, weight: 1 })
+    }
   }
-  points.sort((a, b) => a.source - b.source || a.target - b.target)
+  const points = [...pointMap.values()].sort((a, b) => a.source - b.source || a.target - b.target)
   // A token shared once by chance ("THE" in a band name, "the" in an untranslated phrase) must not outvote
   // the anchors around it. Of two crossing anchors, drop the one that crosses more, then the one farther
   // from its own row; equally supported crossings are real reorders and still merge below.
   const crosses = (a: Cut, b: Cut) => (a.source < b.source) !== (a.target < b.target)
-  const rank = (p: Cut) => [points.filter(q => crosses(p, q)).length, Math.abs(p.source - p.target)] as const
-  const worse = (a: Cut, b: Cut) => {
-    const [ac, ad] = rank(a)
-    const [bc, bd] = rank(b)
-    return ac > bc || ac === bc && ad > bd
+  const crossWeight = new Array<number>(points.length).fill(0)
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!
+    let total = 0
+    for (let j = 0; j < points.length; j++) {
+      if (crosses(p, points[j]!)) total += points[j]!.weight
+    }
+    crossWeight[i] = total
   }
-  for (let dropped = true; dropped;) {
-    const outlier = points.find(p => points.some(q => crosses(p, q) && worse(p, q)))
-    dropped = outlier !== undefined
-    if (outlier) points.splice(points.indexOf(outlier), 1)
+  for (;;) {
+    let outlier = -1
+    for (let i = 0; i < points.length && outlier === -1; i++) {
+      const p = points[i]!
+      const ac = crossWeight[i]!
+      if (ac === 0) continue
+      const ad = Math.abs(p.source - p.target)
+      for (let j = 0; j < points.length; j++) {
+        const q = points[j]!
+        if (!crosses(p, q)) continue
+        const bc = crossWeight[j]!
+        if (ac > bc || (ac === bc && ad > Math.abs(q.source - q.target))) {
+          outlier = i
+          break
+        }
+      }
+    }
+    if (outlier === -1) break
+    const removed = points[outlier]!
+    for (let j = 0; j < points.length; j++) {
+      if (crosses(points[j]!, removed)) crossWeight[j] = crossWeight[j]! - removed.weight
+    }
+    points.splice(outlier, 1)
+    crossWeight.splice(outlier, 1)
   }
   const blocks: Block[] = []
   for (const point of points) {

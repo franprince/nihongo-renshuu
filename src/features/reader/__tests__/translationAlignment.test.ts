@@ -151,4 +151,48 @@ describe('captured independent translations', () => {
     expect(alignTranslation(source, text).groups.map(({ start, end }) => [start, end]))
       .toEqual(source.map((_, i) => [i, i]))
   })
+
+  it('aligns a 4-line 331-token swapped stanza quickly with full span coverage', () => {
+    const makeTokens = (count: number, startIdx: number) => Array.from({ length: count }, (_, i) => {
+      const n = startIdx + i
+      return `あ${String.fromCharCode(97 + Math.floor(n / 26))}${String.fromCharCode(97 + (n % 26))}`
+    }).join('')
+    const lines = [makeTokens(105, 0), makeTokens(105, 105), makeTokens(60, 210), makeTokens(61, 270)]
+    const swapped = [lines[1], lines[0], lines[3], lines[2]].join('\n')
+    expect(lines.join('\n').length).toBeLessThanOrEqual(1000)
+
+    const start = performance.now()
+    const result = alignTranslation(lines, swapped)
+    const elapsedMs = performance.now() - start
+
+    expect(elapsedMs).toBeLessThan(100)
+    expect(result.text).toBe(swapped)
+    expect(result.groups.flatMap(group => Array.from({ length: group.end - group.start + 1 }, (_, i) => i + group.start)))
+      .toEqual([0, 1, 2, 3])
+    const spans = alignSpans(lines, swapped)
+    expect(spans.map(span => swapped.slice(span.from, span.to)).join('')).toBe(swapped)
+    expect(spans.every((span, j) => span.from <= span.to && span.from === (j ? spans[j - 1]!.to : 0))).toBe(true)
+  })
+
+  it('aligns a multi-line swapped stanza quickly with full span coverage', () => {
+    const lines = Array.from({ length: 120 }, (_, i) => {
+      const a = String.fromCharCode(97 + Math.floor(i / 26))
+      const b = String.fromCharCode(97 + (i % 26))
+      return `あ${a}${b} 1${i}`
+    })
+    const swappedLines = lines.map((_, i) => lines[i % 2 === 0 ? i + 1 : i - 1]!)
+    const swapped = swappedLines.join('\n')
+
+    const start = performance.now()
+    const result = alignTranslation(lines, swapped)
+    const elapsedMs = performance.now() - start
+
+    expect(elapsedMs).toBeLessThan(100)
+    expect(result.text).toBe(swapped)
+    expect(result.groups.flatMap(group => Array.from({ length: group.end - group.start + 1 }, (_, i) => i + group.start)))
+      .toEqual(lines.map((_, i) => i))
+    const spans = alignSpans(lines, swapped)
+    expect(spans.map(span => swapped.slice(span.from, span.to)).join('')).toBe(swapped)
+    expect(spans.every((span, j) => span.from <= span.to && span.from === (j ? spans[j - 1]!.to : 0))).toBe(true)
+  })
 })
