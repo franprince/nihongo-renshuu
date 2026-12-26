@@ -118,6 +118,21 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       const prev = preloadedRangeRef.current
       const start = prev && prev.end === insertStart ? prev.start : insertStart
       preloadedRangeRef.current = { start, end: el.selectionEnd }
+    } else if (
+      ime &&
+      !isPaste &&
+      native.inputType === 'deleteContentBackward' &&
+      !native.isComposing &&
+      el.selectionStart === el.selectionEnd
+    ) {
+      const prev = preloadedRangeRef.current
+      const removed = value.length - el.value.length
+      if (prev && removed > 0 && el.selectionEnd === prev.end - removed) {
+        const end = prev.end - removed
+        preloadedRangeRef.current = end > prev.start ? { start: prev.start, end } : undefined
+      } else {
+        preloadedRangeRef.current = undefined
+      }
     } else {
       preloadedRangeRef.current = undefined
     }

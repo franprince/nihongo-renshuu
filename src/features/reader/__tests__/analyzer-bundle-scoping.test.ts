@@ -34,7 +34,7 @@ const FORBIDDEN_INITIAL_ANALYZER_MODULES: readonly ForbiddenAnalyzerModule[] = [
   },
   {
     name: "JapaneseTextareaIme.tsx",
-    pattern: /ime-overlay|ime-hint|ime-candidate-number|deleteContentBackward/,
+    pattern: /ime-overlay|ime-hint|ime-candidate-number|data-ime/,
   },
   {
     name: "StudyBridgeBar.tsx",
