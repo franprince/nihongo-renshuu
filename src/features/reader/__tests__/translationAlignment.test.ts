@@ -239,4 +239,43 @@ describe('captured independent translations', () => {
       { start: 3, end: 3, from: secondCut, to: tiedText.length },
     ])
   })
+
+  it('prunes one anchor copy per iteration to preserve the exact original discard order and boundaries', () => {
+    // Anchors: (1,2) w=2, (2,1) w=3, (2,6) w=4, (4,3) w=3, (6,2) w=2, (7,2) w=1.
+    // Removing all copies of an outlier at once drops (1,2) and merges rows 0..1 into a single span;
+    // decrementing one copy per iteration preserves both (1,2) and (2,6), matching the original boundaries.
+    const source = [
+      '一',
+      '二 AAA AAB',
+      '三 BBA BBB BBC CCA CCB CCC CCD',
+      '四',
+      '五 DDA DDB DDC',
+      '六',
+      '七 EEA EEB',
+      '八 FFA',
+    ]
+    const text = [
+      'あ',
+      'い BBA BBB BBC',
+      'う AAA AAB EEA EEB FFA',
+      'え DDA DDB DDC',
+      'お',
+      'か',
+      'き CCA CCB CCC CCD',
+      'く',
+    ].join('\n')
+
+    const firstCut = text.indexOf('う AAA AAB')
+    const secondCut = text.indexOf('く')
+    expect(alignSpans(source, text)).toEqual([
+      { start: 0, end: 0, from: 0, to: firstCut },
+      { start: 1, end: 2, from: firstCut, to: secondCut },
+      { start: 3, end: 7, from: secondCut, to: text.length },
+    ])
+    expect(alignTranslation(source, text).groups).toEqual([
+      { start: 0, end: 0, text: 'あ\nい BBA BBB BBC' },
+      { start: 1, end: 2, text: 'う AAA AAB EEA EEB FFA\nえ DDA DDB DDC\nお\nか\nき CCA CCB CCC CCD' },
+      { start: 3, end: 7, text: 'く' },
+    ])
+  })
 })

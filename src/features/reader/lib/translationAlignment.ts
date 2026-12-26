@@ -89,10 +89,13 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
     if (outlier === -1) break
     const removed = points[outlier]!
     for (let j = 0; j < points.length; j++) {
-      if (crosses(points[j]!, removed)) crossWeight[j] = crossWeight[j]! - removed.weight
+      if (crosses(points[j]!, removed)) crossWeight[j] = crossWeight[j]! - 1
     }
-    points.splice(outlier, 1)
-    crossWeight.splice(outlier, 1)
+    removed.weight -= 1
+    if (removed.weight === 0) {
+      points.splice(outlier, 1)
+      crossWeight.splice(outlier, 1)
+    }
   }
   const blocks: Block[] = []
   for (const point of points) {
