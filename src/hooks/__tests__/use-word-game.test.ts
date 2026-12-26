@@ -1109,3 +1109,109 @@ describe("server-rendered first kana question", () => {
         }
     })
 })
+
+describe("Review grading in characters mode", () => {
+    it("accepts conventional greeting and particle readings in characters review sessions", async () => {
+        const cases: Array<{ word: JapaneseWord; answer: string }> = [
+            { word: { kana: "こんにちは", romaji: "konnichiha", type: "hiragana", groups: [] }, answer: "konnichiwa" },
+            { word: { kana: "こんばんは", romaji: "konbanha", type: "hiragana", groups: [] }, answer: "konbanwa" },
+            { word: { kana: "へ", romaji: "he", type: "hiragana", groups: [] }, answer: "e" },
+            { word: { kana: "は", romaji: "ha", type: "hiragana", groups: [] }, answer: "wa" },
+        ]
+
+        for (const { word: reviewWord, answer } of cases) {
+            const onQuestionCorrect = mock()
+            const onQuestionMissed = mock()
+            const { result, unmount } = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "characters",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 1, onSessionEvent: () => {},
+                reviewQuestions: [{ word: reviewWord, options: null }],
+                onQuestionCorrect, onQuestionMissed,
+            }))
+            await waitFor(() => expect(result.current.currentWord?.kana).toBe(reviewWord.kana))
+            expect(result.current.isVocabularyWord).toBe(true)
+
+            act(() => { result.current.checkAnswer(answer) })
+
+            expect(result.current.feedback).toBe("correct")
+            expect(result.current.errorDetails).toBeNull()
+            expect(onQuestionCorrect).toHaveBeenCalledTimes(1)
+            expect(onQuestionCorrect).toHaveBeenCalledWith({ word: reviewWord, options: null })
+            expect(onQuestionMissed).not.toHaveBeenCalled()
+            unmount()
+        }
+    })
+
+    it("keeps non-review characters mode strict for standalone kana", async () => {
+        resolvers = []
+        const onQuestionCorrect = mock()
+        const onQuestionMissed = mock()
+        const { result } = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "characters",
+            disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 1, onSessionEvent: () => {},
+            onQuestionCorrect, onQuestionMissed,
+        }))
+        const haChar: JapaneseWord = { kana: "は", romaji: "ha", type: "hiragana", groups: [] }
+        await act(async () => { resolvers[0]!(haChar) })
+        expect(result.current.isVocabularyWord).toBe(false)
+
+        await act(async () => { await result.current.checkAnswer("wa") })
+
+        expect(result.current.feedback).toBe("incorrect")
+        expect(onQuestionCorrect).not.toHaveBeenCalled()
+        expect(onQuestionMissed).toHaveBeenCalledTimes(1)
+        expect(onQuestionMissed).toHaveBeenCalledWith({ word: haChar, options: null })
+    })
+
+    it("keeps guess review mode synchronous and strict for saved particle cards", async () => {
+        const detectSpy = spyOn(detection, "detectErrors")
+        const particleWord: JapaneseWord = { kana: "は", romaji: "wa", type: "hiragana", groups: [] }
+        const particleOptions = ["wa", "ha", "e"]
+        try {
+            const onMissedCorrect = mock()
+            const onMissed = mock()
+            const wrongSession = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "guess",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 1, onSessionEvent: () => {},
+                reviewQuestions: [{ word: particleWord, options: particleOptions }],
+                onQuestionCorrect: onMissedCorrect, onQuestionMissed: onMissed,
+            }))
+            await waitFor(() => expect(wrongSession.result.current.currentWord?.kana).toBe("は"))
+            expect(wrongSession.result.current.isVocabularyWord).toBe(true)
+
+            act(() => { wrongSession.result.current.checkAnswer("ha") })
+
+            expect(wrongSession.result.current.feedback).toBe("incorrect")
+            expect(wrongSession.result.current.selectedOption).toBe("ha")
+            expect(onMissed).toHaveBeenCalledTimes(1)
+            expect(onMissedCorrect).not.toHaveBeenCalled()
+            expect(detectSpy).not.toHaveBeenCalled()
+            wrongSession.unmount()
+
+            const onCorrect = mock()
+            const onCorrectMissed = mock()
+            const rightSession = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "guess",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 2, onSessionEvent: () => {},
+                reviewQuestions: [{ word: particleWord, options: particleOptions }],
+                onQuestionCorrect: onCorrect, onQuestionMissed: onCorrectMissed,
+            }))
+            await waitFor(() => expect(rightSession.result.current.currentWord?.kana).toBe("は"))
+
+            act(() => { rightSession.result.current.checkAnswer("wa") })
+
+            expect(rightSession.result.current.feedback).toBe("correct")
+            expect(rightSession.result.current.selectedOption).toBe("wa")
+            expect(onCorrect).toHaveBeenCalledTimes(1)
+            expect(onCorrectMissed).not.toHaveBeenCalled()
+            expect(detectSpy).not.toHaveBeenCalled()
+            rightSession.unmount()
+        } finally {
+            detectSpy.mockRestore()
+        }
+    })
+})
