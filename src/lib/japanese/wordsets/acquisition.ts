@@ -52,6 +52,7 @@ export class WordsetAcquisition {
   private refreshing = new Map<DatasetLanguage, Promise<void>>()
   private pendingWrites = new Map<DatasetLanguage, Promise<void>>()
   private writeGenerations = new Map<DatasetLanguage, number>()
+  private committedWrites = new Map<DatasetLanguage, number>()
   private cachedManifest: { manifest: WordsetManifest; fetchedAt: number } | null = null
   private inFlightManifest: SharedOperation<WordsetManifest> | null = null
   private awaitingFullTier = new Set<DatasetLanguage>()
@@ -189,11 +190,15 @@ export class WordsetAcquisition {
     preserveMemory: boolean,
   ): Promise<WordSets | null> {
     checkAbort(signal)
+    const commitsBeforeRead = this.committedWrites.get(lang) ?? 0
     let raw: unknown
     try { raw = await this.deps.storage.read(lang) }
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
     if (raw === null || raw === undefined) {
+      if ((this.committedWrites.get(lang) ?? 0) !== commitsBeforeRead) {
+        return null
+      }
       if (!preserveMemory && !this.pendingWrites.has(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
@@ -216,16 +221,26 @@ export class WordsetAcquisition {
     }
     catch (error) {
       if (signal?.aborted || (error instanceof WordsetError && error.kind === "storage")) throw error
-      if (!preserveMemory && !this.pendingWrites.has(lang)) {
+      this.emit({ type: "diagnostic", lang, error: failure(error, "validation") })
+      if ((this.committedWrites.get(lang) ?? 0) !== commitsBeforeRead) {
+        return null
+      }
+      const hasPendingWrite = this.pendingWrites.has(lang)
+      if (!preserveMemory && !hasPendingWrite) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
         this.cachedTiers.delete(lang)
         this.awaitingFullTier.delete(lang)
       }
-      this.emit({ type: "diagnostic", lang, error: failure(error, "validation") })
       this.confirm(lang, false)
-      try { await this.deps.storage.remove(lang) }
-      catch (cause) { this.emit({ type: "diagnostic", lang, error: failure(cause, "storage") }) }
+      const removal = this.enqueueWrite(lang, async () => {
+        if ((this.committedWrites.get(lang) ?? 0) !== commitsBeforeRead) return
+        try { await this.deps.storage.remove(lang) }
+        catch (cause) { this.emit({ type: "diagnostic", lang, error: failure(cause, "storage") }) }
+      })
+      if (!hasPendingWrite) {
+        await removal
+      }
       return null
     }
   }
@@ -284,6 +299,7 @@ export class WordsetAcquisition {
         return
       }
       if (this.writeGenerations.get(lang) !== generation) return
+      this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
       this.confirm(lang, true)
       this.publish({ lang, status: "ready", persistence: "durable" })
     })
@@ -316,6 +332,7 @@ export class WordsetAcquisition {
       if (verifyReadBack) {
         await this.verifyMobilePersistence(lang, envelope, signal)
       }
+      this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
       if (this.writeGenerations.get(lang) === generation) {
         this.confirm(lang, true)
         this.memory.set(lang, data)

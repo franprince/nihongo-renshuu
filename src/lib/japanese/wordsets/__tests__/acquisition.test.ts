@@ -448,8 +448,8 @@ describe("acquisition lifecycle", () => {
       h.entries.set("en", { corrupted: true })
 
       expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
-      expect(h.storage.remove).toHaveBeenCalledWith("en")
-      expect(h.entries.has("en")).toBe(false)
+      // Removal is deferred behind the pending write so it cannot race with or delete the upcoming commit.
+      expect(h.storage.remove).not.toHaveBeenCalled()
       expect(h.events).toContainEqual(
         expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "validation" }) }),
       )
@@ -461,11 +461,15 @@ describe("acquisition lifecycle", () => {
       expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
       expect(h.fetcher).toHaveBeenCalledTimes(1)
 
-      // The pending background write was not invalidated and still commits to durable state.
+      // The pending background write was not invalidated and still commits to durable state,
+      // and the queued removal skips deleting the newly committed valid backup.
       writeCommit.resolve()
       await durable.promise
+      expect(h.storage.remove).not.toHaveBeenCalled()
+      expect(h.entries.has("en")).toBe(true)
       expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
       expect(h.confirmation).toHaveBeenCalledWith("en", true)
+      expect(await h.service.readCache("en")).toMatchObject(dataset())
       expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
       expect(h.fetcher).toHaveBeenCalledTimes(1)
     },
@@ -497,6 +501,119 @@ describe("acquisition lifecycle", () => {
       expect(await h.service.acquire("en")).toMatchObject(dataset())
       expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
       expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
+    "corrupt cache eviction coordinates with pending writes so a committed backup is never deleted (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const writeCommit = deferred<void>()
+      const durable = deferred<void>()
+      h.service.subscribe(state => {
+        if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+      })
+      h.storage.write = mock(async (lang, data) => {
+        await writeCommit.promise
+        h.entries.set(lang, data)
+      })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+      // Inject a corrupt entry in IndexedDB while the deferred background write is still pending.
+      h.entries.set("en", { corrupted: true })
+
+      // Interleave the pending write's commit BEFORE corrupt-entry removal runs:
+      // storage.read captures the corrupt entry, then the pending write commits and confirms durable
+      // before readCacheEntry proceeds to handle the validation error.
+      const baseRead = h.storage.read
+      let intercepted = false
+      h.storage.read = mock(async lang => {
+        const value = await baseRead(lang)
+        if (!intercepted && lang === "en") {
+          intercepted = true
+          writeCommit.resolve()
+          await durable.promise
+        }
+        return value
+      })
+
+      expect(await h.service.readCache("en")).toBeNull()
+      // The valid backup committed by the pending write must remain intact and confirmed.
+      expect(h.storage.remove).not.toHaveBeenCalled()
+      expect(h.entries.has("en")).toBe(true)
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+      expect(h.confirmation.mock.calls.at(-1)).toEqual(["en", true])
+      expect(await h.service.readCache("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
+    "corrupt cache eviction queued behind a failing pending write cleans up the corrupt entry (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const writeCommit = deferred<void>()
+      const removeDone = deferred<void>()
+      const storageDiagnostic = deferred<void>()
+      h.service.subscribeUpdates(event => {
+        if (event.type === "diagnostic" && event.error.kind === "storage") storageDiagnostic.resolve()
+      })
+      h.storage.write = mock(async () => {
+        await writeCommit.promise
+        throw new DOMException("quota", "QuotaExceededError")
+      })
+      const baseRemove = h.storage.remove
+      h.storage.remove = mock(async lang => {
+        await baseRemove(lang)
+        removeDone.resolve()
+      })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      h.entries.set("en", { corrupted: true })
+
+      // verifyCache returns in-memory fallback immediately without blocking on the pending write.
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.storage.remove).not.toHaveBeenCalled()
+
+      // When the pending write fails, the queued removal cleans up the corrupt entry.
+      writeCommit.resolve()
+      await storageDiagnostic.promise
+      await removeDone.promise
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    },
+  )
+  test.each([false, true])(
+    "in-flight corrupt cache removal serializes ahead of a concurrent prime write so the new backup survives (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile, { corrupted: true })
+      const removeStarted = deferred<void>()
+      const removeGate = deferred<void>()
+      const baseRemove = h.storage.remove
+      h.storage.remove = mock(async lang => {
+        removeStarted.resolve()
+        await removeGate.promise
+        await baseRemove(lang)
+      })
+
+      const readPromise = h.service.readCache("en")
+      await removeStarted.promise
+
+      // Start prime() while storage.remove is still in flight.
+      const primePromise = h.service.prime("en", dataset(2))
+      // Yield to allow an unserialized prime() to commit before remove finishes.
+      await new Promise(resolve => setTimeout(resolve, 10))
+      removeGate.resolve()
+
+      expect(await readPromise).toBeNull()
+      expect(await primePromise).toMatchObject(dataset(2))
+      // The newly primed backup must still be present and readable in IndexedDB.
+      expect(h.entries.has("en")).toBe(true)
+      expect(await h.service.readCache("en")).toMatchObject(dataset(2))
     },
   )
   test("mobile acquire requiring consent awaits commit and rejects on storage failure without confirming", async () => {
