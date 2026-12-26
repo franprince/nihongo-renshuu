@@ -1037,4 +1037,133 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             localStorage.clear()
         }
     })
+
+    it("keeps words persistence deferred when pacing changes during a failing mobile auto-acquisition", async () => {
+        localStorage.clear()
+        const restoreMobile = mockMobileViewport()
+        const savedGuess = JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "guess",
+            playMode: "session",
+            targetCount: 10,
+            filter: null,
+        })
+        localStorage.setItem(practiceKey("words"), savedGuess)
+
+        const pendingAcquires: Array<{
+            signal?: AbortSignal
+            resolve: (value: { version: number; hiraganaWords: never[]; katakanaWords: never[] }) => void
+            reject: (reason?: unknown) => void
+        }> = []
+        const acquire = spyOn(wordsetAcquisition, "acquire").mockImplementation((_lang, options) => new Promise((resolve, reject) => {
+            pendingAcquires.push({ signal: options?.signal, resolve, reject })
+        }))
+        const consoleWarn = spyOn(console, "warn").mockImplementation(() => {})
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        let charIndex = 0
+        const chars = [
+            { kana: "あ", romaji: "a", type: "hiragana" as const, groups: [] },
+            { kana: "い", romaji: "i", type: "hiragana" as const, groups: [] },
+            { kana: "う", romaji: "u", type: "hiragana" as const, groups: [] },
+        ]
+        const getChar = spyOn(words, "getRandomCharacter").mockImplementation(async () => chars[charIndex++ % chars.length]!)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "ねこ", romaji: "neko", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(""))
+        const originalScroll = HTMLElement.prototype.scrollIntoView
+        HTMLElement.prototype.scrollIntoView = () => {}
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect(await screen.findByText(`${en.hiraganaLabel} · ${en.modeGuess}`)).toBeTruthy()
+            expect(acquire).not.toHaveBeenCalled()
+
+            // Switch from guess -> words on standard mobile connection (auto-acquisition, no consent modal)
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeWords) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            // Visible mode is already "words" while acquisition is still in-flight
+            await waitFor(() => expect(pendingAcquires).toHaveLength(1))
+            expect(screen.getByText(`${en.hiraganaLabel} · ${en.modeWords}`)).toBeTruthy()
+            expect(screen.queryByTestId("mobile-wordset-modal")).toBeNull()
+            expect(localStorage.getItem(practiceKey("words"))).toBe(savedGuess)
+
+            // Change pacing (targetCount 10 -> 20) while download is still in-flight
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("button", { name: "20" }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            // Pacing edit must save immediately without persisting gameType: "words" or aborting the in-flight download
+            expect(pendingAcquires).toHaveLength(1)
+            expect(pendingAcquires[0]!.signal?.aborted).toBe(false)
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                gameType: "guess",
+                targetCount: 20,
+            })
+
+            // In-flight download fails -> gameType must remain "guess" in localStorage
+            await act(async () => {
+                pendingAcquires[0]!.reject(new Error("network down"))
+                await new Promise(resolve => setTimeout(resolve, 0))
+            })
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                gameType: "guess",
+                targetCount: 20,
+            })
+
+            // Switch back to guess, then switch to words again, change pacing to 10 mid-flight, and let it succeed
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeGuess) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeWords) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            await waitFor(() => expect(pendingAcquires).toHaveLength(2))
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("button", { name: "10" }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            expect(pendingAcquires).toHaveLength(2)
+            expect(pendingAcquires[1]!.signal?.aborted).toBe(false)
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                gameType: "guess",
+                targetCount: 10,
+            })
+
+            await act(async () => {
+                pendingAcquires[1]!.resolve({ version: 1, hiraganaWords: [], katakanaWords: [] })
+                await new Promise(resolve => setTimeout(resolve, 0))
+            })
+
+            await waitFor(() => {
+                expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                    gameType: "words",
+                    targetCount: 10,
+                })
+            })
+        } finally {
+            unmount?.()
+            restoreMobile()
+            HTMLElement.prototype.scrollIntoView = originalScroll
+            document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+            consoleWarn.mockRestore(); acquire.mockRestore(); load.mockRestore(); getChar.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
 })

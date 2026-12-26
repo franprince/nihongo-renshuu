@@ -105,7 +105,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   const markSearchParamsReady = useCallback(() => setSearchParamsReady(true), [])
   const gameTypeRef = useRef<WordsGameType>("characters")
   const settingsRef = useRef(settings)
-  const pendingWordsSettingsRef = useRef<WordsPracticeSettings | null>(null)
+  const pendingWordsSettingsRef = useRef<{ settings: WordsPracticeSettings; shouldReset: boolean } | null>(null)
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
@@ -140,9 +140,9 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     const pending = pendingWordsSettingsRef.current
     if (pending) {
       pendingWordsSettingsRef.current = null
-      saveSettings(pending)
+      saveSettings(pending.settings)
       ensureNotebookExtendedCjkFonts(theme)
-      reset(pending.playMode, pending.targetCount)
+      if (pending.shouldReset) reset(pending.settings.playMode, pending.settings.targetCount)
       return
     }
     if (source === "confirm") {
@@ -259,12 +259,16 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     const pacingChanged = playMode !== currentPlayMode || targetCount !== session.settingsTargetCount
     if (!subjectChanged && !pacingChanged) return
     setFocusCardOnMount(false)
-    if (isMobile && nextType === "words" && gameType !== "words") {
+    const hasPendingWordsAcquisition = pendingWordsSettingsRef.current !== null || (settings.gameType !== "words" && (busy || downloadError !== null))
+    if (isMobile && nextType === "words" && (gameTypeChanged || hasPendingWordsAcquisition)) {
       if (nonGameTypeSubjectChanged || pacingChanged) {
         saveSettings({ version: 1, mode, gameType: settings.gameType, playMode, targetCount, filter: nextFilter })
       }
-      pendingWordsSettingsRef.current = { version: 1, mode, gameType: "words", playMode, targetCount, filter: nextFilter }
-      setGameType("words")
+      pendingWordsSettingsRef.current = {
+        settings: { version: 1, mode, gameType: "words", playMode, targetCount, filter: nextFilter },
+        shouldReset: pendingWordsSettingsRef.current?.shouldReset || gameTypeChanged,
+      }
+      if (gameTypeChanged) setGameType("words")
       if (nonGameTypeSubjectChanged || session.reviewing) reset(playMode, targetCount)
       else if (pacingChanged) updatePacing(playMode, targetCount)
       return
@@ -332,7 +336,17 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); setIncorrectChars(new Map()); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); reset(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={() => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); reset("infinite") }}
+          onSwitchToInfinite={() => {
+            setFocusCardOnMount(true)
+            if (pendingWordsSettingsRef.current) {
+              pendingWordsSettingsRef.current = {
+                ...pendingWordsSettingsRef.current,
+                settings: { ...pendingWordsSettingsRef.current.settings, playMode: "infinite" },
+              }
+            }
+            saveSettings({ ...settings, playMode: "infinite" })
+            reset("infinite")
+          }}
           incorrectChars={incorrectChars}
           incorrectCharsLabel={t("incorrectChars")}
           tableCharacterLabel={t("tableCharacter")}
