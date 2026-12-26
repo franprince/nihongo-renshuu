@@ -62,6 +62,7 @@ export class WordsetAcquisition {
   private operations = new Map<string, SharedOperation<WordSets>>()
   private refreshing = new Map<DatasetLanguage, Promise<void>>()
   private pendingWrites = new Map<DatasetLanguage, Promise<void>>()
+  private activePersistTiers = new Map<DatasetLanguage, WordsetTier[]>()
   private writeGenerations = new Map<DatasetLanguage, number>()
   private committedWrites = new Map<DatasetLanguage, number>()
   private cachedManifest: { manifest: WordsetManifest; fetchedAt: number } | null = null
@@ -206,6 +207,18 @@ export class WordsetAcquisition {
     }
     return undefined
   }
+  private highestProtectedTier(lang: DatasetLanguage): WordsetTier | undefined {
+    let highest = this.cachedTiers.get(lang)
+    const activeTiers = this.activePersistTiers.get(lang)
+    if (activeTiers) {
+      for (const tier of activeTiers) {
+        if (highest === undefined || TIER_RANK[tier] > TIER_RANK[highest]) {
+          highest = tier
+        }
+      }
+    }
+    return highest
+  }
   private hasMemoryOnlyBackup(lang: DatasetLanguage): boolean {
     return this.memoryOnly.has(lang) && this.memory.has(lang)
   }
@@ -271,7 +284,11 @@ export class WordsetAcquisition {
           isInferiorTier(storedTier, currentMemoryTier) ||
           this.isMemoryOnlyCacheMismatch(lang, decoded.assetChecksum, explicitTier, currentMemory, currentMemoryTier)
         )
-      if (storedTier !== undefined && !preserveMemoryState) {
+      if (
+        storedTier !== undefined &&
+        !preserveMemoryState &&
+        !isInferiorTier(storedTier, this.highestProtectedTier(lang))
+      ) {
         this.cachedTiers.set(lang, storedTier)
         if (storedTier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
         else if (storedTier === "full") this.awaitingFullTier.delete(lang)
@@ -339,24 +356,24 @@ export class WordsetAcquisition {
   ): void {
     void this.enqueueWrite(lang, async () => {
       await new Promise<void>(resolve => setTimeout(resolve, 0))
-      if (this.writeGenerations.get(lang) !== generation) return
+      if (this.writeGenerations.get(lang) !== generation || isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) return
       try {
         await this.deps.storage.write(lang, envelope)
-        if (this.writeGenerations.get(lang) !== generation) return
+        if (this.writeGenerations.get(lang) !== generation || isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) return
         const saved = await this.deps.storage.read(lang)
-        if (this.writeGenerations.get(lang) !== generation) return
+        if (this.writeGenerations.get(lang) !== generation || isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) return
         if (!this.isMatchingStoredEnvelope(saved, envelope)) {
           throw new WordsetError("storage")
         }
       } catch (error) {
-        if (this.writeGenerations.get(lang) !== generation) return
+        if (this.writeGenerations.get(lang) !== generation || isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) return
         const warning = failure(error, "storage")
         this.confirm(lang, false)
         this.publish({ lang, status: "ready", persistence: "memory", warning })
         this.emit({ type: "diagnostic", lang, error: warning })
         return
       }
-      if (this.writeGenerations.get(lang) !== generation) return
+      if (this.writeGenerations.get(lang) !== generation || isInferiorTier(envelope.tier, this.highestProtectedTier(lang))) return
       this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
       this.memoryOnly.delete(lang)
       this.confirm(lang, true)
@@ -390,24 +407,40 @@ export class WordsetAcquisition {
     clearMemoryOnFailure = true,
   ): Promise<WordSets> {
     checkAbort(signal)
-    return this.enqueueWrite(lang, async () => {
-      checkAbort(signal)
-      const generation = this.nextWriteGeneration(lang)
-      try { await this.deps.storage.write(lang, envelope, signal) }
-      catch (error) { throw failure(error, "storage") }
-      checkAbort(signal)
-      await this.verifyPersistedEnvelope(lang, envelope, signal, clearMemoryOnFailure)
-      this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
-      if (this.writeGenerations.get(lang) === generation) {
-        this.confirm(lang, true)
-        this.memory.set(lang, data)
-        this.memoryOnly.delete(lang)
-        if (envelope.tier !== undefined) {
-          this.cachedTiers.set(lang, envelope.tier)
+    const activeTier = envelope.tier
+    const activeTiers = activeTier !== undefined
+      ? (this.activePersistTiers.get(lang) ?? [])
+      : null
+    if (activeTiers && activeTier !== undefined) {
+      activeTiers.push(activeTier)
+      this.activePersistTiers.set(lang, activeTiers)
+    }
+    try {
+      return await this.enqueueWrite(lang, async () => {
+        checkAbort(signal)
+        const generation = this.nextWriteGeneration(lang)
+        try { await this.deps.storage.write(lang, envelope, signal) }
+        catch (error) { throw failure(error, "storage") }
+        checkAbort(signal)
+        await this.verifyPersistedEnvelope(lang, envelope, signal, clearMemoryOnFailure)
+        this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
+        if (this.writeGenerations.get(lang) === generation) {
+          this.confirm(lang, true)
+          this.memory.set(lang, data)
+          this.memoryOnly.delete(lang)
+          if (envelope.tier !== undefined) {
+            this.cachedTiers.set(lang, envelope.tier)
+          }
         }
+        return data
+      })
+    } finally {
+      if (activeTiers && activeTier !== undefined) {
+        const index = activeTiers.indexOf(activeTier)
+        if (index !== -1) activeTiers.splice(index, 1)
+        if (activeTiers.length === 0) this.activePersistTiers.delete(lang)
       }
-      return data
-    })
+    }
   }
   async prime(language: string, raw: unknown, signal?: AbortSignal): Promise<WordSets> {
     checkAbort(signal)
@@ -545,6 +578,12 @@ export class WordsetAcquisition {
         cached = null
       }
       if (cached && satisfiesRequestedTier(cached.tier, requestedTier)) {
+        if (isInferiorTier(cached.tier, this.highestProtectedTier(lang))) {
+          if (this.state(lang).status === "checking-cache") {
+            publish(previousState)
+          }
+          return currentMemory ?? cached.data
+        }
         this.nextWriteGeneration(lang)
         this.memory.set(lang, cached.data)
         this.memoryOnly.delete(lang)
@@ -566,7 +605,10 @@ export class WordsetAcquisition {
         throw new ConsentRequired("Wordset fetch blocked until user confirms")
       }
       publish({ lang, status: "downloading", received: 0, total: null })
-      const progress = (received: number, total: number | null) => publish({ lang, status: "downloading", received, total })
+      const progressForTier = (tier: WordsetTier) => (received: number, total: number | null) => {
+        if (isInferiorTier(tier, this.highestProtectedTier(lang))) return
+        publish({ lang, status: "downloading", received, total })
+      }
       const resolveMetadata = async (tier: WordsetTier): Promise<WordsetMetadata> => {
         if (manifestPromise) {
           const manifest = await manifestPromise
@@ -580,14 +622,14 @@ export class WordsetAcquisition {
         const hasStarterTier = manifestEntry.mobile !== undefined && manifestEntry.mobile.checksum !== manifestEntry.checksum
         const targetTier: WordsetTier = requestedTier === "full" || !hasStarterTier ? "full" : "mobile"
         const downloaded = await downloadWordsetWithEnvelope(this.deps.fetch, lang, {
-          signal, tier: targetTier, metadata: manifestEntry, decoder: this.decoder, progress,
+          signal, tier: targetTier, metadata: manifestEntry, decoder: this.decoder, progress: progressForTier(targetTier),
         })
         if (typeof downloaded === "string") throw new WordsetError("http")
         const { data, envelope } = downloaded
         checkAbort(signal)
         const existingMemory = this.memory.get(lang)
-        if (existingMemory && isInferiorTier(targetTier, this.cachedTiers.get(lang))) {
-          return existingMemory
+        if (isInferiorTier(targetTier, this.highestProtectedTier(lang))) {
+          return existingMemory ?? data
         }
         const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: targetTier }
         if (targetTier === "mobile") {
@@ -606,14 +648,14 @@ export class WordsetAcquisition {
       const metadata = await resolveMetadata(mobileTier)
       checkAbort(signal)
       const downloaded = await downloadWordsetWithEnvelope(this.deps.fetch, lang, {
-        signal, tier: mobileTier, metadata, decoder: this.decoder, progress,
+        signal, tier: mobileTier, metadata, decoder: this.decoder, progress: progressForTier(mobileTier),
       })
       if (typeof downloaded === "string") throw new WordsetError("http")
       const { data, envelope } = downloaded
       checkAbort(signal)
       const existingMemory = this.memory.get(lang)
-      if (existingMemory && isInferiorTier(mobileTier, this.cachedTiers.get(lang))) {
-        return existingMemory
+      if (isInferiorTier(mobileTier, this.highestProtectedTier(lang))) {
+        return existingMemory ?? data
       }
       const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: mobileTier }
       if (requiresConsent) {

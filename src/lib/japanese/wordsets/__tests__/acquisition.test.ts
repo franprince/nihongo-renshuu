@@ -524,6 +524,74 @@ describe("acquisition lifecycle", () => {
     expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
+  test("mobile download completing while consented full-tier write is in flight preserves full tier in memory and storage", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const fullWriteStarted = deferred<void>()
+    const releaseFullWrite = deferred<void>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => {
+        if ((value as StoredWordsetEnvelope).tier === "full") {
+          fullWriteStarted.resolve()
+          await releaseFullWrite.promise
+        }
+        entries.set(lang, value)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const mobileFetchStarted = deferred<void>()
+    const mobileResponseGate = deferred<Response>()
+    const fetcher = mock<WordsetFetch>(async input => {
+      const url = String(input)
+      if (url.includes(manifest.datasets.en.mobile!.checksum)) {
+        mobileFetchStarted.resolve()
+        return mobileResponseGate.promise
+      }
+      return response(full)
+    })
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+
+    const mobilePending = service.acquire("en")
+    await mobileFetchStarted.promise
+
+    // Consented full-tier acquire reaches storage.write and blocks there.
+    const fullPending = service.acquire("en", { tier: "full", consent: true })
+    await fullWriteStarted.promise
+    expect(service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    // Mobile download finishes while the full-tier write is still blocked.
+    mobileResponseGate.resolve(response(starter))
+    await mobilePending
+    expect(service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    // Unblock full-tier write and let any queued background tasks settle.
+    releaseFullWrite.resolve()
+    expect(await fullPending).toMatchObject(full)
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    // Both memory and storage must retain the consented full tier.
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(confirmation).toHaveBeenCalledWith("en", true)
+    expect(await service.acquire("en")).toMatchObject(full)
+    expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
+    expect(await service.readCache("en")).toMatchObject(full)
+    const stored = entries.get("en") as StoredWordsetEnvelope
+    expect(stored.tier).toBe("full")
+    expect(stored.assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect(storage.write).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
   test("deferred background persist detects stripped tier on read-back and subsequent verifyCache does not confirm even with matching starter manifest checksum", async () => {
     const starter = dataset(1)
     const full = dataset(2)
