@@ -7,8 +7,10 @@ import {
   hasReviewItem,
   MAX_REVIEW_DECK_ITEMS,
   parseReviewDeck,
+  readCachedReviewDeck,
   readReviewDeck,
   removeReviewItem,
+  REVIEW_DECK_EVENT,
   reviewDeckKey,
   saveReviewItem,
   toggleReviewItem,
@@ -397,6 +399,79 @@ describe("review-deck storage", () => {
       expect(persistedKanji.find((item) => item.key === "私")?.question.meaning_en).toBe("private, I")
     } finally {
       window.removeEventListener("nihongo-review-deck-updated", onDeckChange)
+    }
+  })
+
+  it("returns a persistence failure without mutating storage or cache when JSON.stringify throws", () => {
+    const q1 = wordQuestion("としょかん", "toshokan", "図書館")
+    const q2 = wordQuestion("つき", "tsuki", "月")
+
+    const seeded = saveReviewItem("words", q1, "saved", 100)
+    expect(seeded.persisted).toBe(true)
+    const initialRaw = localStorage.getItem(reviewDeckKey("words"))
+    expect(initialRaw).not.toBeNull()
+
+    let events = 0
+    const onDeckChange = () => {
+      events++
+    }
+    window.addEventListener(REVIEW_DECK_EVENT, onDeckChange)
+
+    let setItemCalls = 0
+    const setMock = mockLocalStorageSetItem(() => {
+      setItemCalls++
+    })
+    const stringifySpy = spyOn(JSON, "stringify").mockImplementation(() => {
+      throw new TypeError("Converting circular structure to JSON")
+    })
+    try {
+      const saveRes = saveReviewItem("words", q2, "saved", 200)
+      expect(saveRes.persisted).toBe(false)
+      expect(saveRes.error).toBe("unavailable")
+      expect(saveRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+      const toggleAddRes = toggleReviewItem("words", q2, "saved", 200)
+      expect(toggleAddRes.persisted).toBe(false)
+      expect(toggleAddRes.saved).toBe(false)
+      expect(toggleAddRes.error).toBe("unavailable")
+      expect(toggleAddRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+      const toggleRemoveRes = toggleReviewItem("words", q1, "saved", 200)
+      expect(toggleRemoveRes.persisted).toBe(false)
+      expect(toggleRemoveRes.saved).toBe(true)
+      expect(toggleRemoveRes.error).toBe("unavailable")
+      expect(toggleRemoveRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+      const removeRes = removeReviewItem("words", q1)
+      expect(removeRes.persisted).toBe(false)
+      expect(removeRes.error).toBe("unavailable")
+      expect(removeRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+      const clearRes = clearReviewDeck("words")
+      expect(clearRes.persisted).toBe(false)
+      expect(clearRes.error).toBe("unavailable")
+      expect(clearRes.items.map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+
+      expect(setItemCalls).toBe(0)
+      expect(events).toBe(0)
+    } finally {
+      stringifySpy.mockRestore()
+      setMock.restore()
+      window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
+    }
+
+    // Persisted storage and warm module cache must remain completely intact
+    expect(localStorage.getItem(reviewDeckKey("words"))).toBe(initialRaw)
+    expect(readCachedReviewDeck("words", initialRaw)?.map((item) => item.key)).toEqual([
+      "hiragana:としょかん:図書館",
+    ])
+
+    const parseSpy = spyOn(JSON, "parse")
+    try {
+      expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:としょかん:図書館"])
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+    } finally {
+      parseSpy.mockRestore()
     }
   })
 })

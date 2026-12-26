@@ -314,8 +314,8 @@ function writeReviewDeck<Kind extends ReviewDeckKind>(
     version: 1,
     items: capped,
   }
-  const raw = JSON.stringify(payload)
   try {
+    const raw = JSON.stringify(payload)
     window.localStorage.setItem(reviewDeckKey(kind), raw)
     const cachedItems = capped.map((item) => normalizeDeckItem(kind, cloneDeckItem(kind, item)))
     reviewDeckCache[kind] = { raw, items: cachedItems } as (typeof reviewDeckCache)[Kind]
