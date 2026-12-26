@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RotateCcw, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
@@ -98,11 +98,15 @@ export const KanjiDetails = memo(function KanjiDetails({
   dictVersion = 0,
   onKanji,
   onClose,
+  previousKanji,
+  onBack,
 }: {
   char: string
   dictVersion?: number
   onKanji: (c: string) => void
   onClose?: () => void
+  previousKanji?: string
+  onBack?: () => void
 }) {
   const { t } = useI18n()
   const { t: tCore } = useCoreI18n()
@@ -145,6 +149,18 @@ export const KanjiDetails = memo(function KanjiDetails({
         <StrokeOrder key={char} char={char} />
         <div className="min-w-0 flex-1 space-y-2 pt-1">
           <div className="flex items-center justify-end gap-1">
+            {previousKanji && onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label={t('reader.kanji.backTo', { char: previousKanji })}
+                title={t('reader.kanji.backTo', { char: previousKanji })}
+                className="mr-auto inline-flex h-8 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-secondary"
+              >
+                <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span lang="ja" className="font-hand text-sm leading-none">{previousKanji}</span>
+              </button>
+            )}
             <SpeakButton text={char} />
             {onClose && (
               <IconButton label={t('reader.close')} onClick={onClose}>

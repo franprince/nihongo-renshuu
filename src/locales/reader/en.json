@@ -70,6 +70,7 @@
   "reader.kanjiHint.wide": "Click a kanji to see it in the panel",
   "reader.kanjiHint.narrow": "Tap a kanji for its details",
   "reader.kanji.label": "Kanji {char}",
+  "reader.kanji.backTo": "Back to {char}",
   "reader.kanji.showInPanel": "Show {char} in the kanji panel",
   "reader.kanji.strokeOrderOf": "Stroke order of {char}",
   "reader.kanji.replayStrokeOrder": "Replay stroke order",
