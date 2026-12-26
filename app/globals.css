@@ -365,7 +365,7 @@ body:has([data-study-dock-active="true"]) footer { padding-bottom: calc(6.5rem +
 .ime-overlay { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
 .ime-overlay [data-ime] { border-bottom: 1.5px solid var(--muted-foreground); }
 .ime-overlay [data-ime="active"] { border-bottom: 3px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); }
-.ime-candidates { position: fixed; z-index: 60; display: flex; flex-direction: column; width: 176px; max-height: calc(100dvh - 16px); padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-popover); font-family: var(--font-display); }
+.ime-candidates { position: fixed; z-index: 60; display: flex; flex-direction: column; width: 176px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-popover); font-family: var(--font-display); }
 #ime-candidates { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ime-candidate { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; border-radius: 6px; font-size: 18px; cursor: pointer; }
 .ime-candidate:hover { background: var(--secondary); }

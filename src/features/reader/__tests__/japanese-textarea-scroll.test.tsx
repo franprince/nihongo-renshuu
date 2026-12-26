@@ -892,4 +892,126 @@ describe('JapaneseTextarea scroll coalescing, syncScroll, and memoization', () =
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
     }
   })
+
+  it('constrains .ime-hint and .ime-candidates width to visualViewport - 16px, re-measures, and keeps both horizontal margins when visualViewport narrows to 160px', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerWidth = window.innerWidth
+    const { vv } = createMockVisualViewport({ width: 390, height: 320 })
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(120, 120) // top=100, bottom=120
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-hint')) {
+          const naturalWidth = 220
+          const appliedMaxWidth = Number.parseFloat((this as HTMLElement).style.maxWidth)
+          const renderedWidth =
+            Number.isFinite(appliedMaxWidth) && appliedMaxWidth > 0
+              ? Math.min(naturalWidth, appliedMaxWidth)
+              : naturalWidth
+          return makeRect(0, 28, renderedWidth, 28)
+        }
+        if (this.classList.contains('ime-candidates')) {
+          const naturalWidth = 176
+          const appliedMaxWidth = Number.parseFloat((this as HTMLElement).style.maxWidth)
+          const renderedWidth =
+            Number.isFinite(appliedMaxWidth) && appliedMaxWidth > 0
+              ? Math.min(naturalWidth, appliedMaxWidth)
+              : naturalWidth
+          // Simulate candidate text wrapping taller when narrowed below 176px
+          const naturalHeight = renderedWidth < naturalWidth ? 260 : 180
+          const appliedMaxHeight = Number.parseFloat((this as HTMLElement).style.maxHeight)
+          const renderedHeight =
+            Number.isFinite(appliedMaxHeight) && appliedMaxHeight > 0
+              ? Math.min(naturalHeight, appliedMaxHeight)
+              : naturalHeight
+          return makeRect(0, renderedHeight, renderedWidth, renderedHeight)
+        }
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 300, 360, 280)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+
+      const hint = document.querySelector('.ime-hint') as HTMLButtonElement | null
+      expect(hint).not.toBeNull()
+
+      // Narrow visualViewport to 160px while layout window.innerWidth stays 390px
+      vv.width = 160
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+
+      expect(hint?.style.maxWidth).toBe('144px')
+      const hintLeft = Number.parseFloat(hint!.style.left)
+      const hintWidth = hint!.getBoundingClientRect().width
+      expect(hintWidth).toBe(144)
+      expect(hintLeft).toBeGreaterThanOrEqual(vv.offsetLeft + 8)
+      expect(hintLeft + hintWidth).toBeLessThanOrEqual(vv.offsetLeft + vv.width - 8)
+
+      // Widen visualViewport to 260px: hint expands from 144px to 220px and must be re-measured
+      // so left shifts to 32px (32 + 220 = 252 <= 260 - 8)
+      vv.width = 260
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      const widenedHintLeft = Number.parseFloat(hint!.style.left)
+      const widenedHintWidth = hint!.getBoundingClientRect().width
+      expect(widenedHintWidth).toBe(220)
+      expect(widenedHintLeft).toBeGreaterThanOrEqual(vv.offsetLeft + 8)
+      expect(widenedHintLeft + widenedHintWidth).toBeLessThanOrEqual(vv.offsetLeft + vv.width - 8)
+
+      // Reset visualViewport to 390px and open candidate listbox (176px wide)
+      vv.width = 390
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      expect(popup?.style.top).toBe('124px')
+
+      // Narrow visualViewport to 160px while layout window.innerWidth stays 390px:
+      // 176px panel must be constrained to 144px, stay inside both 8px horizontal margins,
+      // and re-measure its wrapped 260px height so the bottom edge also stays inside 320 - 8 = 312px.
+      vv.width = 160
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+
+      expect(popup?.style.maxWidth).toBe('144px')
+      const popupLeft = Number.parseFloat(popup!.style.left)
+      const popupWidth = popup!.getBoundingClientRect().width
+      expect(popupWidth).toBe(144)
+      expect(popupLeft).toBeGreaterThanOrEqual(vv.offsetLeft + 8)
+      expect(popupLeft + popupWidth).toBeLessThanOrEqual(vv.offsetLeft + vv.width - 8)
+
+      const popupTop = Number.parseFloat(popup!.style.top)
+      const popupHeight = popup!.getBoundingClientRect().height
+      expect(popupHeight).toBe(260)
+      expect(popupTop).toBeGreaterThanOrEqual(vv.offsetTop + 8)
+      expect(popupTop + popupHeight).toBeLessThanOrEqual(vv.offsetTop + vv.height - 8)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
 })

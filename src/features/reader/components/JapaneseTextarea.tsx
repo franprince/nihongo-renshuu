@@ -78,9 +78,10 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const popupRef = useRef<HTMLElement | null>(null)
   const activeOptionRef = useRef<HTMLDivElement | null>(null)
   const placedWithPopup = useRef(false)
+  const lastMeasuredMaxWidth = useRef<number | undefined>(undefined)
   const lastMeasuredMaxHeight = useRef<number | undefined>(undefined)
   const placeFrame = useRef<number | null>(null)
-  const [popup, setPopup] = useState<{ left: number; top: number; maxHeight: number }>()
+  const [popup, setPopup] = useState<{ left: number; top: number; maxWidth: number; maxHeight: number }>()
 
   useEffect(() => {
     if (ime) prepareConversion().catch(() => undefined)
@@ -309,12 +310,14 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const viewportRight = viewportLeft + viewportWidth
     const viewportBottom = viewportTop + viewportHeight
 
+    const maxWidth = Math.max(0, Math.floor(viewportWidth - POPUP_MARGIN * 2))
     const maxHeight = Math.max(0, Math.floor(viewportHeight - POPUP_MARGIN * 2))
 
     const popupEl = popupRef.current
     placedWithPopup.current = Boolean(popupEl)
     const popupRect = popupEl?.getBoundingClientRect()
-    const popupWidth = popupRect && popupRect.width > 0 ? popupRect.width : POPUP_WIDTH
+    const measuredPopupWidth = popupRect && popupRect.width > 0 ? popupRect.width : POPUP_WIDTH
+    const popupWidth = maxWidth > 0 ? Math.min(measuredPopupWidth, maxWidth) : measuredPopupWidth
     const measuredPopupHeight = popupRect && popupRect.height > 0 ? popupRect.height : 0
     const popupHeight = maxHeight > 0 ? Math.min(measuredPopupHeight, maxHeight) : measuredPopupHeight
 
@@ -331,7 +334,11 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const rawTop = spaceBelow < popupHeight && spaceAbove > spaceBelow ? aboveTop : belowTop
     const top = Math.round(Math.min(Math.max(rawTop, minTop), maxTop))
 
-    setPopup((p) => (p && p.left === left && p.top === top && p.maxHeight === maxHeight ? p : { left, top, maxHeight }))
+    setPopup((p) => (
+      p && p.left === left && p.top === top && p.maxWidth === maxWidth && p.maxHeight === maxHeight
+        ? p
+        : { left, top, maxWidth, maxHeight }
+    ))
   }, [textareaRef])
 
   useIsomorphicLayoutEffect(() => {
@@ -344,20 +351,24 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   }, [open, hint, converting, conversion, value, place])
 
   const hasPopup = Boolean(open && popup)
+  const popupMaxWidth = popup?.maxWidth
   const popupMaxHeight = popup?.maxHeight
   useIsomorphicLayoutEffect(() => {
     if (!hasPopup) {
+      lastMeasuredMaxWidth.current = undefined
       lastMeasuredMaxHeight.current = undefined
       return
     }
     const needsInitialMeasure = !placedWithPopup.current
+    const needsMaxWidthRemeasure = lastMeasuredMaxWidth.current !== popupMaxWidth
     const needsMaxHeightRemeasure = !hint && lastMeasuredMaxHeight.current !== popupMaxHeight
-    if (!needsInitialMeasure && !needsMaxHeightRemeasure) return
+    if (!needsInitialMeasure && !needsMaxWidthRemeasure && !needsMaxHeightRemeasure) return
+    lastMeasuredMaxWidth.current = popupMaxWidth
     lastMeasuredMaxHeight.current = popupMaxHeight
     const rect = popupRef.current?.getBoundingClientRect()
     if (!rect || (rect.width === 0 && rect.height === 0)) return
     place()
-  }, [hasPopup, hint, popupMaxHeight, place])
+  }, [hasPopup, hint, popupMaxWidth, popupMaxHeight, place])
 
   useEffect(() => {
     if (!open) return
@@ -467,7 +478,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
           type="button"
           tabIndex={-1}
           className="ime-hint"
-          style={{ left: popup.left, top: popup.top }}
+          style={{ left: popup.left, top: popup.top, maxWidth: popup.maxWidth }}
           // Keeps the focus in the text, so the conversion opens where the visitor is typing.
           onMouseDown={(e) => e.preventDefault()}
           onClick={startConversion}
@@ -482,7 +493,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
             popupRef.current = el
           }}
           className="ime-candidates"
-          style={{ left: popup.left, top: popup.top, maxHeight: popup.maxHeight }}
+          style={{ left: popup.left, top: popup.top, maxWidth: popup.maxWidth, maxHeight: popup.maxHeight }}
           // Clicks in the list must not take the focus from the text.
           onMouseDown={(e) => e.preventDefault()}
         >
