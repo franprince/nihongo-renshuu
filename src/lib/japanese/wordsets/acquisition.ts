@@ -230,6 +230,9 @@ export class WordsetAcquisition {
       const decoded = isStoredWordsetEnvelope(raw)
         ? await this.decoder.decodeEnvelope(raw, signal)
         : validateWordset(raw)
+      if ((this.committedWrites.get(lang) ?? 0) !== commitsBeforeRead) {
+        return null
+      }
       const storedTier = this.resolveStoredTier(lang, raw, decoded)
       const preserveHigherMemoryTier = this.memory.has(lang) && isInferiorTier(storedTier, this.cachedTiers.get(lang))
       if (storedTier !== undefined && !preserveHigherMemoryTier) {
@@ -421,6 +424,7 @@ export class WordsetAcquisition {
     manifestPromise?.catch(() => {})
     try {
       publish({ lang, status: "checking-cache" })
+      const commitsBeforeCacheCheck = this.committedWrites.get(lang) ?? 0
       let cached: { data: WordSets; tier: WordsetTier | undefined } | null = null
       try { cached = await this.readCacheEntry(lang, signal, memoryFallback !== null) }
       catch (error) {
@@ -429,7 +433,28 @@ export class WordsetAcquisition {
         this.emit({ type: "diagnostic", lang, error: failure(error, "storage") })
       }
       checkAbort(signal)
-      if (cached && !(memoryFallback && isInferiorTier(cached.tier, memoryTier))) {
+      if ((this.committedWrites.get(lang) ?? 0) !== commitsBeforeCacheCheck) {
+        const committedMemory = this.memory.get(lang)
+        const committedTier = this.cachedTiers.get(lang)
+        if (
+          committedMemory &&
+          (requestedTier === undefined || committedTier === requestedTier || isInferiorTier(requestedTier, committedTier))
+        ) {
+          if (this.state(lang).status === "checking-cache") {
+            publish({ lang, status: "ready", persistence: "durable" })
+          }
+          return committedMemory
+        }
+      }
+      const currentMemory = this.memory.get(lang)
+      const currentMemoryTier = this.cachedTiers.get(lang)
+      if (cached && currentMemory && isInferiorTier(cached.tier, currentMemoryTier)) {
+        if (this.state(lang).status === "checking-cache") {
+          publish(previousState)
+        }
+        return currentMemory
+      }
+      if (cached) {
         this.nextWriteGeneration(lang)
         this.memory.set(lang, cached.data)
         this.confirm(lang, true)

@@ -15,6 +15,7 @@ import {
 import { validateWordset } from "../validation"
 import { downloadWordset, downloadWordsetWithEnvelope } from "../transport"
 import type { AcquisitionState, StoredWordsetEnvelope, WordsetEvent, WordsetFetch, WordsetStorage } from "../contracts"
+import { defaultWordsetDecoder, type WordsetDecoder } from "../worker-client"
 import { fixtureChecksum, fixtureManifest } from "@/test/wordset-fixture"
 import type { WordSets } from "@/types/api"
 
@@ -2073,6 +2074,82 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toEqual(expectedFull)
     expect(confirmation).not.toHaveBeenCalledWith("en", true)
     expect(requests.length).toBe(requestsBeforeVerify)
+  })
+
+  test("verifyCache preserves full tier when full upgrade commits while starter envelope is still decoding", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const requests: string[] = []
+    const starterDurable = deferred<void>()
+    const starterDecodeStarted = deferred<void>()
+    const releaseStarterDecode = deferred<void>()
+    let pauseStarterDecode = false
+
+    const decoder: WordsetDecoder = {
+      decodeEnvelope: async (envelope, signal) => {
+        if (pauseStarterDecode && envelope.tier === "mobile") {
+          pauseStarterDecode = false
+          starterDecodeStarted.resolve()
+          await releaseStarterDecode.promise
+        }
+        return defaultWordsetDecoder.decodeEnvelope(envelope, signal)
+      },
+      decodeDownloadedBytes: (bytes, metadata, signal) =>
+        defaultWordsetDecoder.decodeDownloadedBytes(bytes, metadata, signal),
+    }
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => { entries.set(lang, data) },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      confirmation: () => {},
+      decoder,
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+
+    // 1. Cold desktop acquire persists starter durably in IndexedDB.
+    const initial = await service.acquire("en")
+    expect(initial).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 2. Start cache verification and pause while decoding the starter envelope.
+    pauseStarterDecode = true
+    const verifyPromise = service.acquire("en", { verifyCache: true })
+    await starterDecodeStarted.promise
+
+    // 3. Interleave full-tier upgrade and commit it durably before starter decode finishes.
+    await service.requestFullTier("en")
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+
+    // 4. Resume the stale starter decode; verifyCache must preserve the committed full tier in memory and return it.
+    const requestsBeforeRelease = requests.length
+    releaseStarterDecode.resolve()
+    const verified = await verifyPromise
+
+    expect(verified).toEqual(expectedFull)
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect(requests.length).toBe(requestsBeforeRelease)
   })
 
   test("desktop revalidate compares against the cached starter tier without silently upgrading to full", async () => {
