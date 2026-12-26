@@ -70,6 +70,7 @@
   "reader.kanjiHint.wide": "漢字をクリックするとパネルに表示されます",
   "reader.kanjiHint.narrow": "漢字をタップすると詳細が表示されます",
   "reader.kanji.label": "漢字「{char}」",
+  "reader.kanji.backTo": "「{char}」に戻る",
   "reader.kanji.showInPanel": "漢字パネルで「{char}」を表示",
   "reader.kanji.strokeOrderOf": "「{char}」の書き順",
   "reader.kanji.replayStrokeOrder": "書き順を再生",

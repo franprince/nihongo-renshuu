@@ -312,3 +312,177 @@ describe('KanjiDetails async example words', () => {
     }
   })
 })
+
+describe('KanjiDetails and KanjiSheet Back navigation', () => {
+  it('renders the Back button only when both previousKanji and onBack are provided and localizes its aria-label', async () => {
+    const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+    const onBack = mock()
+    try {
+      const { rerender } = render(
+        <I18nProvider initialLang="en">
+          <KanjiDetails char="月" onKanji={mock()} />
+        </I18nProvider>,
+      )
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+
+      rerender(
+        <I18nProvider initialLang="en">
+          <KanjiDetails char="月" onKanji={mock()} previousKanji="日" />
+        </I18nProvider>,
+      )
+      expect(screen.queryByRole('button', { name: 'Back to 日' })).toBeNull()
+
+      rerender(
+        <I18nProvider initialLang="en">
+          <KanjiDetails char="月" onKanji={mock()} onBack={onBack} />
+        </I18nProvider>,
+      )
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+
+      rerender(
+        <I18nProvider initialLang="en">
+          <KanjiDetails char="月" onKanji={mock()} previousKanji="日" onBack={onBack} />
+        </I18nProvider>,
+      )
+      const backButton = screen.getByRole('button', { name: 'Back to 日' })
+      expect(backButton).toHaveTextContent('日')
+      fireEvent.click(backButton)
+      expect(onBack).toHaveBeenCalledTimes(1)
+
+      cleanup()
+      localStorage.clear()
+      render(
+        <I18nProvider initialLang="es">
+          <KanjiDetails char="月" onKanji={mock()} previousKanji="日" onBack={onBack} />
+        </I18nProvider>,
+      )
+      expect(await screen.findByRole('button', { name: 'Volver a 日' })).toBeInTheDocument()
+
+      cleanup()
+      localStorage.clear()
+      render(
+        <I18nProvider initialLang="ja">
+          <KanjiDetails char="月" onKanji={mock()} previousKanji="日" onBack={onBack} />
+        </I18nProvider>,
+      )
+      expect(await screen.findByRole('button', { name: '「日」に戻る' })).toBeInTheDocument()
+    } finally {
+      cleanup()
+      localStorage.clear()
+      fetcher.mockRestore()
+    }
+  })
+
+  it('supports multi-step jump and Back restoration through KanjiSheet and clears history on close or external selection', async () => {
+    dictionary.resetDictionary()
+    const kanjiEntries: Record<string, dictionary.Kanji> = {
+      '日': { char: '日', meanings: ['day', 'sun'], onyomi: ['ニチ'], kunyomi: ['ひ'], strokeCount: 4, grade: 1, jlpt: 'N5' },
+      '月': { char: '月', meanings: ['month', 'moon'], onyomi: ['ゲツ'], kunyomi: ['つき'], strokeCount: 4, grade: 1, jlpt: 'N5' },
+      '今': { char: '今', meanings: ['now'], onyomi: ['コン'], kunyomi: ['いま'], strokeCount: 4, grade: 2, jlpt: 'N5' },
+      '本': { char: '本', meanings: ['book'], onyomi: ['ホン'], kunyomi: ['もと'], strokeCount: 5, grade: 1, jlpt: 'N5' },
+    }
+    const getKanjiSpy = spyOn(dictionary, 'getKanji').mockImplementation((c) => kanjiEntries[c])
+    dictionary.addWords([
+      [['月日'], ['つきひ'], [[['noun'], ['time, years, days'], []]], 1, 'N3'],
+      [['今月'], ['こんげつ'], [[['noun'], ['this month'], []]], 1, 'N5'],
+    ])
+
+    const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+
+    function Harness() {
+      const [char, setChar] = useState<string | undefined>()
+      const [history, setHistory] = useState<string[]>([])
+
+      const selectExternal = (next: string) => {
+        setChar(next)
+        setHistory([])
+      }
+      const close = () => {
+        setChar(undefined)
+        setHistory([])
+      }
+      const jumpTo = (next: string) => {
+        if (next === char) return
+        if (char) setHistory((prev) => [...prev, char].slice(-20))
+        setChar(next)
+      }
+      const goBack = () => {
+        const previous = history.at(-1)
+        if (!previous) return
+        setHistory((prev) => prev.slice(0, -1))
+        setChar(previous)
+      }
+
+      const previousKanji = history.at(-1)
+      return (
+        <I18nProvider initialLang="en">
+          <div>
+            <button type="button" onClick={() => selectExternal('日')}>Open 日</button>
+            <button type="button" onClick={() => selectExternal('本')}>Open 本</button>
+            <KanjiSheet
+              open={Boolean(char)}
+              char={char}
+              dictVersion={1}
+              onClose={close}
+              onKanji={jumpTo}
+              previousKanji={previousKanji}
+              onBack={previousKanji ? goBack : undefined}
+            />
+          </div>
+        </I18nProvider>
+      )
+    }
+
+    try {
+      render(<Harness />)
+
+      // Open 日 -> no Back button yet.
+      fireEvent.click(screen.getByRole('button', { name: 'Open 日' }))
+      expect(screen.getByRole('dialog', { name: 'Kanji 日' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+
+      // Jump 日 -> 月 via companion kanji in example word 月日.
+      const moonButton = await screen.findByRole('button', { name: '月' })
+      fireEvent.click(moonButton)
+      expect(screen.getByRole('dialog', { name: 'Kanji 月' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
+
+      // Jump 月 -> 今 via companion kanji in example word 今月.
+      const nowButton = await screen.findByRole('button', { name: '今' })
+      fireEvent.click(nowButton)
+      expect(screen.getByRole('dialog', { name: 'Kanji 今' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Back to 月' })).toBeInTheDocument()
+
+      // Back: 今 -> 月 -> 日.
+      fireEvent.click(screen.getByRole('button', { name: 'Back to 月' }))
+      expect(screen.getByRole('dialog', { name: 'Kanji 月' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to 日' }))
+      expect(screen.getByRole('dialog', { name: 'Kanji 日' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+
+      // Jump 日 -> 月, then close -> history is cleared when reopened.
+      fireEvent.click(await screen.findByRole('button', { name: '月' }))
+      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open 日' }))
+      expect(screen.getByRole('dialog', { name: 'Kanji 日' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+
+      // Jump 日 -> 月, then external selection (Open 本) -> history is cleared.
+      fireEvent.click(await screen.findByRole('button', { name: '月' }))
+      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Open 本', hidden: true }))
+      expect(screen.getByRole('dialog', { name: 'Kanji 本' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+    } finally {
+      cleanup()
+      fetcher.mockRestore()
+      getKanjiSpy.mockRestore()
+      dictionary.resetDictionary()
+    }
+  })
+})
