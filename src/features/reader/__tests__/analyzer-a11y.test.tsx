@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { act, fireEvent, render as renderView, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { JapaneseTextarea } from '../components/JapaneseTextarea'
+import { JapaneseTextarea, setJapaneseTextareaImeLoaderForTests } from '../components/JapaneseTextarea'
 import { LanguagePicker, type LanguageChoice } from '../components/LanguagePicker'
 import { DisplayControls, type DisplayOptions } from '../components/SentenceView'
 import { LYRICS_ROW_BATCH_SIZE, LyricsView } from '../components/LyricsView'
@@ -216,6 +216,82 @@ describe('JapaneseTextarea accessibility', () => {
     expect(plain).toHaveValue('abcか')
     expect(plain).not.toHaveAttribute('role')
     expect(plain).not.toHaveAttribute('aria-expanded')
+  })
+
+  it('restores caret position after converting text typed in the middle while the lazy IME chunk is still loading', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('前後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+      expect(document.activeElement).toBe(textarea)
+      expect(textarea.selectionStart).toBe(1)
+      expect(textarea.selectionEnd).toBe(1)
+
+      // Type romaji in the middle of existing text before the lazy IME chunk resolves.
+      await user.keyboard('ka')
+      expect(textarea).toHaveValue('前ka後')
+      expect(textarea.selectionStart).toBe(3)
+      expect(textarea.selectionEnd).toBe(3)
+
+      // Resolve the lazy IME module: preloaded "ka" converts to "か" and caret must stay before "後".
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      await waitFor(() => {
+        expect(textarea).toHaveValue('前か後')
+      })
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+
+      // Continuing to type must insert at the restored caret position rather than jumping to the end.
+      await user.keyboard('ki')
+      expect(textarea).toHaveValue('前かき後')
+      expect(textarea.selectionStart).toBe(3)
+      expect(textarea.selectionEnd).toBe(3)
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
   })
 })
 

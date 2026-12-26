@@ -87,7 +87,7 @@ export function JapaneseTextareaIme({
   const { t } = useI18n()
   const announce = useAnnounce()
   const pending = useRef<Pending | undefined>(undefined)
-  const caret = useRef<number | undefined>(undefined)
+  const caret = useRef<{ value: string; at: number } | undefined>(undefined)
   // The kana typed with the input method and not yet committed, then its conversion.
   const [composition, setComposition] = useState<Range>()
   const [conversion, setConversion] = useState<Conversion>()
@@ -108,9 +108,19 @@ export function JapaneseTextareaIme({
   }, [])
 
   const update = (next: string, at: number) => {
-    caret.current = at
+    caret.current = next !== value ? { value: next, at } : undefined
     onValueChange(next)
   }
+
+  // A rewritten value sends the caret to the end; put it back once React applies the new value.
+  useIsomorphicLayoutEffect(() => {
+    const pendingCaret = caret.current
+    if (!pendingCaret) return
+    const el = textareaRef.current
+    if (!el || value !== pendingCaret.value || el.value !== pendingCaret.value) return
+    el.setSelectionRange(pendingCaret.at, pendingCaret.at)
+    caret.current = undefined
+  }, [value, textareaRef])
 
   // Adopt any printable ASCII typed while this lazy IME chunk was still loading.
   const latestRef = useRef({ value, update })
@@ -142,13 +152,6 @@ export function JapaneseTextareaIme({
       currentUpdate(next.value, next.caret)
     }
   }, [preloadedRangeRef, textareaRef])
-
-  // A rewritten value sends the caret to the end; put it back where the input method left it.
-  useIsomorphicLayoutEffect(() => {
-    if (caret.current === undefined) return
-    textareaRef.current?.setSelectionRange(caret.current, caret.current)
-    caret.current = undefined
-  }, [value, textareaRef])
 
   const commit = () => {
     if (conversion) savePicks(conversion)
@@ -194,8 +197,9 @@ export function JapaneseTextareaIme({
         setConverting(false)
         setConversion(c)
         const text = spelling(c)
-        caret.current = range.start + text.length
-        onValueChange(base.slice(0, range.start) + text + base.slice(range.end))
+        const nextValue = base.slice(0, range.start) + text + base.slice(range.end)
+        caret.current = nextValue !== base ? { value: nextValue, at: range.start + text.length } : undefined
+        onValueChange(nextValue)
       },
       () => {
         if (id !== request.current || !mountedRef.current) return
@@ -291,6 +295,7 @@ export function JapaneseTextareaIme({
       return
     }
     pending.current = undefined
+    caret.current = undefined
     const removed = value.length - el.value.length
     if (!conversion && composition && native.inputType === 'deleteContentBackward' && el.selectionEnd === composition.end - removed && removed > 0) {
       const end = composition.end - removed
@@ -379,9 +384,11 @@ export function JapaneseTextareaIme({
       onChange,
       syncScroll,
       onMouseDown: () => {
+        caret.current = undefined
         if (conversion || composition) commit()
       },
       onBlur: () => {
+        caret.current = undefined
         if (conversion || composition) commit()
       },
     }
