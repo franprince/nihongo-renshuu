@@ -315,7 +315,51 @@ describe("acquisition lifecycle", () => {
     expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
     expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    if (mobile) {
+      await expect(h.service.acquire("en", { verifyCache: true, tier: "full" })).rejects.toThrow(ConsentRequired)
+      expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+    }
     expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test("deferred background persist detects stripped tier on read-back and subsequent verifyCache does not confirm even with matching starter manifest checksum", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        const { tier: _stripped, ...withoutTier } = data as StoredWordsetEnvelope
+        entries.set(lang, withoutTier)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const fetcher = mock<WordsetFetch>(async () => response(starter))
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+    const settled = deferred<"diagnostic" | "durable">()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") settled.resolve("durable")
+    })
+    service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") settled.resolve("diagnostic")
+    })
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await settled.promise).toBe("diagnostic")
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(await service.acquire("en", { verifyCache: true })).toMatchObject(starter)
+    expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
   test.each([false, true])("deferred background persist confirms only after background read-back succeeds (mobile=%p)", async mobile => {
     const h = harness(mobile)

@@ -226,7 +226,7 @@ export class WordsetAcquisition {
     lang: DatasetLanguage,
     signal: AbortSignal | undefined,
     preserveMemory: boolean,
-  ): Promise<{ data: WordSets; tier: WordsetTier | undefined } | null> {
+  ): Promise<{ data: WordSets; tier: WordsetTier | undefined; explicitTier: WordsetTier | undefined } | null> {
     checkAbort(signal)
     const commitsBeforeRead = this.committedWrites.get(lang) ?? 0
     let raw: unknown
@@ -255,20 +255,21 @@ export class WordsetAcquisition {
         return null
       }
       const storedTier = this.resolveStoredTier(lang, raw, decoded)
+      const explicitTier = isStoredWordsetEnvelope(raw) ? raw.tier : storedTier
       const currentMemory = this.memory.get(lang)
       const currentMemoryTier = this.cachedTiers.get(lang)
       const preserveMemoryState =
         currentMemory !== undefined &&
         (
           isInferiorTier(storedTier, currentMemoryTier) ||
-          this.isMemoryOnlyCacheMismatch(lang, decoded.assetChecksum, storedTier, currentMemory, currentMemoryTier)
+          this.isMemoryOnlyCacheMismatch(lang, decoded.assetChecksum, explicitTier, currentMemory, currentMemoryTier)
         )
       if (storedTier !== undefined && !preserveMemoryState) {
         this.cachedTiers.set(lang, storedTier)
         if (storedTier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
         else if (storedTier === "full") this.awaitingFullTier.delete(lang)
       }
-      return { data: decoded, tier: storedTier }
+      return { data: decoded, tier: storedTier, explicitTier }
     }
     catch (error) {
       if (signal?.aborted || (error instanceof WordsetError && error.kind === "storage")) throw error
@@ -460,7 +461,7 @@ export class WordsetAcquisition {
     try {
       publish({ lang, status: "checking-cache" })
       const commitsBeforeCacheCheck = this.committedWrites.get(lang) ?? 0
-      let cached: { data: WordSets; tier: WordsetTier | undefined } | null = null
+      let cached: { data: WordSets; tier: WordsetTier | undefined; explicitTier: WordsetTier | undefined } | null = null
       try { cached = await this.readCacheEntry(lang, signal, memoryFallback !== null) }
       catch (error) {
         checkAbort(signal)
@@ -483,18 +484,22 @@ export class WordsetAcquisition {
       }
       const currentMemory = this.memory.get(lang)
       const currentMemoryTier = this.cachedTiers.get(lang)
+      const memoryOnlyMismatch =
+        cached !== null &&
+        currentMemory !== undefined &&
+        this.isMemoryOnlyCacheMismatch(lang, cached.data.assetChecksum, cached.explicitTier, currentMemory, currentMemoryTier)
       const preserveMemoryOverStaleCache =
         cached !== null &&
         currentMemory !== undefined &&
         (
           isInferiorTier(cached.tier, currentMemoryTier) ||
           (
+            memoryOnlyMismatch &&
             (
               requestedTier === undefined ||
               currentMemoryTier === requestedTier ||
               isInferiorTier(requestedTier, currentMemoryTier)
-            ) &&
-            this.isMemoryOnlyCacheMismatch(lang, cached.data.assetChecksum, cached.tier, currentMemory, currentMemoryTier)
+            )
           )
         )
       if (preserveMemoryOverStaleCache) {
@@ -502,6 +507,9 @@ export class WordsetAcquisition {
           publish(previousState)
         }
         return currentMemory
+      }
+      if (memoryOnlyMismatch) {
+        cached = null
       }
       if (cached) {
         this.nextWriteGeneration(lang)
