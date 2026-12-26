@@ -316,11 +316,50 @@ describe("acquisition lifecycle", () => {
     expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
     if (mobile) {
+      await expect(h.service.acquire("en", { tier: "full" })).rejects.toThrow(ConsentRequired)
       await expect(h.service.acquire("en", { verifyCache: true, tier: "full" })).rejects.toThrow(ConsentRequired)
       expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
       expect(await h.service.acquire("en")).toMatchObject(dataset())
     }
     expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test("mobile acquire for full tier without consent or verifyCache requires confirmation instead of returning in-memory mobile wordset after write failure", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async () => { throw Object.assign(new Error("QuotaExceededError"), { name: "QuotaExceededError" }) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const fetcher = mock<WordsetFetch>(async () => response(starter))
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+    const diagnostic = deferred<WordsetEvent>()
+    service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await diagnostic.promise).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+
+    await expect(service.acquire("en", { tier: "full" })).rejects.toBeInstanceOf(ConsentRequired)
+    expect(service.state("en")).toEqual({ lang: "en", status: "awaiting-consent" })
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await service.acquire("en", { tier: "mobile" })).toMatchObject(starter)
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
   test("deferred background persist detects stripped tier on read-back and subsequent verifyCache does not confirm even with matching starter manifest checksum", async () => {
     const starter = dataset(1)

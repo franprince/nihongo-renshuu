@@ -43,6 +43,13 @@ const FULL_TIER_RETRY_DELAYS_MS = [5_000, 30_000, 120_000]
 const TIER_RANK: Record<WordsetTier, number> = { mobile: 0, full: 1 }
 const isInferiorTier = (storedTier: WordsetTier | undefined, memoryTier: WordsetTier | undefined): boolean =>
   storedTier !== undefined && memoryTier !== undefined && TIER_RANK[storedTier] < TIER_RANK[memoryTier]
+const satisfiesRequestedTier = (
+  currentTier: WordsetTier | undefined,
+  requestedTier: WordsetTier | undefined,
+): boolean =>
+  requestedTier === undefined ||
+  currentTier === requestedTier ||
+  isInferiorTier(requestedTier, currentTier)
 export class WordsetAcquisition {
   private states = new Map<DatasetLanguage, AcquisitionState>()
   private readonly idleStates: Record<DatasetLanguage, AcquisitionState> = {
@@ -412,7 +419,13 @@ export class WordsetAcquisition {
     const lang = normalizeLang(language)
     if (options.signal?.aborted) return Promise.reject(options.signal.reason)
     const available = this.memory.get(lang)
-    if (available && !options.verifyCache) return Promise.resolve(available)
+    if (
+      available &&
+      !options.verifyCache &&
+      satisfiesRequestedTier(this.cachedTiers.get(lang), options.tier)
+    ) {
+      return Promise.resolve(available)
+    }
     let operation = this.operations.get(lang)
     if (!operation || operation.controller.signal.aborted) {
       const controller = new AbortController()
@@ -439,7 +452,7 @@ export class WordsetAcquisition {
       !requiresConsent &&
       previousState.status === "ready" &&
       previousState.persistence === "memory" &&
-      (requestedTier === undefined || memoryTier === requestedTier)
+      satisfiesRequestedTier(memoryTier, requestedTier)
         ? this.memory.get(lang) ?? null
         : null
     const hasFreshManifest = Boolean(
@@ -474,7 +487,7 @@ export class WordsetAcquisition {
         const committedTier = this.cachedTiers.get(lang)
         if (
           committedMemory &&
-          (requestedTier === undefined || committedTier === requestedTier || isInferiorTier(requestedTier, committedTier))
+          satisfiesRequestedTier(committedTier, requestedTier)
         ) {
           if (this.state(lang).status === "checking-cache") {
             publish({ lang, status: "ready", persistence: "durable" })
@@ -495,11 +508,7 @@ export class WordsetAcquisition {
           isInferiorTier(cached.tier, currentMemoryTier) ||
           (
             memoryOnlyMismatch &&
-            (
-              requestedTier === undefined ||
-              currentMemoryTier === requestedTier ||
-              isInferiorTier(requestedTier, currentMemoryTier)
-            )
+            satisfiesRequestedTier(currentMemoryTier, requestedTier)
           )
         )
       if (preserveMemoryOverStaleCache) {
