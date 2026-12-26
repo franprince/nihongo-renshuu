@@ -1,9 +1,16 @@
-import { describe, expect, it, mock, spyOn } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { IpadicFeatures } from 'kuromoji'
+import { useState, type ReactNode } from 'react'
+import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
 import { KanjiDetails, KanjiSheet } from '../components/KanjiSheet'
 import * as dictionary from '../lib/dictionary'
+import * as languages from '../lib/languages'
+import { resetTokenizerForTests } from '../lib/tokenizer'
+import * as translate from '../lib/translate'
+import ReaderApp from '../reader-app'
+import { vi } from './vi'
 
 describe('KanjiSheet', () => {
   it('renders an accessible Radix dialog with a single Close button', () => {
@@ -373,116 +380,209 @@ describe('KanjiDetails and KanjiSheet Back navigation', () => {
     }
   })
 
-  it('supports multi-step jump and Back restoration through KanjiSheet and clears history on close or external selection', async () => {
+})
+
+const KANJI_CHAIN = [
+  '一', '二', '三', '四', '五', '六', '七', '八', '九', '十',
+  '百', '千', '万', '日', '月', '火', '水', '木', '金', '土',
+  '山', '川', '田',
+] as const
+
+const EXTERNAL_KANJI = '本'
+
+const CHAIN_KANJI_DATA = [
+  ...KANJI_CHAIN.map((char, index) => [char, [`chain-${index}`], ['オン'], ['くん'], 4, 1, 'N5']),
+  [EXTERNAL_KANJI, ['book'], ['ホン'], ['もと'], 5, 1, 'N5'],
+]
+
+const CHAIN_WORDS_DATA: dictionary.RawWord[] = [
+  [['一'], ['いち'], [[['noun'], ['one'], []]], 1, 'N5'],
+  [['本'], ['ほん'], [[['noun'], ['book'], []]], 1, 'N5'],
+  ...KANJI_CHAIN.slice(0, -1).map(
+    (char, index): dictionary.RawWord => [
+      [`${char}${KANJI_CHAIN[index + 1]}`],
+      [`よみ${index}`],
+      [[['noun'], [`pair ${index}`], []]],
+      1,
+      'N5',
+    ],
+  ),
+]
+
+const READER_META: dictionary.Meta = { words: 'test-words', kanji: 'test-kanji' }
+
+function makeToken(surface: string, reading: string): IpadicFeatures {
+  return {
+    word_id: 1,
+    word_type: 'KNOWN',
+    word_position: 1,
+    surface_form: surface,
+    pos: '名詞',
+    pos_detail_1: '一般',
+    pos_detail_2: '*',
+    pos_detail_3: '*',
+    conjugated_type: '*',
+    conjugated_form: '*',
+    basic_form: surface,
+    reading,
+    pronunciation: reading,
+  }
+}
+
+class KanjiHistoryMockWorker {
+  onmessage: ((e: MessageEvent) => void) | null = null
+  postMessage(msg: { id: number; text?: string }) {
+    const tokens = msg.text
+      ? [makeToken('一', 'イチ'), makeToken('本', 'ホン')]
+      : undefined
+    queueMicrotask(() => {
+      this.onmessage?.({ data: { id: msg.id, tokens } } as MessageEvent)
+    })
+  }
+}
+
+function ReaderWrapper({ children }: { children: ReactNode }) {
+  return (
+    <I18nProvider initialLang="en">
+      <LiveAnnouncerProvider>
+        <main id="main-content" tabIndex={-1}>
+          {children}
+        </main>
+      </LiveAnnouncerProvider>
+    </I18nProvider>
+  )
+}
+
+function stubWideMatchMedia(isWide: boolean) {
+  const mm = ((query: string) => ({
+    matches: query.includes('1024') ? isWide : false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+  vi.stubGlobal('matchMedia', mm)
+  window.matchMedia = mm
+}
+
+function stubChainReaderFetch() {
+  vi.stubGlobal('fetch', (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('words-common.json')) return new Response(JSON.stringify(CHAIN_WORDS_DATA))
+    if (url.endsWith('kanji.json')) return new Response(JSON.stringify(CHAIN_KANJI_DATA))
+    if (url.endsWith('meta.json')) return new Response(JSON.stringify(READER_META))
+    if (url.endsWith('words-rest.json')) return new Response('[]')
+    if (url.endsWith('strokes.json')) return new Response('{}')
+    if (url.includes('/api/reader/languages')) {
+      return new Response(JSON.stringify({ languages: [], detected: 'EN-US', configured: false }))
+    }
+    return new Response(JSON.stringify({ text: 'one book', provider: 'DeepL' }))
+  }) as typeof fetch)
+}
+
+describe('ReaderApp kanji history navigation', () => {
+  beforeEach(() => {
+    resetTokenizerForTests()
     dictionary.resetDictionary()
-    const kanjiEntries: Record<string, dictionary.Kanji> = {
-      '日': { char: '日', meanings: ['day', 'sun'], onyomi: ['ニチ'], kunyomi: ['ひ'], strokeCount: 4, grade: 1, jlpt: 'N5' },
-      '月': { char: '月', meanings: ['month', 'moon'], onyomi: ['ゲツ'], kunyomi: ['つき'], strokeCount: 4, grade: 1, jlpt: 'N5' },
-      '今': { char: '今', meanings: ['now'], onyomi: ['コン'], kunyomi: ['いま'], strokeCount: 4, grade: 2, jlpt: 'N5' },
-      '本': { char: '本', meanings: ['book'], onyomi: ['ホン'], kunyomi: ['もと'], strokeCount: 5, grade: 1, jlpt: 'N5' },
-    }
-    const getKanjiSpy = spyOn(dictionary, 'getKanji').mockImplementation((c) => kanjiEntries[c])
-    dictionary.addWords([
-      [['月日'], ['つきひ'], [[['noun'], ['time, years, days'], []]], 1, 'N3'],
-      [['今月'], ['こんげつ'], [[['noun'], ['this month'], []]], 1, 'N5'],
-    ])
+    languages.resetLanguageCacheForTests()
+    translate.resetTranslateCacheForTests()
+    ;(window as unknown as { happyDOM?: { setURL: (url: string) => void } }).happyDOM?.setURL('http://localhost:3000/analyzer')
+    localStorage.clear()
+    sessionStorage.clear()
+    vi.stubGlobal('Worker', KanjiHistoryMockWorker)
+    stubChainReaderFetch()
+  })
 
-    const fetcher = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+  afterEach(() => {
+    cleanup()
+    ;(window as unknown as { happyDOM?: { setURL: (url: string) => void } }).happyDOM?.setURL('http://localhost:3000/')
+    localStorage.clear()
+    sessionStorage.clear()
+    languages.resetLanguageCacheForTests()
+    translate.resetTranslateCacheForTests()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
 
-    function Harness() {
-      const [char, setChar] = useState<string | undefined>()
-      const [history, setHistory] = useState<string[]>([])
+  afterAll(() => {
+    resetTokenizerForTests()
+    dictionary.resetDictionary()
+  })
 
-      const selectExternal = (next: string) => {
-        setChar(next)
-        setHistory([])
-      }
-      const close = () => {
-        setChar(undefined)
-        setHistory([])
-      }
-      const jumpTo = (next: string) => {
-        if (next === char) return
-        if (char) setHistory((prev) => [...prev, char].slice(-20))
-        setChar(next)
-      }
-      const goBack = () => {
-        const previous = history.at(-1)
-        if (!previous) return
-        setHistory((prev) => prev.slice(0, -1))
-        setChar(previous)
-      }
+  it('caps kanji history at 20 entries across >20 jumps in ReaderApp KanjiSheet and clears history on close', async () => {
+    stubWideMatchMedia(false)
+    window.history.replaceState(null, '', `/analyzer?q=${encodeURIComponent('一本')}`)
 
-      const previousKanji = history.at(-1)
-      return (
-        <I18nProvider initialLang="en">
-          <div>
-            <button type="button" onClick={() => selectExternal('日')}>Open 日</button>
-            <button type="button" onClick={() => selectExternal('本')}>Open 本</button>
-            <KanjiSheet
-              open={Boolean(char)}
-              char={char}
-              dictVersion={1}
-              onClose={close}
-              onKanji={jumpTo}
-              previousKanji={previousKanji}
-              onBack={previousKanji ? goBack : undefined}
-            />
-          </div>
-        </I18nProvider>
-      )
+    render(<ReaderApp title="Reader" />, { wrapper: ReaderWrapper })
+
+    const firstChip = await screen.findByRole('button', { name: '一 chain-0' })
+    fireEvent.click(firstChip)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Kanji 一' })
+    expect(within(dialog).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
+
+    // Perform 22 consecutive jumps (KANJI_CHAIN[0] -> ... -> KANJI_CHAIN[22]).
+    for (let i = 0; i < KANJI_CHAIN.length - 1; i++) {
+      const prevChar = KANJI_CHAIN[i]!
+      const nextChar = KANJI_CHAIN[i + 1]!
+      const nextButton = await within(dialog).findByRole('button', { name: nextChar })
+      fireEvent.click(nextButton)
+      expect(screen.getByRole('dialog', { name: `Kanji ${nextChar}` })).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: `Back to ${prevChar}` })).toBeInTheDocument()
     }
 
-    try {
-      render(<Harness />)
-
-      // Open 日 -> no Back button yet.
-      fireEvent.click(screen.getByRole('button', { name: 'Open 日' }))
-      expect(screen.getByRole('dialog', { name: 'Kanji 日' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
-
-      // Jump 日 -> 月 via companion kanji in example word 月日.
-      const moonButton = await screen.findByRole('button', { name: '月' })
-      fireEvent.click(moonButton)
-      expect(screen.getByRole('dialog', { name: 'Kanji 月' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
-
-      // Jump 月 -> 今 via companion kanji in example word 今月.
-      const nowButton = await screen.findByRole('button', { name: '今' })
-      fireEvent.click(nowButton)
-      expect(screen.getByRole('dialog', { name: 'Kanji 今' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Back to 月' })).toBeInTheDocument()
-
-      // Back: 今 -> 月 -> 日.
-      fireEvent.click(screen.getByRole('button', { name: 'Back to 月' }))
-      expect(screen.getByRole('dialog', { name: 'Kanji 月' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
-
-      fireEvent.click(screen.getByRole('button', { name: 'Back to 日' }))
-      expect(screen.getByRole('dialog', { name: 'Kanji 日' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
-
-      // Jump 日 -> 月, then close -> history is cleared when reopened.
-      fireEvent.click(await screen.findByRole('button', { name: '月' }))
-      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-      expect(screen.queryByRole('dialog')).toBeNull()
-
-      fireEvent.click(screen.getByRole('button', { name: 'Open 日' }))
-      expect(screen.getByRole('dialog', { name: 'Kanji 日' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
-
-      // Jump 日 -> 月, then external selection (Open 本) -> history is cleared.
-      fireEvent.click(await screen.findByRole('button', { name: '月' }))
-      expect(screen.getByRole('button', { name: 'Back to 日' })).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Open 本', hidden: true }))
-      expect(screen.getByRole('dialog', { name: 'Kanji 本' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
-    } finally {
-      cleanup()
-      fetcher.mockRestore()
-      getKanjiSpy.mockRestore()
-      dictionary.resetDictionary()
+    // Only 20 Back steps are retained (KANJI_CHAIN[21] down to KANJI_CHAIN[2]); the oldest 2 entries were evicted.
+    for (let step = 0; step < 20; step++) {
+      const targetChar = KANJI_CHAIN[KANJI_CHAIN.length - 2 - step]!
+      const backButton = within(dialog).getByRole('button', { name: `Back to ${targetChar}` })
+      fireEvent.click(backButton)
+      expect(screen.getByRole('dialog', { name: `Kanji ${targetChar}` })).toBeInTheDocument()
     }
+    expect(screen.getByRole('dialog', { name: `Kanji ${KANJI_CHAIN[2]}` })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
+
+    // Jump again, then close the sheet: reopening must start with an empty history.
+    fireEvent.click(await within(dialog).findByRole('button', { name: KANJI_CHAIN[3]! }))
+    expect(within(dialog).getByRole('button', { name: `Back to ${KANJI_CHAIN[2]}` })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '一 chain-0' }))
+    const reopenedDialog = await screen.findByRole('dialog', { name: 'Kanji 一' })
+    expect(within(reopenedDialog).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
+  })
+
+  it('tracks desktop side-panel history from auto-populated firstKanji and clears history on external SegmentCard selection', async () => {
+    stubWideMatchMedia(true)
+    window.history.replaceState(null, '', `/analyzer?q=${encodeURIComponent('一本')}`)
+
+    render(<ReaderApp title="Reader" />, { wrapper: ReaderWrapper })
+
+    const aside = await screen.findByRole('complementary', { name: 'Kanji' })
+    const secondKanjiButton = await within(aside).findByRole('button', { name: '二' })
+    expect(within(aside).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
+
+    // Jump 一 (auto-populated firstKanji) -> 二 -> 三.
+    fireEvent.click(secondKanjiButton)
+    expect(within(aside).getByRole('button', { name: 'Back to 一' })).toBeInTheDocument()
+    expect(within(aside).getByText('chain-1')).toBeInTheDocument()
+
+    fireEvent.click(await within(aside).findByRole('button', { name: '三' }))
+    expect(within(aside).getByRole('button', { name: 'Back to 二' })).toBeInTheDocument()
+    expect(within(aside).getByText('chain-2')).toBeInTheDocument()
+
+    // Step back once (三 -> 二) to verify desktop Back restoration.
+    fireEvent.click(within(aside).getByRole('button', { name: 'Back to 二' }))
+    expect(within(aside).getByText('chain-1')).toBeInTheDocument()
+    expect(within(aside).getByRole('button', { name: 'Back to 一' })).toBeInTheDocument()
+
+    // External selection from a word card clears the inspector history trail.
+    const externalChip = screen.getByRole('button', { name: '本 book' })
+    fireEvent.click(externalChip)
+    expect(within(aside).getByRole('list', { name: 'Words with 本' })).toBeInTheDocument()
+    expect(within(aside).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
   })
 })
