@@ -734,6 +734,8 @@ export class WordsetAcquisition {
         return
       }
       this.awaitingFullTier.delete(lang)
+      this.memory.set(lang, result.data)
+      this.memoryOnly.add(lang)
       this.cachedTiers.set(lang, "full")
       const fullEnvelope: StoredWordsetEnvelope = { ...result.envelope, tier: "full" }
       try {
@@ -743,6 +745,7 @@ export class WordsetAcquisition {
         const warning = failure(error, "storage")
         this.memory.set(lang, result.data)
         this.memoryOnly.add(lang)
+        this.cachedTiers.set(lang, "full")
         this.confirm(lang, false)
         this.publish({ lang, status: "ready", persistence: "memory", warning })
         this.emit({ type: "diagnostic", lang, error: warning })

@@ -2689,6 +2689,78 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(requests.length).toBe(requestsBeforeRelease)
   })
 
+  test("explicit full-tier acquire during in-flight full upgrade write returns full data instead of starter", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const requests: string[] = []
+    const starterDurable = deferred<void>()
+    const fullWriteStarted = deferred<void>()
+    const releaseFullWrite = deferred<void>()
+    const upgraded = deferred<void>()
+
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        const env = data as StoredWordsetEnvelope
+        if (env.tier === "full") {
+          fullWriteStarted.resolve()
+          await releaseFullWrite.promise
+        }
+        entries.set(lang, data)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => false,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+    service.subscribeUpdates(event => {
+      if (event.type === "tier-upgraded") upgraded.resolve()
+    })
+
+    // 1. Cold desktop acquire persists starter durably in IndexedDB.
+    const expectedStarter = { ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum }
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    expect(await service.acquire("en")).toEqual(expectedStarter)
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 2. Start full-tier upgrade and block its IndexedDB write while starter is still in storage.
+    const upgradePromise = service.requestFullTier("en")
+    await fullWriteStarted.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 3. Explicit full-tier acquire during the blocked write must return full data (never starter).
+    const requestsBeforeAcquire = requests.length
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+    expect(await service.acquire("en", { tier: "full", verifyCache: true })).toEqual(expectedFull)
+    expect(requests.length).toBe(requestsBeforeAcquire)
+
+    // 4. Unblock the full-tier write and verify durable commit.
+    releaseFullWrite.resolve()
+    await upgradePromise
+    await upgraded.promise
+
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+  })
+
   test("desktop revalidate compares against the cached starter tier without silently upgrading to full", async () => {
     const starter = starterDataset()
     const starterV2 = starterDataset(2)
