@@ -311,7 +311,6 @@ export class WordsetAcquisition {
     lang: DatasetLanguage,
     envelope: StoredWordsetEnvelope,
     generation: number,
-    verifyReadBack = false,
   ): void {
     void this.enqueueWrite(lang, async () => {
       await new Promise<void>(resolve => setTimeout(resolve, 0))
@@ -319,12 +318,10 @@ export class WordsetAcquisition {
       try {
         await this.deps.storage.write(lang, envelope)
         if (this.writeGenerations.get(lang) !== generation) return
-        if (verifyReadBack) {
-          const saved = await this.deps.storage.read(lang)
-          if (this.writeGenerations.get(lang) !== generation) return
-          if (!this.isMatchingStoredEnvelope(saved, envelope)) {
-            throw new WordsetError("storage")
-          }
+        const saved = await this.deps.storage.read(lang)
+        if (this.writeGenerations.get(lang) !== generation) return
+        if (!this.isMatchingStoredEnvelope(saved, envelope)) {
+          throw new WordsetError("storage")
         }
       } catch (error) {
         if (this.writeGenerations.get(lang) !== generation) return
@@ -341,15 +338,22 @@ export class WordsetAcquisition {
       this.publish({ lang, status: "ready", persistence: "durable" })
     })
   }
-  private async verifyMobilePersistence(lang: DatasetLanguage, envelope: StoredWordsetEnvelope, signal?: AbortSignal): Promise<void> {
+  private async verifyPersistedEnvelope(
+    lang: DatasetLanguage,
+    envelope: StoredWordsetEnvelope,
+    signal?: AbortSignal,
+    clearMemoryOnFailure = true,
+  ): Promise<void> {
     let saved: unknown
     try { saved = await this.deps.storage.read(lang) }
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
     if (!this.isMatchingStoredEnvelope(saved, envelope)) {
-      this.memory.delete(lang)
-      this.memoryOnly.delete(lang)
-      this.confirm(lang, false)
+      if (clearMemoryOnFailure) {
+        this.memory.delete(lang)
+        this.memoryOnly.delete(lang)
+        this.confirm(lang, false)
+      }
       throw new WordsetError("storage")
     }
   }
@@ -358,7 +362,7 @@ export class WordsetAcquisition {
     data: WordSets,
     envelope: StoredWordsetEnvelope,
     signal?: AbortSignal,
-    verifyReadBack = false,
+    clearMemoryOnFailure = true,
   ): Promise<WordSets> {
     checkAbort(signal)
     return this.enqueueWrite(lang, async () => {
@@ -367,9 +371,7 @@ export class WordsetAcquisition {
       try { await this.deps.storage.write(lang, envelope, signal) }
       catch (error) { throw failure(error, "storage") }
       checkAbort(signal)
-      if (verifyReadBack) {
-        await this.verifyMobilePersistence(lang, envelope, signal)
-      }
+      await this.verifyPersistedEnvelope(lang, envelope, signal, clearMemoryOnFailure)
       this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
       if (this.writeGenerations.get(lang) === generation) {
         this.confirm(lang, true)
@@ -386,7 +388,7 @@ export class WordsetAcquisition {
     checkAbort(signal)
     const lang = normalizeLang(language)
     const data = validateWordset(raw)
-    return this.persistValidated(lang, data, createWordsetEnvelope(data), signal, this.deps.mobile())
+    return this.persistValidated(lang, data, createWordsetEnvelope(data), signal)
   }
   acquire(language: string, options: Options = {}): Promise<WordSets> {
     const lang = normalizeLang(language)
@@ -551,7 +553,7 @@ export class WordsetAcquisition {
       const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: mobileTier }
       if (requiresConsent) {
         publish({ lang, status: "persisting" })
-        await this.persistValidated(lang, data, tieredEnvelope, signal, true)
+        await this.persistValidated(lang, data, tieredEnvelope, signal)
         publish({ lang, status: "ready", persistence: "durable" })
         return data
       }
@@ -560,7 +562,7 @@ export class WordsetAcquisition {
       this.memoryOnly.add(lang)
       this.cachedTiers.set(lang, mobileTier)
       publish({ lang, status: "ready", persistence: "memory" })
-      this.scheduleBackgroundPersist(lang, tieredEnvelope, generation, true)
+      this.scheduleBackgroundPersist(lang, tieredEnvelope, generation)
       return data
     } catch (error) {
       checkAbort(signal)
@@ -628,7 +630,7 @@ export class WordsetAcquisition {
       this.cachedTiers.set(lang, "full")
       const fullEnvelope: StoredWordsetEnvelope = { ...result.envelope, tier: "full" }
       try {
-        await this.persistValidated(lang, result.data, fullEnvelope)
+        await this.persistValidated(lang, result.data, fullEnvelope, undefined, false)
         this.publish({ lang, status: "ready", persistence: "durable" })
       } catch (error) {
         const warning = failure(error, "storage")
@@ -692,7 +694,7 @@ export class WordsetAcquisition {
         })
         if (result === "not-modified") return
         if (result === "update-available") { this.emit({ type: result, lang }); return }
-        await this.persistValidated(lang, result.data, { ...result.envelope, tier })
+        await this.persistValidated(lang, result.data, { ...result.envelope, tier }, undefined, false)
         this.emit({ type: "updated", lang })
       } catch (error) {
         this.emit({ type: "revalidation-failed", lang, error: failure(error, "network") })
@@ -715,7 +717,7 @@ export class WordsetAcquisition {
     const metadata = resolveWordsetTierMetadata(manifest.datasets[lang], tier)
     const downloaded = await downloadWordsetWithEnvelope(this.deps.fetch, lang, { tier, metadata, decoder: this.decoder })
     if (typeof downloaded === "string") throw new WordsetError("http")
-    await this.persistValidated(lang, downloaded.data, { ...downloaded.envelope, tier }, undefined, this.deps.mobile())
+    await this.persistValidated(lang, downloaded.data, { ...downloaded.envelope, tier })
     if (tier === "full") this.awaitingFullTier.delete(lang)
     this.publish({ lang, status: "ready", persistence: "durable" })
     this.emit({ type: "updated", lang })
