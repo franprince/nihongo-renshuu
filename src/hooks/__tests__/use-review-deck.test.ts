@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import { act, renderHook } from "@testing-library/react"
 import { useReviewDeck } from "../use-review-deck"
-import { MAX_REVIEW_DECK_ITEMS, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey } from "@/lib/review-deck"
+import { MAX_REVIEW_DECK_ITEMS, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey, type ReviewDeckChangeDetail } from "@/lib/review-deck"
 import type { WordQuestion } from "@/lib/japanese/words"
+import type { KanjiEntry } from "@/types/japanese"
 import { mockLocalStorageGetItem, mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 
 afterEach(() => {
@@ -212,5 +213,87 @@ describe("useReviewDeck", () => {
     })
     expect(result.current.count).toBe(1)
     expect(result.current.items[0]?.key).toBe("hiragana:れんしゅう:")
+  })
+
+  it("isolates mounted hook state from mutations to REVIEW_DECK_EVENT payloads and short-circuited results", () => {
+    const { result: wordsDeck } = renderHook(() => useReviewDeck("words"))
+    const { result: kanjiDeck } = renderHook(() => useReviewDeck("kanji"))
+
+    let wordEventDetail: ReviewDeckChangeDetail<"words"> | undefined
+    let kanjiEventDetail: ReviewDeckChangeDetail<"kanji"> | undefined
+    const onDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReviewDeckChangeDetail>).detail
+      if (detail?.kind === "words") {
+        wordEventDetail = detail as ReviewDeckChangeDetail<"words">
+      } else if (detail?.kind === "kanji") {
+        kanjiEventDetail = detail as ReviewDeckChangeDetail<"kanji">
+      }
+    }
+    window.addEventListener(REVIEW_DECK_EVENT, onDeckChange)
+
+    try {
+      const q1: WordQuestion = {
+        word: {
+          kana: "れんしゅう",
+          romaji: "renshuu",
+          type: "hiragana",
+          groups: ["basic"],
+          kanji: "練習",
+          meaning: "practice",
+          meaningLang: "en",
+        },
+        options: ["practice", "study"],
+      }
+      const k1: KanjiEntry = {
+        char: "私",
+        reading: "わたし",
+        meaning_en: "private, I",
+        jlpt: "jlpt-n5",
+      }
+
+      act(() => {
+        expect(wordsDeck.current.save(q1, "saved").persisted).toBe(true)
+        expect(kanjiDeck.current.save(k1, "saved").persisted).toBe(true)
+      })
+
+      expect(wordEventDetail?.items).toHaveLength(1)
+      expect(kanjiEventDetail?.items).toHaveLength(1)
+
+      // Mutate the event payload's nested question objects after saving
+      wordEventDetail!.items[0]!.source = "missed"
+      wordEventDetail!.items[0]!.question.word!.meaning = "mutated-event-meaning"
+      wordEventDetail!.items[0]!.question.word!.groups.push("mutated-event-group")
+      wordEventDetail!.items[0]!.question.options!.push("mutated-event-option")
+      kanjiEventDetail!.items[0]!.question.meaning_en = "mutated-kanji-meaning"
+
+      // Also mutate the return value of a short-circuited no-op removeMissed
+      const noOpResult = wordsDeck.current.removeMissed(q1)
+      expect(noOpResult).toMatchObject({ persisted: true, wrote: false })
+      const noOpQuestion = noOpResult.items[0]!.question as WordQuestion
+      noOpQuestion.word!.romaji = "mutated-noop-romaji"
+      noOpQuestion.word!.groups.push("mutated-noop-group")
+
+      // Mounted hook state must retain the original values
+      expect(wordsDeck.current.items[0]?.source).toBe("saved")
+      expect(wordsDeck.current.items[0]?.question.word).toMatchObject({
+        kana: "れんしゅう",
+        romaji: "renshuu",
+        meaning: "practice",
+        groups: ["basic"],
+      })
+      expect(wordsDeck.current.items[0]?.question.options).toEqual(["practice", "study"])
+      expect(wordsDeck.current.questions[0]?.word).toMatchObject({
+        kana: "れんしゅう",
+        romaji: "renshuu",
+        meaning: "practice",
+        groups: ["basic"],
+      })
+      expect(wordsDeck.current.questions[0]?.options).toEqual(["practice", "study"])
+
+      expect(kanjiDeck.current.items[0]?.question.meaning_en).toBe("private, I")
+      expect(kanjiDeck.current.questions[0]?.meaning_en).toBe("private, I")
+    } finally {
+      window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
+    }
   })
 })

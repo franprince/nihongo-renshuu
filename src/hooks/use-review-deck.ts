@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 import {
   clearReviewDeck,
+  cloneReviewDeckItems,
   parseReviewDeck,
   removeReviewItem,
   REVIEW_DECK_EVENT,
@@ -136,7 +137,7 @@ function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kin
       if (typeof detail === "object" && detail.kind === store.kind) {
         if (typeof detail.raw === "string" && Array.isArray(detail.items)) {
           if (store.snapshot.raw === detail.raw) return
-          store.snapshot = buildStoreSnapshot(detail.raw, detail.items.slice())
+          store.snapshot = buildStoreSnapshot(detail.raw, cloneReviewDeckItems(store.kind, detail.items))
           emitStoreListeners(store)
           return
         }
@@ -301,13 +302,13 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
       if (store.attached) {
         const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
         if (!key) {
-          return { items: store.snapshot.items.slice(), persisted: false }
+          return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: false }
         }
         const hasMissed =
           store.snapshot.keys.has(key) &&
           store.snapshot.items.some((item) => item.key === key && item.source === "missed")
         if (!hasMissed) {
-          return { items: store.snapshot.items.slice(), persisted: true, wrote: false }
+          return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: true, wrote: false }
         }
       }
       return applyMutationResult(kind, removeReviewItem(kind, keyOrQuestion, "missed"), false)

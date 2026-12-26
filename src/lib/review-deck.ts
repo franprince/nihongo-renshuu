@@ -194,7 +194,7 @@ function cloneDeckItem<Kind extends ReviewDeckKind>(
   }
 }
 
-function cloneDeckItems<Kind extends ReviewDeckKind>(
+export function cloneReviewDeckItems<Kind extends ReviewDeckKind>(
   kind: Kind,
   items: readonly ReviewDeckItem<Kind>[],
 ): ReviewDeckItem<Kind>[] {
@@ -265,11 +265,11 @@ export function readReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewD
   }
   const cached = reviewDeckCache[kind] as ReviewDeckCacheEntry<Kind> | null
   if (cached && cached.raw === raw) {
-    return cloneDeckItems(kind, cached.items)
+    return cloneReviewDeckItems(kind, cached.items)
   }
   const items = parseReviewDeck(kind, raw)
   reviewDeckCache[kind] = { raw, items } as (typeof reviewDeckCache)[Kind]
-  return cloneDeckItems(kind, items)
+  return cloneReviewDeckItems(kind, items)
 }
 
 type WriteReviewDeckResult =
@@ -308,7 +308,7 @@ function writeReviewDeck<Kind extends ReviewDeckKind>(
     window.localStorage.setItem(reviewDeckKey(kind), raw)
     const cachedItems = capped.map((item) => normalizeDeckItem(kind, cloneDeckItem(kind, item)))
     reviewDeckCache[kind] = { raw, items: cachedItems } as (typeof reviewDeckCache)[Kind]
-    notifyDeckChange({ kind, raw, items: cloneDeckItems(kind, cachedItems) })
+    notifyDeckChange({ kind, raw, items: cloneReviewDeckItems(kind, cachedItems) })
     return { persisted: true }
   } catch (err) {
     return { persisted: false, error: classifyStorageError(err) }
