@@ -83,6 +83,15 @@ function buildStoreSnapshot<Kind extends ReviewDeckKind>(
   return { raw, items, keys, questions, storageError: null }
 }
 
+function isStoreSnapshotFresh<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return window.localStorage.getItem(store.storageKey) === store.snapshot.raw
+  } catch {
+    return false
+  }
+}
+
 function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): DeckSnapshot<Kind> {
   if (typeof window === "undefined") {
     return emptyDeckSnapshot(store.kind)
@@ -302,13 +311,16 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
       if (store.attached) {
         const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
         if (!key) {
-          return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: false }
-        }
-        const hasMissed =
-          store.snapshot.keys.has(key) &&
-          store.snapshot.items.some((item) => item.key === key && item.source === "missed")
-        if (!hasMissed) {
-          return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: true, wrote: false }
+          if (isStoreSnapshotFresh(store)) {
+            return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: false }
+          }
+        } else {
+          const hasMissed =
+            store.snapshot.keys.has(key) &&
+            store.snapshot.items.some((item) => item.key === key && item.source === "missed")
+          if (!hasMissed && isStoreSnapshotFresh(store)) {
+            return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: true, wrote: false }
+          }
         }
       }
       return applyMutationResult(kind, removeReviewItem(kind, keyOrQuestion, "missed"), false)

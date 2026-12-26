@@ -141,21 +141,23 @@ describe("useReviewDeck", () => {
     const getMock = mockLocalStorageGetItem()
     const parseSpy = spyOn(JSON, "parse")
     try {
-      // No-op removeMissed on absent item -> 0 getItem, 0 JSON.parse
+      // No-op removeMissed on absent item -> 1 getItem (freshness check), 0 JSON.parse
       act(() => {
         expect(result.current.removeMissed(absentItem)).toMatchObject({ persisted: true, wrote: false })
       })
-      expect(getMock.calls).toHaveLength(0)
+      expect(getMock.calls).toHaveLength(1)
       expect(parseSpy).toHaveBeenCalledTimes(0)
 
-      // No-op removeMissed on manually saved item -> 0 getItem, 0 JSON.parse
+      // No-op removeMissed on manually saved item -> 1 getItem (freshness check), 0 JSON.parse
+      getMock.reset()
       act(() => {
         expect(result.current.removeMissed(savedItem)).toMatchObject({ persisted: true, wrote: false })
       })
-      expect(getMock.calls).toHaveLength(0)
+      expect(getMock.calls).toHaveLength(1)
       expect(parseSpy).toHaveBeenCalledTimes(0)
 
       // Real removeMissed on missed item -> 1 getItem, 0 JSON.parse
+      getMock.reset()
       act(() => {
         expect(result.current.removeMissed(missedItem)).toMatchObject({ persisted: true })
       })
@@ -295,5 +297,37 @@ describe("useReviewDeck", () => {
     } finally {
       window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
     }
+  })
+
+  it("removes a missed item written directly to localStorage without dispatching events", () => {
+    const { result } = renderHook(() => useReviewDeck("words"))
+    expect(result.current.count).toBe(0)
+
+    const missed = wordQuestion("つき", "tsuki", "moon")
+    const otherSaved = wordQuestion("れんしゅう", "renshuu", "practice")
+
+    // Direct same-tab write without emitting REVIEW_DECK_EVENT or StorageEvent
+    localStorage.setItem(
+      reviewDeckKey("words"),
+      JSON.stringify({
+        version: 1,
+        items: [
+          { key: "hiragana:つき:", source: "missed", addedAt: 1, question: missed },
+          { key: "hiragana:れんしゅう:", source: "saved", addedAt: 2, question: otherSaved },
+        ],
+      }),
+    )
+
+    let removeRes: ReturnType<typeof result.current.removeMissed> | undefined
+    act(() => {
+      removeRes = result.current.removeMissed(missed)
+    })
+
+    expect(removeRes).toMatchObject({ persisted: true })
+    expect(removeRes?.wrote).not.toBe(false)
+    expect(removeRes?.items.map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
+    expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
+    expect(result.current.count).toBe(1)
+    expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
   })
 })
