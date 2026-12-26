@@ -90,7 +90,18 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     pasted.current = false
     props.onKeyDown?.(e)
     if (!ime) return
-    imeControllerRef.current?.onKeyDown(e)
+    if (imeControllerRef.current) {
+      imeControllerRef.current.onKeyDown(e)
+      return
+    }
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+    const preloaded = preloadedRangeRef.current
+    const el = e.currentTarget
+    const atEnd = !!preloaded && el.selectionStart === preloaded.end && el.selectionEnd === preloaded.end
+    if (atEnd && e.key === 'Enter' && !preloaded.commit) {
+      e.preventDefault()
+      preloadedRangeRef.current = { ...preloaded, commit: true }
+    }
   }
 
   const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => {

@@ -35,7 +35,7 @@ const MAX_PICKS = 500
 type Range = { start: number; end: number }
 type Conversion = { start: number; phrases: (Phrase & { chosen: number })[]; active: number }
 
-export type PreloadedImeRange = { start: number; end: number }
+export type PreloadedImeRange = { start: number; end: number; commit?: boolean }
 export type JapaneseTextareaImeAria = { hasListbox: boolean; activeDescendant?: string }
 export interface JapaneseTextareaImeController {
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -146,6 +146,17 @@ export function JapaneseTextareaIme({
     const typed = currentValue.slice(preloaded.start, preloaded.end)
     if (!convertible(typed)) return
     const next = imeInput(currentValue, preloaded.end, typed, undefined)
+    if (preloaded.commit) {
+      const kana = finish(next.value.slice(preloaded.start, next.caret))
+      const committedValue = next.value.slice(0, preloaded.start) + kana + next.value.slice(next.caret)
+      const committedCaret = preloaded.start + kana.length
+      pending.current = undefined
+      setComposition(undefined)
+      if (committedValue !== currentValue) {
+        currentUpdate(committedValue, committedCaret)
+      }
+      return
+    }
     pending.current = next.pending
     setComposition({ start: preloaded.start, end: next.caret })
     if (next.value !== currentValue) {
