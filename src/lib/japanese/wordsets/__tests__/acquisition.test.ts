@@ -15,6 +15,7 @@ import {
 import { validateWordset } from "../validation"
 import { downloadWordset, downloadWordsetWithEnvelope } from "../transport"
 import type { AcquisitionState, StoredWordsetEnvelope, WordsetEvent, WordsetFetch, WordsetStorage } from "../contracts"
+import { defaultWordsetDecoder, type WordsetDecoder } from "../worker-client"
 import { fixtureChecksum, fixtureManifest } from "@/test/wordset-fixture"
 import type { WordSets } from "@/types/api"
 
@@ -29,6 +30,14 @@ const deferred = <T,>() => {
   let reject!: (reason: unknown) => void
   const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
   return { promise, resolve, reject }
+}
+const memoryStorage = (): WordsetStorage => {
+  const entries = new Map<string, unknown>()
+  return {
+    read: async lang => entries.get(lang),
+    write: async (lang, data) => { entries.set(lang, data) },
+    remove: async lang => { entries.delete(lang) },
+  }
 }
 function harness(mobile = true, cached?: unknown, saveData = false) {
   const entries = new Map<string, unknown>(cached ? [["en", cached]] : [])
@@ -190,61 +199,1168 @@ describe("acquisition lifecycle", () => {
     expect(fullTierHarness.service.state("en").status).toBe("awaiting-consent")
     expect(fullTierHarness.fetcher).not.toHaveBeenCalled()
   })
-  test("confirms only after validation, transaction completion and read-back", async () => {
-    const h = harness()
+  test.each([true, false])("cold acquire on mobile=%s resolves before deferred storage.write finishes and confirms on commit", async mobile => {
+    const h = harness(mobile)
     const commit = deferred<void>()
-    h.storage.write = mock(async (lang, data) => { await commit.promise; h.entries.set(lang, data) })
-    const persisting = deferred<void>()
-    h.service.subscribe(state => { if (state.status === "persisting") persisting.resolve() })
-    const pending = h.service.acquire("en", { consent: true })
-    await persisting.promise
-    expect(h.service.state("en").status).toBe("persisting")
+    const writeStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await commit.promise
+      h.entries.set(lang, data)
+    })
+    const durable = deferred<void>()
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
+
+    const acquired = await h.service.acquire("en", { consent: true })
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+
+    await writeStarted.promise
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+
     commit.resolve()
-    expect(await pending).toMatchObject(dataset())
+    await durable.promise
     expect(h.storage.read).toHaveBeenCalledTimes(2)
     expect(h.confirmation).toHaveBeenCalledWith("en", true)
-    expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "durable" })
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
   })
-  test.each([true, false])("storage failure respects mobile=%s policy", async mobile => {
+  test.each([false, true])("deferred background persist reads back before confirming and preserves memory on omitted write (mobile=%p)", async mobile => {
     const h = harness(mobile)
-    h.storage.write = async () => { throw new Error("quota") }
-    const pending = h.service.acquire("en", { consent: true })
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async () => {})
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    const event = await diagnostic.promise
+    expect(event).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test.each([false, true])("deferred background persist detects altered bytes on read-back and preserves memory without confirming (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    const event = await diagnostic.promise
+    expect(event).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test.each([false, true])("deferred background persist detects altered tier on read-back and preserves memory without confirming (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    const settled = deferred<"diagnostic" | "durable">()
+    let diagnosticEvent: WordsetEvent | null = null
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") settled.resolve("durable")
+    })
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") {
+        diagnosticEvent = event
+        settled.resolve("diagnostic")
+      }
+    })
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      h.entries.set(lang, { ...env, tier: env.tier === "full" ? "mobile" : "full" })
+    })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    expect(await settled.promise).toBe("diagnostic")
+    expect(diagnosticEvent).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(await h.service.readCache("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
     if (mobile) {
-      await expect(pending).rejects.toMatchObject({ kind: "storage" })
-      expect(h.service.state("en").status).toBe("failed")
+      await expect(h.service.acquire("en", { tier: "full" })).rejects.toThrow(ConsentRequired)
+      await expect(h.service.acquire("en", { verifyCache: true, tier: "full" })).rejects.toThrow(ConsentRequired)
       expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
-    } else {
-      expect(await pending).toMatchObject(dataset())
-      expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "memory", warning: { kind: "storage" } })
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
     }
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
   })
-  test("read-back failure cannot confirm or enable words", async () => {
-    const h = harness()
-    h.storage.write = async () => {}
-    await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
-    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+  test("mobile acquire for full tier without consent or verifyCache requires confirmation instead of returning in-memory mobile wordset after write failure", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async () => { throw Object.assign(new Error("QuotaExceededError"), { name: "QuotaExceededError" }) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const fetcher = mock<WordsetFetch>(async () => response(starter))
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+    const diagnostic = deferred<WordsetEvent>()
+    service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await diagnostic.promise).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+
+    await expect(service.acquire("en", { tier: "full" })).rejects.toBeInstanceOf(ConsentRequired)
+    expect(service.state("en")).toEqual({ lang: "en", status: "awaiting-consent" })
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await service.acquire("en", { tier: "mobile" })).toMatchObject(starter)
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
-  test("read-back rejects an older asset even when its numeric version matches", async () => {
-    const h = harness()
-    h.storage.write = async (lang, data) => { h.entries.set(lang, { ...data, assetChecksum: "0".repeat(64) }) }
-    await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
+  test("mobile acquire for full tier without consent requires confirmation after persisting mobile wordset", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => { entries.set(lang, value) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const fetcher = mock<WordsetFetch>(async input =>
+      String(input).includes(manifest.datasets.en.mobile!.checksum) ? response(starter) : response(full),
+    )
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+    const durable = deferred<AcquisitionState>()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve(state)
+    })
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await durable.promise).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(confirmation).toHaveBeenCalledWith("en", true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    await expect(service.acquire("en", { tier: "full" })).rejects.toBeInstanceOf(ConsentRequired)
+    expect(service.state("en")).toEqual({ lang: "en", status: "awaiting-consent" })
+    await expect(service.acquire("en", { verifyCache: true, tier: "full" })).rejects.toBeInstanceOf(ConsentRequired)
+    expect(service.state("en")).toEqual({ lang: "en", status: "awaiting-consent" })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await service.acquire("en", { tier: "mobile" })).toMatchObject(starter)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    expect(await service.acquire("en", { tier: "full", consent: true })).toMatchObject(full)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toMatchObject(full)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+  test("concurrent mobile acquire for full tier without consent requires confirmation without downloading full tier", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => { entries.set(lang, value) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const mobileFetchStarted = deferred<void>()
+    const mobileResponseGate = deferred<Response>()
+    const requestedUrls: string[] = []
+    const fetcher = mock<WordsetFetch>(async input => {
+      const url = String(input)
+      requestedUrls.push(url)
+      if (url.includes(manifest.datasets.en.mobile!.checksum)) {
+        mobileFetchStarted.resolve()
+        return mobileResponseGate.promise
+      }
+      return response(full)
+    })
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+
+    const mobilePending = service.acquire("en")
+    await mobileFetchStarted.promise
+
+    // A concurrent default-tier caller for the same normalized language shares the in-flight mobile download.
+    const sharedMobilePending = service.acquire("ja")
+
+    // A concurrent full-tier request without consent must NOT share the mobile operation or download full tier.
+    const fullPending = service.acquire("en", { tier: "full" })
+    const fullOutcome = fullPending.then(
+      value => ({ status: "fulfilled" as const, value }),
+      reason => ({ status: "rejected" as const, reason }),
+    )
+
+    // Resolve the mobile download so a buggy shared operation resolves fullPending with starter instead of hanging.
+    mobileResponseGate.resolve(response(starter))
+
+    expect(await mobilePending).toMatchObject(starter)
+    expect(await sharedMobilePending).toMatchObject(starter)
+    const outcome = await fullOutcome
+    expect(outcome.status).toBe("rejected")
+    if (outcome.status === "rejected") {
+      expect(outcome.reason).toBeInstanceOf(ConsentRequired)
+    }
+    expect(requestedUrls).toEqual([manifest.datasets.en.mobile!.url])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+  test("concurrent consented full-tier acquire does not receive in-flight mobile wordset and is not downgraded when mobile completes later", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => { entries.set(lang, value) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const mobileFetchStarted = deferred<void>()
+    const mobileResponseGate = deferred<Response>()
+    const requestedUrls: string[] = []
+    const fetcher = mock<WordsetFetch>(async input => {
+      const url = String(input)
+      requestedUrls.push(url)
+      if (url.includes(manifest.datasets.en.mobile!.checksum)) {
+        mobileFetchStarted.resolve()
+        return mobileResponseGate.promise
+      }
+      return response(full)
+    })
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+
+    const mobilePending = service.acquire("en")
+    await mobileFetchStarted.promise
+
+    // Consented full-tier request runs its own operation while mobile is still in flight.
+    const fullPending = service.acquire("en", { tier: "full", consent: true })
+    const fullCompletedBeforeMobile = await Promise.race([
+      fullPending.then(() => true),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(false), 50)),
+    ])
+    if (!fullCompletedBeforeMobile) {
+      mobileResponseGate.resolve(response(starter))
+    }
+    expect(fullCompletedBeforeMobile).toBe(true)
+    expect(await fullPending).toMatchObject(full)
+    expect(requestedUrls).toEqual([manifest.datasets.en.mobile!.url, manifest.datasets.en.url])
+
+    // When the slower mobile download finishes afterward, it must not downgrade memory or storage back to mobile.
+    mobileResponseGate.resolve(response(starter))
+    expect(await mobilePending).toMatchObject(full)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+  test("mobile download completing while consented full-tier write is in flight preserves full tier in memory and storage", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const fullWriteStarted = deferred<void>()
+    const releaseFullWrite = deferred<void>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => {
+        if ((value as StoredWordsetEnvelope).tier === "full") {
+          fullWriteStarted.resolve()
+          await releaseFullWrite.promise
+        }
+        entries.set(lang, value)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const mobileFetchStarted = deferred<void>()
+    const mobileResponseGate = deferred<Response>()
+    const fetcher = mock<WordsetFetch>(async input => {
+      const url = String(input)
+      if (url.includes(manifest.datasets.en.mobile!.checksum)) {
+        mobileFetchStarted.resolve()
+        return mobileResponseGate.promise
+      }
+      return response(full)
+    })
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+
+    const mobilePending = service.acquire("en")
+    await mobileFetchStarted.promise
+
+    // Consented full-tier acquire reaches storage.write and blocks there.
+    const fullPending = service.acquire("en", { tier: "full", consent: true })
+    await fullWriteStarted.promise
+    expect(service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    // Mobile download finishes while the full-tier write is still blocked.
+    mobileResponseGate.resolve(response(starter))
+    await mobilePending
+    expect(service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    // Unblock full-tier write and let any queued background tasks settle.
+    releaseFullWrite.resolve()
+    expect(await fullPending).toMatchObject(full)
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    // Both memory and storage must retain the consented full tier.
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(confirmation).toHaveBeenCalledWith("en", true)
+    expect(await service.acquire("en")).toMatchObject(full)
+    expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
+    expect(await service.readCache("en")).toMatchObject(full)
+    const stored = entries.get("en") as StoredWordsetEnvelope
+    expect(stored.tier).toBe("full")
+    expect(stored.assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect(storage.write).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+  test("deferred background persist detects stripped tier on read-back and subsequent verifyCache does not confirm even with matching starter manifest checksum", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        const { tier: _stripped, ...withoutTier } = data as StoredWordsetEnvelope
+        entries.set(lang, withoutTier)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const fetcher = mock<WordsetFetch>(async () => response(starter))
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+    const settled = deferred<"diagnostic" | "durable">()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") settled.resolve("durable")
+    })
+    service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") settled.resolve("diagnostic")
+    })
+
+    expect(await service.acquire("en")).toMatchObject(starter)
+    expect(await settled.promise).toBe("diagnostic")
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(await service.acquire("en", { verifyCache: true })).toMatchObject(starter)
+    expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+  test.each([false, true])("deferred background persist confirms only after background read-back succeeds (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    const readBackStarted = deferred<void>()
+    const readBackGate = deferred<unknown>()
+    let readCalls = 0
+    h.storage.read = mock(async lang => {
+      readCalls += 1
+      if (readCalls === 1) return h.entries.get(lang)
+      readBackStarted.resolve()
+      return readBackGate.promise
+    })
+    const durable = deferred<void>()
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    await readBackStarted.promise
+    expect(readCalls).toBe(2)
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    readBackGate.resolve(h.entries.get("en"))
+    await durable.promise
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+  test.each([true, false])("public empty readCache immediately after cold acquire on mobile=%s preserves memory and completes deferred write without re-downloading", async mobile => {
+    const h = harness(mobile)
+    const commit = deferred<void>()
+    const writeStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await commit.promise
+      h.entries.set(lang, data)
+    })
+    const durable = deferred<void>()
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
+
+    const acquired = await h.service.acquire("en", { consent: true })
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    // Interleave a public empty readCache before the deferred write has started.
+    expect(await h.service.readCache("en")).toBeNull()
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+    // The deferred write must still run rather than being cancelled by a generation bump.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    await writeStarted.promise
+
+    // Interleaving another empty readCache while storage.write is in flight must also preserve generation.
+    expect(await h.service.readCache("en")).toBeNull()
+
+    commit.resolve()
+    await durable.promise
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(await h.service.readCache("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test.each([true, false])("cancelled prime while deferred acquire write is pending on mobile=%s completes and confirms the deferred write", async mobile => {
+    const h = harness(mobile)
+    const commit = deferred<void>()
+    const writeStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await commit.promise
+      h.entries.set(lang, data)
+    })
+
+    const acquired = await h.service.acquire("en", { consent: true })
+    expect(acquired).toMatchObject(dataset(1))
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    // Prime called with an already-aborted signal before the deferred write starts
+    // must not increment writeGenerations or invalidate the pending deferred write.
+    const alreadyAborted = new AbortController()
+    alreadyAborted.abort()
+    await expect(h.service.prime("en", dataset(2), alreadyAborted.signal)).rejects.toMatchObject({ name: "AbortError" })
+
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    await writeStarted.promise
+
+    // Prime queued while the deferred write is in flight and aborted before it runs
+    // must also leave the deferred write's generation intact so it confirms persistence.
+    const queuedAbort = new AbortController()
+    const queuedPrime = h.service.prime("en", dataset(3), queuedAbort.signal)
+    queuedAbort.abort()
+
+    commit.resolve()
+    await expect(queuedPrime).rejects.toMatchObject({ name: "AbortError" })
+
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(await h.service.readCache("en")).toMatchObject(dataset(1))
+    expect(await h.service.acquire("en")).toMatchObject(dataset(1))
+  })
+  test.each([true, false])("background storage failure on mobile=%s retains in-memory data, clears confirmation, and emits diagnostic", async mobile => {
+    const h = harness(mobile)
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+    const acquired = await h.service.acquire("en", { consent: true })
+    expect(acquired).toMatchObject(dataset())
+
+    const event = await diagnostic.promise
+    expect(event).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    // Subsequent practice reads continue from in-memory data without re-fetching,
+    // even when verifyCache is requested while the cache remains empty.
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+    expect(h.service.state("en")).toMatchObject({ status: "ready", persistence: "memory", warning: { kind: "storage" } })
+  })
+  test("mobile verifyCache preserves ready in-memory fallback when storage.read rejects without re-downloading", async () => {
+    const h = harness(true)
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    await diagnostic.promise
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+    const readError = new DOMException("read blocked", "InvalidStateError")
+    h.storage.read = mock(async () => { throw readError })
+    const diagnosticsBefore = h.events.filter(event => event.type === "diagnostic").length
+
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    const diagnosticsAfter = h.events.filter(event => event.type === "diagnostic")
+    expect(diagnosticsAfter).toHaveLength(diagnosticsBefore + 1)
+    expect(diagnosticsAfter.at(-1)).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+  })
+  test("mobile verifyCache keeps newer in-memory dataset and does not confirm or restore stale same-tier version after post-write read-back mismatch", async () => {
+    const oldData = dataset(1)
+    const oldChecksum = fixtureChecksum(oldData)
+    const staleEnvelope = createWordsetEnvelope({ ...oldData, assetChecksum: oldChecksum }, undefined, "mobile")
+    const newData = dataset(2)
+    const newChecksum = fixtureChecksum(newData)
+    const newManifest = fixtureManifest(newData)
+
+    const h = harness(true)
+    h.metadata.mockImplementation(async () => response(newManifest))
+    h.fetcher.mockImplementation(async () => response(newData))
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    // Simulate a storage write that fails to replace an older valid same-tier entry.
+    h.storage.write = mock(async lang => {
+      h.entries.set(lang, staleEnvelope)
+    })
+
+    const expectedNew = { ...newData, assetChecksum: newChecksum }
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toEqual(expectedNew)
+
+    await diagnostic.promise
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+
+    // Subsequent cache verification reads the valid older same-tier entry from storage,
+    // but must preserve the newer in-memory copy and never confirm or restore the older version.
+    const verified = await h.service.acquire("en", { verifyCache: true })
+    expect(verified).toEqual(expectedNew)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+    // Subsequent memory-fast and explicit mobile-tier cache checks also preserve the newer copy.
+    expect(await h.service.acquire("en")).toEqual(expectedNew)
+    expect(await h.service.acquire("en", { verifyCache: true, tier: "mobile" })).toEqual(expectedNew)
+    expect(await h.service.readCache("en")).toEqual({ ...oldData, assetChecksum: oldChecksum })
+    expect(await h.service.acquire("en", { verifyCache: true })).toEqual(expectedNew)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test.each([false, true])(
+    "verifyCache preserves in-memory fallback and pending write generation when evicting a corrupt cache entry (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const writeCommit = deferred<void>()
+      const durable = deferred<void>()
+      h.service.subscribe(state => {
+        if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+      })
+      h.storage.write = mock(async (lang, data) => {
+        await writeCommit.promise
+        h.entries.set(lang, data)
+      })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // Inject a corrupt entry in IndexedDB while the deferred background write is still pending.
+      h.entries.set("en", { corrupted: true })
+
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      // Removal is deferred behind the pending write so it cannot race with or delete the upcoming commit.
+      expect(h.storage.remove).not.toHaveBeenCalled()
+      expect(h.events).toContainEqual(
+        expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "validation" }) }),
+      )
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // Next selection (both direct and verifyCache) continues using in-memory data without another download.
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // The pending background write was not invalidated and still commits to durable state,
+      // and the queued removal skips deleting the newly committed valid backup.
+      writeCommit.resolve()
+      await durable.promise
+      expect(h.storage.remove).not.toHaveBeenCalled()
+      expect(h.entries.has("en")).toBe(true)
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+      expect(h.confirmation).toHaveBeenCalledWith("en", true)
+      expect(await h.service.readCache("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
+    "verifyCache preserves in-memory fallback after background write failure when evicting a corrupt cache entry (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const diagnostic = deferred<WordsetEvent>()
+      h.service.subscribeUpdates(event => {
+        if (event.type === "diagnostic") diagnostic.resolve(event)
+      })
+      h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      await diagnostic.promise
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+      h.entries.set("en", { corrupted: true })
+
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+      // Next selection still works from memory without triggering another download.
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
+    "public empty or corrupt readCache after background write failure preserves in-memory data without re-downloading (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const diagnostic = deferred<WordsetEvent>()
+      h.service.subscribeUpdates(event => {
+        if (event.type === "diagnostic") diagnostic.resolve(event)
+      })
+      h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      await diagnostic.promise
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+      // 1. Interleave a public readCache against an empty cache after the background write has settled.
+      expect(await h.service.readCache("en")).toBeNull()
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // 2. Interleave a public readCache against a corrupt cache entry after the background write has settled.
+      h.entries.set("en", { corrupted: true })
+      expect(await h.service.readCache("en")).toBeNull()
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // 3. Interleave public readCache (empty and corrupt) concurrently while verifyCache is in checking-cache.
+      for (const corrupt of [false, true]) {
+        const readGate = deferred<void>()
+        const verifyReadStarted = deferred<void>()
+        let readCalls = 0
+        const baseRead = h.storage.read
+        h.storage.read = mock(async lang => {
+          readCalls++
+          if (readCalls === 1) {
+            verifyReadStarted.resolve()
+            await readGate.promise
+          }
+          return baseRead(lang)
+        })
+        if (corrupt) h.entries.set("en", { corrupted: true })
+        else h.entries.delete("en")
+
+        const verifying = h.service.acquire("en", { verifyCache: true })
+        await verifyReadStarted.promise
+        expect(h.service.state("en")).toEqual({ lang: "en", status: "checking-cache" })
+
+        expect(await h.service.readCache("en")).toBeNull()
+        readGate.resolve()
+        expect(await verifying).toMatchObject(dataset())
+        h.storage.read = baseRead
+
+        expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        expect(await h.service.acquire("en")).toMatchObject(dataset())
+        expect(h.fetcher).toHaveBeenCalledTimes(1)
+      }
+    },
+  )
+  test.each([false, true])(
+    "corrupt cache eviction coordinates with pending writes so a committed backup is never deleted (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const writeCommit = deferred<void>()
+      const durable = deferred<void>()
+      h.service.subscribe(state => {
+        if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+      })
+      h.storage.write = mock(async (lang, data) => {
+        await writeCommit.promise
+        h.entries.set(lang, data)
+      })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+      // Inject a corrupt entry in IndexedDB while the deferred background write is still pending.
+      h.entries.set("en", { corrupted: true })
+
+      // Interleave the pending write's commit BEFORE corrupt-entry removal runs:
+      // storage.read captures the corrupt entry, then the pending write commits and confirms durable
+      // before readCacheEntry proceeds to handle the validation error.
+      const baseRead = h.storage.read
+      let intercepted = false
+      h.storage.read = mock(async lang => {
+        const value = await baseRead(lang)
+        if (!intercepted && lang === "en") {
+          intercepted = true
+          writeCommit.resolve()
+          await durable.promise
+        }
+        return value
+      })
+
+      expect(await h.service.readCache("en")).toBeNull()
+      // The valid backup committed by the pending write must remain intact and confirmed.
+      expect(h.storage.remove).not.toHaveBeenCalled()
+      expect(h.entries.has("en")).toBe(true)
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+      expect(h.confirmation.mock.calls.at(-1)).toEqual(["en", true])
+      expect(await h.service.readCache("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
+    "corrupt cache eviction queued behind a failing pending write cleans up the corrupt entry (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const writeCommit = deferred<void>()
+      const removeDone = deferred<void>()
+      const storageDiagnostic = deferred<void>()
+      h.service.subscribeUpdates(event => {
+        if (event.type === "diagnostic" && event.error.kind === "storage") storageDiagnostic.resolve()
+      })
+      h.storage.write = mock(async () => {
+        await writeCommit.promise
+        throw new DOMException("quota", "QuotaExceededError")
+      })
+      const baseRemove = h.storage.remove
+      h.storage.remove = mock(async lang => {
+        await baseRemove(lang)
+        removeDone.resolve()
+      })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      h.entries.set("en", { corrupted: true })
+
+      // verifyCache returns in-memory fallback immediately without blocking on the pending write.
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.storage.remove).not.toHaveBeenCalled()
+
+      // When the pending write fails, the queued removal cleans up the corrupt entry.
+      writeCommit.resolve()
+      await storageDiagnostic.promise
+      await removeDone.promise
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    },
+  )
+  test.each([false, true])(
+    "in-flight corrupt cache removal serializes ahead of a concurrent prime write so the new backup survives (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile, { corrupted: true })
+      const removeStarted = deferred<void>()
+      const removeGate = deferred<void>()
+      const baseRemove = h.storage.remove
+      h.storage.remove = mock(async lang => {
+        removeStarted.resolve()
+        await removeGate.promise
+        await baseRemove(lang)
+      })
+
+      const readPromise = h.service.readCache("en")
+      await removeStarted.promise
+
+      // Start prime() while storage.remove is still in flight.
+      const primePromise = h.service.prime("en", dataset(2))
+      // Yield to allow an unserialized prime() to commit before remove finishes.
+      await new Promise(resolve => setTimeout(resolve, 10))
+      removeGate.resolve()
+
+      expect(await readPromise).toBeNull()
+      expect(await primePromise).toMatchObject(dataset(2))
+      // The newly primed backup must still be present and readable in IndexedDB.
+      expect(h.entries.has("en")).toBe(true)
+      expect(await h.service.readCache("en")).toMatchObject(dataset(2))
+    },
+  )
+  test("mobile acquire requiring consent awaits commit and rejects on storage failure without confirming", async () => {
+    const h = harness(true, undefined, true)
+    const writeStarted = deferred<void>()
+    const writeCommit = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await writeCommit.promise
+      h.entries.set(lang, data)
+    })
+
+    let settled = false
+    const pending = h.service.acquire("en", { consent: true }).then(
+      value => { settled = true; return value },
+      error => { settled = true; throw error },
+    )
+    await writeStarted.promise
+    expect(settled).toBe(false)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    writeCommit.reject(new DOMException("quota", "QuotaExceededError"))
+    await expect(pending).rejects.toMatchObject({ kind: "storage" })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.entries.has("en")).toBe(false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+  })
+  test("mobile Save-Data acquire reads back after commit and rejects when write omits saving without confirming", async () => {
+    const h = harness(true, undefined, true)
+    h.storage.write = mock(async () => {})
+    await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
   })
   test.each([
     ["non-object record", () => "corrupt"],
     ["mismatched format", (data: StoredWordsetEnvelope) => ({ ...data, format: "legacy" })],
     ["legacy format on binary bytes", (data: StoredWordsetEnvelope) => ({ ...data, format: LEGACY_STORED_WORDSET_FORMAT })],
     ["mismatched version", (data: StoredWordsetEnvelope) => ({ ...data, version: data.version + 1 })],
+    ["mismatched checksum", (data: StoredWordsetEnvelope) => ({ ...data, assetChecksum: "0".repeat(64) })],
     ["mismatched byte length", (data: StoredWordsetEnvelope) => ({ ...data, bytes: data.bytes.slice(0, data.bytes.byteLength - 1) })],
-    ["same-size corrupt bytes", (data: StoredWordsetEnvelope) => ({ ...data, bytes: new Uint8Array(data.bytes.length) })],
+    ["same-size altered bytes", (data: StoredWordsetEnvelope) => {
+      const altered = new Uint8Array(data.bytes)
+      altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
+      return { ...data, bytes: altered }
+    }],
     ["empty bytes", (data: StoredWordsetEnvelope) => ({ ...data, bytes: new Uint8Array(0) })],
     ["non-Uint8Array bytes", (data: StoredWordsetEnvelope) => ({ ...data, bytes: "not-bytes" })],
-  ] as const)("read-back rejects %s with storage error", async (_label, mutate) => {
-    const h = harness(true)
-    h.storage.write = async (lang, data) => { h.entries.set(lang, mutate(data as StoredWordsetEnvelope)) }
+  ] as const)("mobile Save-Data read-back rejects %s with storage error without confirming", async (_label, mutate) => {
+    const h = harness(true, undefined, true)
+    h.storage.write = mock(async (lang, data) => {
+      h.entries.set(lang, mutate(data as StoredWordsetEnvelope))
+    })
     await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+  })
+  test("mobile full-tier consent acquire reads back after commit and rejects altered bytes without confirming", async () => {
+    const h = harness(true, undefined, false)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[0] = (altered[0]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.acquire("en", { consent: true, tier: "full" })).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "failed", error: { kind: "storage" } })
+  })
+  test("mobile Save-Data acquire confirms only after commit and matching read-back", async () => {
+    const h = harness(true, undefined, true)
+    const readBackGate = deferred<unknown>()
+    let readCalls = 0
+    h.storage.read = mock(async lang => {
+      readCalls += 1
+      if (readCalls === 1) return h.entries.get(lang)
+      return readBackGate.promise
+    })
+
+    let settled = false
+    const pending = h.service.acquire("en", { consent: true }).then(value => {
+      settled = true
+      return value
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(readCalls).toBe(2)
+    expect(settled).toBe(false)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "persisting" })
+
+    readBackGate.resolve(h.entries.get("en"))
+    expect(await pending).toMatchObject(dataset())
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+  test("cold start with Save-Data on mobile issues zero network requests before consent is granted", async () => {
+    const h = harness(true, undefined, true)
+    await expect(h.service.acquire("en")).rejects.toBeInstanceOf(ConsentRequired)
+    expect(h.metadata).not.toHaveBeenCalled()
+    expect(h.fetcher).not.toHaveBeenCalled()
+    expect(h.service.state("en").status).toBe("awaiting-consent")
+  })
+  test.each([false, true])("cold start on mobile=%s without consent requirement fetches manifest in parallel with readCache", async mobile => {
+    const h = harness(mobile, undefined, false)
+    const readGate = deferred<unknown>()
+    const manifestStarted = deferred<void>()
+    h.storage.read = mock(() => readGate.promise)
+    h.metadata.mockImplementation(async () => {
+      manifestStarted.resolve()
+      return response(fixtureManifest(dataset()))
+    })
+
+    const pending = h.service.acquire("en")
+    // Manifest fetch must start before readCache resolves.
+    await manifestStarted.promise
+    expect(h.metadata).toHaveBeenCalledTimes(1)
+    readGate.resolve(undefined)
+    expect(await pending).toMatchObject(dataset())
+    expect(h.metadata).toHaveBeenCalledTimes(1)
+  })
+  test("overlapping writes from acquire and upgradeToFull/update serialize without overwriting newer tiers", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const writeOrder: string[] = []
+    const starterWriteStarted = deferred<void>()
+    const starterWriteGate = deferred<void>()
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        const env = data as StoredWordsetEnvelope
+        writeOrder.push(`start:${env.tier ?? "unknown"}:v${env.version}`)
+        if (env.tier === "mobile") {
+          starterWriteStarted.resolve()
+          await starterWriteGate.promise
+        }
+        entries.set(lang, data)
+        writeOrder.push(`end:${env.tier ?? "unknown"}:v${env.version}`)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => false,
+      confirmation,
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+
+    await service.acquire("en")
+    await starterWriteStarted.promise
+
+    // Trigger full upgrade while the starter write is still in progress.
+    const upgradePromise = service.requestFullTier("en")
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // Full write must not have started while starter write is still in flight.
+    expect(writeOrder).toEqual(["start:mobile:v1"])
+
+    starterWriteGate.resolve()
+    await upgradePromise
+
+    expect(writeOrder).toEqual(["start:mobile:v1", "end:mobile:v1", "start:full:v2", "end:full:v2"])
+    const stored = entries.get("en") as StoredWordsetEnvelope
+    expect(stored.tier).toBe("full")
+    expect(stored.version).toBe(2)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+  test("explicit prime and update await IndexedDB commit and verify read-back on mobile", async () => {
+    const h = harness(true)
+    const primeCommit = deferred<void>()
+    const primeWriteStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      primeWriteStarted.resolve()
+      await primeCommit.promise
+      h.entries.set(lang, data)
+    })
+
+    let primeDone = false
+    const primePending = h.service.prime("en", dataset(1)).then(result => {
+      primeDone = true
+      return result
+    })
+    await primeWriteStarted.promise
+    expect(primeDone).toBe(false)
+    primeCommit.resolve()
+    expect(await primePending).toEqual(dataset(1))
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+
+    const updateCommit = deferred<void>()
+    const updateWriteStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      updateWriteStarted.resolve()
+      await updateCommit.promise
+      h.entries.set(lang, data)
+    })
+
+    let updateDone = false
+    const updatePending = h.service.update("en").then(result => {
+      updateDone = true
+      return result
+    })
+    await updateWriteStarted.promise
+    expect(updateDone).toBe(false)
+    updateCommit.resolve()
+    expect(await updatePending).toMatchObject(dataset(1))
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+  })
+  test.each([false, true])("prime rejects omitted write with storage error without confirming (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    h.storage.write = mock(async () => {})
+    await expect(h.service.prime("en", dataset(1))).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+  })
+  test.each([false, true])("prime rejects altered bytes on read-back with storage error without confirming (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[0] = (altered[0]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.prime("en", dataset(1))).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+  })
+  test.each([false, true])("update rejects omitted write with storage error without confirming or emitting updated (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    h.storage.write = mock(async () => {})
+    await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.events).not.toContainEqual({ type: "updated", lang: "en" })
+  })
+  test.each([false, true])("update rejects altered bytes on read-back with storage error without confirming or emitting updated (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+    await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.events).not.toContainEqual({ type: "updated", lang: "en" })
+  })
+  test.each([false, true])("update rejects altered tier on read-back with storage error without confirming or emitting updated (mobile=%p)", async mobile => {
+    const h = harness(mobile)
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      h.entries.set(lang, { ...env, tier: env.tier === "full" ? "mobile" : "full" })
+    })
+    await expect(h.service.update("en")).rejects.toMatchObject({ kind: "storage" })
+    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.events).not.toContainEqual({ type: "updated", lang: "en" })
   })
   test.each([false, true])("cold acquire on mobile=%s validates downloaded compact payload exactly once", async mobile => {
     const sample = dataset()
@@ -382,21 +1498,29 @@ describe("acquisition lifecycle", () => {
     expect(await second).toMatchObject(dataset())
     expect(h.fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
   })
-  test("cancelling during persistence prevents confirmation and ready", async () => {
+  test("aborting acquire after memory commit does not corrupt active wordset or abort background write", async () => {
     const h = harness()
     const commit = deferred<void>()
     const writing = deferred<void>()
-    h.storage.write = async () => { writing.resolve(); await commit.promise }
+    h.storage.write = mock(async (lang, data) => {
+      writing.resolve()
+      await commit.promise
+      h.entries.set(lang, data)
+    })
+    const durable = deferred<void>()
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
     const controller = new AbortController()
-    const pending = h.service.acquire("en", { consent: true, signal: controller.signal })
-    const outcome = pending.catch(error => error)
+    const acquired = await h.service.acquire("en", { consent: true, signal: controller.signal })
+    expect(acquired).toMatchObject(dataset())
     await writing.promise
     controller.abort()
     commit.resolve()
-    expect(await outcome).toMatchObject({ name: "AbortError" })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(h.service.state("en").status).toBe("awaiting-consent")
-    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    await durable.promise
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
   })
   test("background refresh commits before publishing, and current checksums leave data unchanged", async () => {
     const h = harness(false, dataset())
@@ -528,13 +1652,18 @@ describe("compact binary envelope storage and verification", () => {
       confirmation,
     })
 
+    const durable = deferred<void>()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
     const parseSpy = mock(JSON.parse)
     const originalParse = JSON.parse
     JSON.parse = parseSpy as typeof JSON.parse
     try {
       const loaded = await service.acquire("en", { consent: true })
       expect(loaded).toEqual({ ...dataset(2), assetChecksum: manifest.datasets.en.checksum })
-      // JSON.parse runs once for manifest and once for the downloaded payload; mobile verification does NOT parse.
+      await durable.promise
+      // JSON.parse runs once for manifest and once for the downloaded payload; mobile read-back verifies bytes without decoding.
       expect(parseSpy).toHaveBeenCalledTimes(2)
     } finally {
       JSON.parse = originalParse
@@ -550,17 +1679,8 @@ describe("compact binary envelope storage and verification", () => {
       version: 2,
       assetChecksum: manifest.datasets.en.checksum,
     })
+    expect(storage.read).toHaveBeenCalledTimes(2)
     expect(confirmation).toHaveBeenCalledWith("en", true)
-  })
-
-  test("mobile verification rejects byte-length mismatch without decoding word objects", async () => {
-    const h = harness(true)
-    h.storage.write = async (lang, data) => {
-      const env = data as StoredWordsetEnvelope
-      h.entries.set(lang, { ...env, bytes: env.bytes.slice(0, env.bytes.byteLength - 1) })
-    }
-    await expect(h.service.acquire("en", { consent: true })).rejects.toMatchObject({ kind: "storage" })
-    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
   })
 
   test("mobile verification accepts equal byte buffers across all 4-byte remainders and aligned/unaligned subarray views", async () => {
@@ -922,9 +2042,9 @@ describe("compact binary envelope storage and verification", () => {
       })
       expect(percents).toEqual(Array.from({ length: 99 }, (_, index) => index + 1))
 
-      // Non-downloading lifecycle transitions remain intact.
+      // Non-downloading lifecycle transitions remain intact (ready in memory without blocking persisting state).
       const nonDownloadingStatuses = h.states.filter(s => s.status !== "downloading").map(s => s.status)
-      expect(nonDownloadingStatuses).toEqual(["checking-cache", "persisting", "ready"])
+      expect(nonDownloadingStatuses).toEqual(["checking-cache", "ready"])
     },
   )
 })
@@ -982,9 +2102,15 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
       if (event.type === "tier-upgraded") updated.resolve()
     })
 
-    // Cold desktop acquire downloads and persists the starter tier only, with zero full-tier fetches.
+    // Cold desktop acquire resolves starter tier immediately without waiting for IndexedDB, then persists in background.
+    const starterDurable = deferred<void>()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
     const acquired = await service.acquire("en")
     expect(acquired).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+    await starterDurable.promise
     expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
     expect(storage.write).toHaveBeenCalledTimes(1)
     expect(requests).toEqual([
@@ -1111,8 +2237,13 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
       if (event.type === "diagnostic") diagnostic.resolve(event)
     })
 
+    const starterDurable = deferred<void>()
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
     const acquired = await service.acquire("en")
     expect(acquired).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    await starterDurable.promise
 
     await service.requestFullTier("en")
     const diagEvent = await diagnostic.promise
@@ -1169,7 +2300,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     const fullUrls: string[] = []
     let deployed = false
     const service = new WordsetAcquisition({
-      storage: { read: async () => undefined, write: async () => {}, remove: async () => {} },
+      storage: memoryStorage(),
       mobile: () => false,
       confirmation: () => {},
       fullTierRetryDelays: [0, 0],
@@ -1201,7 +2332,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     let manifestFetches = 0
     let fullAttempts = 0
     const service = new WordsetAcquisition({
-      storage: { read: async () => undefined, write: async () => {}, remove: async () => {} },
+      storage: memoryStorage(),
       mobile: () => false,
       confirmation: () => {},
       fullTierRetryDelays: [0],
@@ -1240,7 +2371,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     const diagnostics: WordsetEvent[] = []
     let fullAttempts = 0
     const service = new WordsetAcquisition({
-      storage: { read: async () => undefined, write: async () => {}, remove: async () => {} },
+      storage: memoryStorage(),
       mobile: () => false,
       confirmation: () => {},
       fullTierRetryDelays: [0, 0],
@@ -1271,7 +2402,7 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     let failFull = true
     let fullAttempts = 0
     const service = new WordsetAcquisition({
-      storage: { read: async () => undefined, write: async () => {}, remove: async () => {} },
+      storage: memoryStorage(),
       mobile: () => false,
       confirmation: () => {},
       fullTierRetryDelays: [20],
@@ -1335,6 +2466,378 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
   })
 
+  test("background full-tier upgrade keeps the full tier in memory without confirming when write omits saving", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const events: WordsetEvent[] = []
+    const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+    const starterDurable = deferred<void>()
+    const upgraded = deferred<void>()
+    let omitFullWrite = false
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: mock(async lang => entries.get(lang)),
+        write: mock(async (lang, data) => {
+          if (omitFullWrite) return
+          entries.set(lang, data)
+        }),
+        remove: mock(async lang => { entries.delete(lang) }),
+      },
+      mobile: () => false,
+      confirmation,
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+    service.subscribeUpdates(event => {
+      events.push(event)
+      if (event.type === "tier-upgraded") upgraded.resolve()
+    })
+
+    await service.acquire("en")
+    await starterDurable.promise
+    confirmation.mockClear()
+
+    omitFullWrite = true
+    void service.requestFullTier("en")
+    await upgraded.promise
+
+    expect(events).toContainEqual(expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "storage" }) }))
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(confirmation).toHaveBeenCalledWith("en", false)
+    expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await service.acquire("en")).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
+    expect(await service.acquire("en", { verifyCache: true })).toEqual({ ...full, assetChecksum: manifest.datasets.en.checksum })
+  })
+
+  test("verifyCache keeps in-memory full tier and does not confirm stale starter cache after full-tier persistence fails", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const requests: string[] = []
+    const events: WordsetEvent[] = []
+    const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+    const starterDurable = deferred<void>()
+    const upgraded = deferred<void>()
+    let failFullWrite = false
+
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        if (failFullWrite) throw new DOMException("quota", "QuotaExceededError")
+        entries.set(lang, data)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => false,
+      confirmation,
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+    service.subscribeUpdates(event => {
+      events.push(event)
+      if (event.type === "tier-upgraded") upgraded.resolve()
+    })
+
+    // 1. Cold desktop acquire persists the starter tier durably in IndexedDB.
+    const initial = await service.acquire("en")
+    expect(initial).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+    expect(confirmation).toHaveBeenCalledWith("en", true)
+
+    // 2. Full-tier upgrade downloads full data, but IndexedDB rejects the write, leaving starter stored.
+    failFullWrite = true
+    await service.requestFullTier("en")
+    await upgraded.promise
+
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    expect(service.state("en")).toMatchObject({
+      lang: "en",
+      status: "ready",
+      persistence: "memory",
+      warning: { kind: "storage" },
+    })
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+    expect(events).toContainEqual(expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "storage" }) }))
+
+    // 3. Cache verification sees the inferior starter entry in IndexedDB and must preserve the in-memory full tier.
+    confirmation.mockClear()
+    const requestsBeforeVerify = requests.length
+    const readsBeforeVerify = (storage.read as ReturnType<typeof mock>).mock.calls.length
+
+    const verified = await service.acquire("en", { verifyCache: true })
+    expect(verified).toEqual(expectedFull)
+    expect((storage.read as ReturnType<typeof mock>).mock.calls.length).toBeGreaterThan(readsBeforeVerify)
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(service.state("en")).toMatchObject({
+      lang: "en",
+      status: "ready",
+      persistence: "memory",
+      warning: { kind: "storage" },
+    })
+
+    // 4. Subsequent acquires (both memory-fast and verifyCache with tier: "full") keep the full tier without re-downloading.
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toEqual(expectedFull)
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(requests.length).toBe(requestsBeforeVerify)
+
+    // 5. Public readCache does not downgrade the tracked in-memory full tier either.
+    expect(await service.readCache("en")).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toEqual(expectedFull)
+    expect(confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(requests.length).toBe(requestsBeforeVerify)
+  })
+
+  test("verifyCache preserves full tier when full upgrade commits while starter envelope is still decoding", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const requests: string[] = []
+    const starterDurable = deferred<void>()
+    const starterDecodeStarted = deferred<void>()
+    const releaseStarterDecode = deferred<void>()
+    let pauseStarterDecode = false
+
+    const decoder: WordsetDecoder = {
+      decodeEnvelope: async (envelope, signal) => {
+        if (pauseStarterDecode && envelope.tier === "mobile") {
+          pauseStarterDecode = false
+          starterDecodeStarted.resolve()
+          await releaseStarterDecode.promise
+        }
+        return defaultWordsetDecoder.decodeEnvelope(envelope, signal)
+      },
+      decodeDownloadedBytes: (bytes, metadata, signal) =>
+        defaultWordsetDecoder.decodeDownloadedBytes(bytes, metadata, signal),
+    }
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => { entries.set(lang, data) },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      confirmation: () => {},
+      decoder,
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+
+    // 1. Cold desktop acquire persists starter durably in IndexedDB.
+    const initial = await service.acquire("en")
+    expect(initial).toEqual({ ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum })
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 2. Start cache verification and pause while decoding the starter envelope.
+    pauseStarterDecode = true
+    const verifyPromise = service.acquire("en", { verifyCache: true })
+    await starterDecodeStarted.promise
+
+    // 3. Interleave full-tier upgrade and commit it durably before starter decode finishes.
+    await service.requestFullTier("en")
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(manifest.datasets.en.checksum)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+
+    // 4. Resume the stale starter decode; verifyCache must preserve the committed full tier in memory and return it.
+    const requestsBeforeRelease = requests.length
+    releaseStarterDecode.resolve()
+    const verified = await verifyPromise
+
+    expect(verified).toEqual(expectedFull)
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect(requests.length).toBe(requestsBeforeRelease)
+  })
+
+  test("explicit full-tier acquire during in-flight full upgrade write returns full data instead of starter", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const requests: string[] = []
+    const starterDurable = deferred<void>()
+    const fullWriteStarted = deferred<void>()
+    const releaseFullWrite = deferred<void>()
+    const upgraded = deferred<void>()
+
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, data) => {
+        const env = data as StoredWordsetEnvelope
+        if (env.tier === "full") {
+          fullWriteStarted.resolve()
+          await releaseFullWrite.promise
+        }
+        entries.set(lang, data)
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => false,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        requests.push(url)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+    service.subscribeUpdates(event => {
+      if (event.type === "tier-upgraded") upgraded.resolve()
+    })
+
+    // 1. Cold desktop acquire persists starter durably in IndexedDB.
+    const expectedStarter = { ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum }
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    expect(await service.acquire("en")).toEqual(expectedStarter)
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 2. Start full-tier upgrade and block its IndexedDB write while starter is still in storage.
+    const upgradePromise = service.requestFullTier("en")
+    await fullWriteStarted.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 3. Explicit full-tier acquire during the blocked write must return full data (never starter).
+    const requestsBeforeAcquire = requests.length
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+    expect(await service.acquire("en", { tier: "full", verifyCache: true })).toEqual(expectedFull)
+    expect(requests.length).toBe(requestsBeforeAcquire)
+
+    // 4. Unblock the full-tier write and verify durable commit.
+    releaseFullWrite.resolve()
+    await upgradePromise
+    await upgraded.promise
+
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+  })
+
+  test("public readCache while consented full-tier verification is pending never causes a full request to receive mobile data", async () => {
+    const starter = starterDataset()
+    const full = fullDataset()
+    const manifest = fixtureManifest(full, starter)
+    const expectedStarter = { ...starter, assetChecksum: manifest.datasets.en.mobile!.checksum }
+    const expectedFull = { ...full, assetChecksum: manifest.datasets.en.checksum }
+    const entries = new Map<string, unknown>()
+    const starterDurable = deferred<void>()
+    const verifyReadBlocked = deferred<void>()
+    const releaseVerifyRead = deferred<void>()
+    let blockNextReadForVerify = false
+
+    const storage: WordsetStorage = {
+      read: mock(async lang => {
+        if (blockNextReadForVerify) {
+          blockNextReadForVerify = false
+          verifyReadBlocked.resolve()
+          await releaseVerifyRead.promise
+        }
+        return entries.get(lang)
+      }),
+      write: mock(async (lang, data) => {
+        entries.set(lang, data)
+        if ((data as StoredWordsetEnvelope).tier === "full") {
+          blockNextReadForVerify = true
+        }
+      }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+
+    const service = new WordsetAcquisition({
+      storage,
+      mobile: () => true,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return response(manifest)
+        if (url === manifest.datasets.en.mobile!.url) return response(starter)
+        if (url === manifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") starterDurable.resolve()
+    })
+
+    // 1. Mobile acquire loads starter tier into memory and persists it durably.
+    expect(await service.acquire("en")).toEqual(expectedStarter)
+    await starterDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("mobile")
+
+    // 2. Consented full-tier acquire finishes storage.write but blocks on verification read-back.
+    const fullAcquire = service.acquire("en", { consent: true, tier: "full" })
+    await verifyReadBlocked.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+
+    // 3. Public readCache reads the written full envelope while memory still holds mobile data.
+    expect(await service.readCache("en")).toEqual(expectedFull)
+
+    // 4. Subsequent full-tier requests must never receive the in-memory mobile dataset.
+    const concurrentConsentedFull = service.acquire("en", { consent: true, tier: "full" })
+    const raceResult = await Promise.race([
+      concurrentConsentedFull.then(data => ({ settled: true as const, data })),
+      new Promise<{ settled: false }>(resolve => setTimeout(() => resolve({ settled: false }), 10)),
+    ])
+    expect(raceResult).toEqual({ settled: false })
+
+    const unconsentedFull = await service.acquire("en", { tier: "full" })
+    expect(unconsentedFull).toEqual(expectedFull)
+
+    // 5. Release verification and confirm the consented full-tier acquire completes with full data.
+    releaseVerifyRead.resolve()
+    expect(await fullAcquire).toEqual(expectedFull)
+    expect(await concurrentConsentedFull).toEqual(expectedFull)
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+
   test("desktop revalidate compares against the cached starter tier without silently upgrading to full", async () => {
     const starter = starterDataset()
     const starterV2 = starterDataset(2)
@@ -1389,6 +2892,166 @@ describe("desktop starter-tier bootstrap and background full upgrade", () => {
     const countBefore = requests.length
     await service.revalidate("en", { ...full, assetChecksum: manifest.datasets.en.checksum })
     expect(requests.slice(countBefore)).toEqual(["/wordsets/manifest.json"])
+  })
+
+  test("delayed mobile revalidation finishing after full-tier upgrade does not overwrite full data in memory or storage", async () => {
+    const starter = starterDataset(1)
+    const starterV2 = starterDataset(2)
+    const full = fullDataset()
+    const initialManifest = fixtureManifest(full, starter)
+    const updatedManifest = fixtureManifest(full, starterV2)
+    const starterEnvelope = createWordsetEnvelope(
+      { ...starter, assetChecksum: initialManifest.datasets.en.mobile!.checksum },
+      undefined,
+      "mobile",
+    )
+    const expectedFull = { ...full, assetChecksum: updatedManifest.datasets.en.checksum }
+    const entries = new Map<string, unknown>([["en", starterEnvelope]])
+    const mobileRevalStarted = deferred<void>()
+    const releaseMobileReval = deferred<void>()
+    const fullDurable = deferred<void>()
+    const events: string[] = []
+    let fullWriteSeen = false
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => {
+          entries.set(lang, data)
+          if ((data as StoredWordsetEnvelope).tier === "full") {
+            fullWriteSeen = true
+          }
+        },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) return response(updatedManifest)
+        if (url === updatedManifest.datasets.en.mobile!.url) {
+          mobileRevalStarted.resolve()
+          await releaseMobileReval.promise
+          return response(starterV2)
+        }
+        if (url === updatedManifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (fullWriteSeen && state.status === "ready" && state.persistence === "durable") {
+        fullDurable.resolve()
+      }
+    })
+    service.subscribeUpdates(event => {
+      events.push(event.type)
+    })
+
+    // 1. Warm cache hit loads starter v1 and starts background mobile revalidation for starter v2.
+    const cached = await service.acquire("en")
+    expect(cached).toEqual({ ...starter, assetChecksum: initialManifest.datasets.en.mobile!.checksum })
+    await mobileRevalStarted.promise
+    const inFlightRevalidation = service.revalidate("en", cached)
+
+    // 2. While mobile revalidation is delayed, full-tier upgrade downloads and persists durably.
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+    await fullDurable.promise
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(updatedManifest.datasets.en.checksum)
+
+    // 3. Release the delayed mobile revalidation and await its completion.
+    releaseMobileReval.resolve()
+    await inFlightRevalidation
+
+    // 4. Full-tier data in storage and memory must remain intact, with no stale "updated" event.
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(updatedManifest.datasets.en.checksum)
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+    expect(await service.readCache("en")).toEqual(expectedFull)
+    expect(events).not.toContain("updated")
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+
+  test("queued mobile persistValidated skips writing when full-tier upgrade becomes protected before queue turn", async () => {
+    const starter = starterDataset(1)
+    const starterV2 = starterDataset(2)
+    const full = fullDataset()
+    const initialManifest = fixtureManifest(full, starter)
+    const updatedManifest = fixtureManifest(full, starterV2)
+    const expectedFull = { ...full, assetChecksum: updatedManifest.datasets.en.checksum }
+    const entries = new Map<string, unknown>()
+    const starterWriteStarted = deferred<void>()
+    const releaseStarterWrite = deferred<void>()
+    const fullDurable = deferred<void>()
+    const writtenTiers: Array<string | undefined> = []
+    const events: string[] = []
+    let manifestCall = 0
+    let fullWriteSeen = false
+
+    const service = new WordsetAcquisition({
+      storage: {
+        read: async lang => entries.get(lang),
+        write: async (lang, data) => {
+          const envelope = data as StoredWordsetEnvelope
+          writtenTiers.push(envelope.tier)
+          if (writtenTiers.length === 1) {
+            starterWriteStarted.resolve()
+            await releaseStarterWrite.promise
+          }
+          entries.set(lang, data)
+          if (envelope.tier === "full") {
+            fullWriteSeen = true
+          }
+        },
+        remove: async lang => { entries.delete(lang) },
+      },
+      mobile: () => false,
+      confirmation: () => {},
+      fetch: async input => {
+        const url = String(input)
+        if (url.endsWith("manifest.json")) {
+          manifestCall++
+          return response(manifestCall === 1 ? initialManifest : updatedManifest)
+        }
+        if (url === initialManifest.datasets.en.mobile!.url) return response(starter)
+        if (url === updatedManifest.datasets.en.mobile!.url) return response(starterV2)
+        if (url === updatedManifest.datasets.en.url) return response(full)
+        throw new Error(`Unexpected URL: ${url}`)
+      },
+    })
+    service.subscribe(state => {
+      if (fullWriteSeen && state.status === "ready" && state.persistence === "durable") {
+        fullDurable.resolve()
+      }
+    })
+    service.subscribeUpdates(event => {
+      events.push(event.type)
+    })
+
+    // 1. Cold acquire loads starter v1 into memory and blocks the write queue on its background persist.
+    const acquiredStarter = await service.acquire("en")
+    await starterWriteStarted.promise
+
+    // 2. Mobile revalidation downloads starter v2 and queues its persistValidated behind the blocked write.
+    const revalidation = service.revalidate("en", acquiredStarter)
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    // 3. Before the blocked write releases, full-tier acquire updates memory/tier to full and queues its write.
+    expect(await service.acquire("en", { tier: "full" })).toEqual(expectedFull)
+
+    // 4. Release the blocked write; the queued mobile persistValidated must skip and full must commit durably.
+    releaseStarterWrite.resolve()
+    await revalidation
+    await fullDurable.promise
+
+    expect(writtenTiers).toEqual(["mobile", "full"])
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect((entries.get("en") as StoredWordsetEnvelope).assetChecksum).toBe(updatedManifest.datasets.en.checksum)
+    expect(await service.acquire("en")).toEqual(expectedFull)
+    expect(await service.readCache("en")).toEqual(expectedFull)
+    expect(events).not.toContain("updated")
+    expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
   })
 
   test("mobile parity: mobile requires consent, verifies persistence, and never upgrades to full tier", async () => {

@@ -127,7 +127,7 @@ export const useMobileWordset = (lang: Language, acquisition: WordsetAcquisition
     }, [datasetLang])
 
     const awaitingConsent = isMobile && desiredType === "words" && (mobileConfirmOpen || currentState.status === "awaiting-consent")
-    const busy = !dismissed && ["checking-cache", "downloading", "persisting"].includes(currentState.status)
+    const busy = !dismissed && (currentState.status === "checking-cache" || currentState.status === "downloading" || currentState.status === "persisting")
     const downloadProgress = !dismissed && currentState.status === "downloading" && currentState.total
         ? Math.min(99, Math.floor(currentState.received / currentState.total * 100))
         : !dismissed && currentState.status === "persisting" ? 99 : null

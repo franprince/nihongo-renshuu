@@ -135,7 +135,7 @@ describe("mobile Save-Data consent UI", () => {
         expect(result.current.downloadError).toBeNull()
         expect(result.current.mobileConfirmOpen).toBe(false)
         expect(result.current.gameType).toBe("words")
-        expect(h.saved.get("en")).toMatchObject({ format: "compact-bin-v1", version: data.version })
+        await waitFor(() => expect(h.saved.get("en")).toMatchObject({ format: "compact-bin-v1", version: data.version }))
         expect(await h.service.readCache("en")).toMatchObject(data)
     })
     test("cancels a pending download and ignores a late response", async () => {
@@ -173,7 +173,7 @@ describe("mobile Save-Data consent UI", () => {
         expect(result.current.gameType).toBe("characters")
         expect(result.current.wordsetSizeMB).toBe(0)
         await act(async () => { await result.current.confirmWordMode() })
-        expect(h.saved.has("es")).toBe(true)
+        await waitFor(() => expect(h.saved.has("es")).toBe(true))
         expect(h.saved.has("en")).toBe(false)
         expect(result.current.gameType).toBe("words")
     })
@@ -465,5 +465,143 @@ describe("manifest coordination and post-hydration preference reconciliation", (
         expect(openHistory.slice(openHistory.indexOf(true)).every(Boolean)).toBe(true)
         expect(manifestFetch).toHaveBeenCalledTimes(1)
         expect(manifestFetch.mock.calls.every(([, init]) => !init?.signal?.aborted)).toBe(true)
+    })
+
+    test("standard mobile enables words mode immediately while IndexedDB write is deferred, stays playable on write rejection, and does not re-download when re-selecting words", async () => {
+        const manifest = fixtureManifest(data)
+        const saved = new Map<string, unknown>()
+        let resolveWriteStarted!: () => void
+        const writeStarted = new Promise<void>(resolve => { resolveWriteStarted = resolve })
+        let rejectWrite!: (reason: unknown) => void
+        const writeGate = new Promise<void>((_resolve, reject) => {
+            rejectWrite = reject
+        })
+        const fetcher = mock<WordsetFetch>(async () => new Response(JSON.stringify(data)))
+        const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+        const service = new WordsetAcquisition({
+            storage: {
+                read: async lang => saved.get(lang),
+                write: async (lang, value) => {
+                    resolveWriteStarted()
+                    await writeGate
+                    saved.set(lang, value)
+                },
+                remove: async lang => { saved.delete(lang) },
+            },
+            fetch: (input, init) => String(input).endsWith("manifest.json")
+                ? Promise.resolve(new Response(JSON.stringify(manifest)))
+                : fetcher(input, init),
+            mobile: () => true,
+            saveData: () => false,
+            confirmation,
+        })
+
+        const { result } = renderHook(() => useMobileWordset("en", service))
+
+        await waitFor(() => {
+            expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+        })
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.busy).toBe(false)
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.downloadError).toBeNull()
+
+        // Background write failure keeps words mode active and clears storage confirmation.
+        await writeStarted
+        act(() => {
+            rejectWrite(new DOMException("quota", "QuotaExceededError"))
+        })
+        await waitFor(() => {
+            expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.busy).toBe(false)
+        expect(result.current.downloadError).toBeNull()
+        expect(confirmation).toHaveBeenCalledWith("en", false)
+
+        // Re-selecting words runs verifyCache without clearing memory or re-downloading.
+        act(() => result.current.setGameType("characters"))
+        act(() => result.current.setGameType("words"))
+        await new Promise(resolve => setTimeout(resolve, 10))
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(fetcher).toHaveBeenCalledTimes(1)
+    })
+
+    test("re-selecting words on mobile keeps ready state and avoids re-downloading when IndexedDB read rejects with in-memory fallback", async () => {
+        const manifest = fixtureManifest(data)
+        const saved = new Map<string, unknown>()
+        let failRead = false
+        const storageRead = mock(async (lang: string) => {
+            if (failRead) throw new DOMException("read blocked", "InvalidStateError")
+            return saved.get(lang)
+        })
+        const fetcher = mock<WordsetFetch>(async () => new Response(JSON.stringify(data)))
+        const service = new WordsetAcquisition({
+            storage: {
+                read: storageRead,
+                write: async () => { throw new DOMException("quota", "QuotaExceededError") },
+                remove: async lang => { saved.delete(lang) },
+            },
+            fetch: (input, init) => String(input).endsWith("manifest.json")
+                ? Promise.resolve(new Response(JSON.stringify(manifest)))
+                : fetcher(input, init),
+            mobile: () => true,
+            saveData: () => false,
+            confirmation: () => {},
+        })
+
+        const { result } = renderHook(() => useMobileWordset("en", service))
+
+        await waitFor(() => {
+            expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.downloadError).toBeNull()
+        expect(fetcher).toHaveBeenCalledTimes(1)
+
+        // Simulate IndexedDB read rejection when re-selecting words.
+        failRead = true
+        const readsBefore = storageRead.mock.calls.length
+        act(() => result.current.setGameType("characters"))
+        act(() => result.current.setGameType("words"))
+
+        await waitFor(() => expect(storageRead.mock.calls.length).toBeGreaterThan(readsBefore))
+        await waitFor(() => expect(result.current.busy).toBe(false))
+        expect(service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        expect(result.current.gameType).toBe("words")
+        expect(result.current.mobileConfirmOpen).toBe(false)
+        expect(result.current.downloadError).toBeNull()
+        expect(fetcher).toHaveBeenCalledTimes(1)
+    })
+
+    test("Save-Data consent awaits IndexedDB commit and surfaces storage error in modal when write rejects", async () => {
+        const manifest = fixtureManifest(data)
+        const saved = new Map<string, unknown>()
+        const confirmation = mock((_lang: string, _confirmed: boolean) => {})
+        const service = new WordsetAcquisition({
+            storage: {
+                read: async lang => saved.get(lang),
+                write: async () => { throw new DOMException("quota", "QuotaExceededError") },
+                remove: async lang => { saved.delete(lang) },
+            },
+            fetch: input => String(input).endsWith("manifest.json")
+                ? Promise.resolve(new Response(JSON.stringify(manifest)))
+                : Promise.resolve(new Response(JSON.stringify(data))),
+            mobile: () => true,
+            saveData: () => true,
+            confirmation,
+        })
+
+        const { result } = renderHook(() => useMobileWordset("en", service))
+        await waitForConsentModal(result)
+
+        await act(async () => { await result.current.confirmWordMode() })
+        expect(result.current.mobileConfirmOpen).toBe(true)
+        expect(result.current.gameType).toBe("characters")
+        expect(result.current.downloadError).toBe("words.downloadError.storage")
+        expect(confirmation).not.toHaveBeenCalledWith("en", true)
+        expect(saved.size).toBe(0)
     })
 })
