@@ -453,19 +453,33 @@ function ReaderWrapper({ children }: { children: ReactNode }) {
   )
 }
 
-function stubWideMatchMedia(isWide: boolean) {
+function stubWideMatchMedia(initialWide: boolean) {
+  let isWide = initialWide
+  const listeners = new Set<() => void>()
   const mm = ((query: string) => ({
-    matches: query.includes('1024') ? isWide : false,
+    get matches() {
+      return query.includes('1024') ? isWide : false
+    },
     media: query,
     onchange: null,
     addListener: () => {},
     removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_event: string, listener: () => void) => {
+      if (query.includes('1024')) listeners.add(listener)
+    },
+    removeEventListener: (_event: string, listener: () => void) => {
+      if (query.includes('1024')) listeners.delete(listener)
+    },
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia
   vi.stubGlobal('matchMedia', mm)
   window.matchMedia = mm
+  return {
+    setWide(next: boolean) {
+      isWide = next
+      for (const listener of listeners) listener()
+    },
+  }
 }
 
 function stubChainReaderFetch() {
@@ -513,7 +527,7 @@ describe('ReaderApp kanji history navigation', () => {
   })
 
   it('caps kanji history at 20 entries across >20 jumps in ReaderApp KanjiSheet and clears history on close', async () => {
-    stubWideMatchMedia(false)
+    const viewport = stubWideMatchMedia(false)
     window.history.replaceState(null, '', `/analyzer?q=${encodeURIComponent('一本')}`)
 
     render(<ReaderApp title="Reader" />, { wrapper: ReaderWrapper })
@@ -544,15 +558,19 @@ describe('ReaderApp kanji history navigation', () => {
     expect(screen.getByRole('dialog', { name: `Kanji ${KANJI_CHAIN[2]}` })).toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
 
-    // Jump again, then close the sheet: reopening must start with an empty history.
+    // Jump again, then close the sheet: verify closeKanji itself cleared history without invoking selectKanji/openKanji.
     fireEvent.click(await within(dialog).findByRole('button', { name: KANJI_CHAIN[3]! }))
     expect(within(dialog).getByRole('button', { name: `Back to ${KANJI_CHAIN[2]}` })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '一 chain-0' }))
-    const reopenedDialog = await screen.findByRole('dialog', { name: 'Kanji 一' })
-    expect(within(reopenedDialog).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
+    // Switching to a wide viewport renders the desktop aside from auto-populated firstKanji without an external selection.
+    act(() => {
+      viewport.setWide(true)
+    })
+    const aside = await screen.findByRole('complementary', { name: 'Kanji' })
+    expect(within(aside).getByText('chain-0')).toBeInTheDocument()
+    expect(within(aside).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
   })
 
   it('tracks desktop side-panel history from auto-populated firstKanji and clears history on external SegmentCard selection', async () => {
