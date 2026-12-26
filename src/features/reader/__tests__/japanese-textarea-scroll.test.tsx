@@ -42,7 +42,19 @@ function makeToken(
 
 class MockWorker {
   onmessage: ((e: MessageEvent) => void) | null = null
-  postMessage(msg: { id: number; type?: string; text?: string }) {
+  postMessage(msg: { id: number; type?: string; text?: string; convert?: string }) {
+    if (msg.convert) {
+      const phrases = [
+        {
+          reading: msg.convert,
+          candidates: ['図書館', 'としょかん', '図書室', '図書', '都市間', '図書館員', '図書館学', '図書券', 'トショカン', '図書館長'],
+        },
+      ]
+      queueMicrotask(() => {
+        this.onmessage?.({ data: { id: msg.id, phrases } } as MessageEvent)
+      })
+      return
+    }
     if (msg.type === 'tokenize' || msg.text) {
       const tokens = [
         makeToken('本', '名詞', 'ホン'),
@@ -100,18 +112,46 @@ function stubReaderFetch() {
   }) as typeof fetch)
 }
 
-function makeRect(left: number, bottom: number): DOMRect {
+function makeRect(left: number, bottom: number, width = 40, height = 20): DOMRect {
   return {
     left,
-    top: bottom - 20,
-    right: left + 40,
+    top: bottom - height,
+    right: left + width,
     bottom,
-    width: 40,
-    height: 20,
+    width,
+    height,
     x: left,
-    y: bottom - 20,
+    y: bottom - height,
     toJSON: () => ({}),
   } as DOMRect
+}
+
+function createMockVisualViewport(initial: {
+  width: number
+  height: number
+  offsetLeft?: number
+  offsetTop?: number
+}) {
+  const target = new EventTarget()
+  const addEventListener = vi.fn((type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) => {
+    target.addEventListener(type, listener, options)
+  })
+  const removeEventListener = vi.fn((type: string, listener: EventListenerOrEventListenerObject, options?: EventListenerOptions | boolean) => {
+    target.removeEventListener(type, listener, options)
+  })
+  const vv = {
+    width: initial.width,
+    height: initial.height,
+    offsetLeft: initial.offsetLeft ?? 0,
+    offsetTop: initial.offsetTop ?? 0,
+    scale: 1,
+    pageLeft: initial.offsetLeft ?? 0,
+    pageTop: initial.offsetTop ?? 0,
+    addEventListener,
+    removeEventListener,
+    dispatchEvent: (event: Event) => target.dispatchEvent(event),
+  }
+  return { vv, addEventListener, removeEventListener }
 }
 
 function createManualRaf() {
@@ -487,5 +527,491 @@ describe('JapaneseTextarea scroll coalescing, syncScroll, and memoization', () =
     })
 
     expect(textareaRenderSpy).toHaveBeenCalledTimes(0)
+  })
+
+  it('places candidate popup below caret when space allows and flips above when bottom space is too small', async () => {
+    const user = userEvent.setup()
+    const originalVisualViewport = window.visualViewport
+    const { vv } = createMockVisualViewport({ width: 1024, height: 700 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      let caretRect = makeRect(120, 140) // top=120, bottom=140 -> plenty of space below
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-candidates')) return makeRect(0, 320, 176, 320)
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 680, 800, 600)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      // Fits below: rect.bottom (140) + 4 = 144
+      expect(popup?.style.left).toBe('120px')
+      expect(popup?.style.top).toBe('144px')
+
+      // Move caret near bottom (top=580, bottom=600) -> spaceBelow=88 < 320, spaceAbove=568 > 88 -> flips above
+      caretRect = makeRect(120, 600)
+      act(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20))
+      })
+
+      // Flipped above: rect.top (580) - 320 - 4 = 256
+      expect(popup?.style.top).toBe('256px')
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('clamps popup vertically inside 8px margins when neither above nor below fits completely', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const { vv } = createMockVisualViewport({ width: 800, height: 360 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      // Caret near bottom of a 360px viewport: top=260, bottom=280, popup height=300
+      // spaceBelow = 360 - 8 - 284 = 68 < 300; spaceAbove = 260 - 4 - 8 = 248 > 68
+      // aboveTop = 260 - 300 - 4 = -44 -> clamps to minTop = 8
+      let caretRect = makeRect(80, 280)
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-candidates')) return makeRect(0, 300, 176, 300)
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 340, 700, 320)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup?.style.top).toBe('8px')
+
+      // Caret near top of 360px viewport: top=40, bottom=60, popup height=300
+      // spaceBelow = 360 - 8 - 64 = 288 < 300; spaceAbove = 40 - 4 - 8 = 28 < 288
+      // stays below (rawTop = 64), clamped to maxTop = 360 - 300 - 8 = 52
+      caretRect = makeRect(80, 60)
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      expect(popup?.style.top).toBe('52px')
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('tracks window.visualViewport resize and scroll with passive listeners and removes them on close', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const { vv, addEventListener, removeEventListener } = createMockVisualViewport({ width: 390, height: 600 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(40, 320) // top=300, bottom=320
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-hint')) return makeRect(0, 32, 160, 32)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 500, 360, 480)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'ka')
+
+      const hint = document.querySelector('.ime-hint') as HTMLButtonElement | null
+      expect(hint).not.toBeNull()
+      expect(hint?.style.top).toBe('324px')
+
+      const vvResizeAdds = addEventListener.mock.calls.filter(([type]) => type === 'resize')
+      const vvScrollAdds = addEventListener.mock.calls.filter(([type]) => type === 'scroll')
+      expect(vvResizeAdds).toHaveLength(1)
+      expect(vvScrollAdds).toHaveLength(1)
+      expect(vvResizeAdds[0]?.[2]).toEqual({ passive: true })
+      expect(vvScrollAdds[0]?.[2]).toEqual({ passive: true })
+
+      // Simulate virtual keyboard shrinking visualViewport height to 340px
+      vv.height = 340
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      // spaceBelow = 340 - 8 - 324 = 8 < 32, spaceAbove = 300 - 4 - 8 = 288 > 8 -> flips above: 300 - 32 - 4 = 264
+      expect(hint?.style.top).toBe('264px')
+
+      // Simulate visualViewport scroll offset change
+      vv.offsetTop = 20
+      act(() => {
+        vv.dispatchEvent(new Event('scroll'))
+        raf.flushAll()
+      })
+      expect(hint?.style.top).toBe('264px')
+
+      // Commit closes IME and detaches both visualViewport listeners
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(removeEventListener.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(1)
+      expect(removeEventListener.mock.calls.filter(([type]) => type === 'scroll')).toHaveLength(1)
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('clamps .ime-hint horizontally using its measured width instead of POPUP_WIDTH', async () => {
+    const user = userEvent.setup()
+    const originalVisualViewport = window.visualViewport
+    const { vv } = createMockVisualViewport({ width: 320, height: 600 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(200, 120)
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        // Wide localized hint (240px > POPUP_WIDTH 176px)
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 240, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 300, 300, 280)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'ka')
+
+      const hint = document.querySelector('.ime-hint') as HTMLButtonElement | null
+      expect(hint).not.toBeNull()
+      // Clamped with measured 240px width: 320 - 240 - 8 = 72 (not 320 - 176 - 8 = 136)
+      expect(hint?.style.left).toBe('72px')
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('hides the popup when the marked span scrolls completely outside a non-zero-height textarea', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    let caretRect = makeRect(40, 140) // inside textarea [80, 240]
+
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+      return [] as unknown as DOMRectList
+    })
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+      if (this.tagName === 'TEXTAREA') return makeRect(0, 240, 500, 160) // top=80, bottom=240
+      return makeRect(0, 0, 0, 0)
+    })
+
+    render(<TextareaHarness />, { wrapper: I18nWrapper })
+    const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+    await user.click(textarea)
+    await user.type(textarea, 'ka')
+
+    expect(document.querySelector('.ime-hint')).not.toBeNull()
+
+    // Scroll caret completely above textarea top (bottom=70 <= textarea.top=80)
+    caretRect = makeRect(40, 70)
+    act(() => {
+      textarea.dispatchEvent(new Event('scroll', { bubbles: false }))
+      raf.flushAll()
+    })
+    expect(document.querySelector('.ime-hint')).toBeNull()
+
+    // Scroll caret back inside textarea bounds -> popup reappears
+    caretRect = makeRect(40, 150)
+    act(() => {
+      textarea.dispatchEvent(new Event('scroll', { bubbles: false }))
+      raf.flushAll()
+    })
+    expect(document.querySelector('.ime-hint')).not.toBeNull()
+  })
+
+  it('constrains candidate popup maxHeight to visualViewport height (220px in a 700px window) and keeps the last keyboard-selected option visible', async () => {
+    const user = userEvent.setup()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerHeight = window.innerHeight
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView
+    const scrolledOptions: Array<{ id: string; arg: unknown }> = []
+    const { vv } = createMockVisualViewport({ width: 390, height: 220 })
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {
+      scrolledOptions.push({ id: this.id, arg })
+    }
+
+    try {
+      const caretRect = makeRect(24, 160)
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        // Natural list height (320px) exceeds the 220px visualViewport while fitting in the 700px layout window
+        if (this.classList.contains('ime-candidates')) return makeRect(0, 320, 176, 320)
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 200, 360, 180)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      // 220px visual viewport minus 8px top + 8px bottom margins = 204px max-height, clamped to top=8px
+      expect(popup?.style.maxHeight).toBe('204px')
+      expect(popup?.style.top).toBe('8px')
+
+      // Navigate to the last option on the 9-item page via keyboard (ArrowDown x8 -> index 8)
+      scrolledOptions.length = 0
+      for (let i = 0; i < 8; i++) {
+        await user.keyboard('{ArrowDown}')
+      }
+
+      const lastPageOption = document.getElementById('ime-candidate-8')
+      expect(lastPageOption).not.toBeNull()
+      expect(lastPageOption).toHaveAttribute('aria-selected', 'true')
+      expect(scrolledOptions.at(-1)).toEqual({ id: 'ime-candidate-8', arg: { block: 'nearest' } })
+
+      // Navigate one more step to the very last candidate overall (index 9)
+      await user.keyboard('{ArrowDown}')
+      const lastOverallOption = document.getElementById('ime-candidate-9')
+      expect(lastOverallOption).not.toBeNull()
+      expect(lastOverallOption).toHaveAttribute('aria-selected', 'true')
+      expect(scrolledOptions.at(-1)).toEqual({ id: 'ime-candidate-9', arg: { block: 'nearest' } })
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView
+    }
+  })
+
+  it('re-measures and repositions candidate popup after visualViewport grows so the bottom edge stays within the 8px margin', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerHeight = window.innerHeight
+    const { vv } = createMockVisualViewport({ width: 390, height: 220 })
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(24, 160) // top=140, bottom=160
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-candidates')) {
+          const naturalHeight = 320
+          const appliedMaxHeight = Number.parseFloat((this as HTMLElement).style.maxHeight)
+          const renderedHeight =
+            Number.isFinite(appliedMaxHeight) && appliedMaxHeight > 0
+              ? Math.min(naturalHeight, appliedMaxHeight)
+              : naturalHeight
+          return makeRect(0, renderedHeight, 176, renderedHeight)
+        }
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 240, 360, 220)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      expect(popup?.style.maxHeight).toBe('204px')
+      expect(popup?.style.top).toBe('8px')
+
+      // Grow visualViewport from 220px to 400px (e.g. mobile keyboard dismissed).
+      // Applying the new 384px maxHeight lets the 320px panel expand, so it must be re-measured
+      // and clamped to top=72px (72 + 320 = 392 <= 400 - 8), not left below at top=164px (484px).
+      vv.height = 400
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+
+      expect(popup?.style.maxHeight).toBe('384px')
+      expect(popup?.style.top).toBe('72px')
+      const renderedTop = Number.parseFloat(popup!.style.top)
+      const renderedHeight = popup!.getBoundingClientRect().height
+      expect(renderedHeight).toBe(320)
+      expect(renderedTop + renderedHeight).toBeLessThanOrEqual(vv.height - 8)
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('constrains .ime-hint and .ime-candidates width to visualViewport - 16px, re-measures, and keeps both horizontal margins when visualViewport narrows to 160px', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerWidth = window.innerWidth
+    const { vv } = createMockVisualViewport({ width: 390, height: 320 })
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(120, 120) // top=100, bottom=120
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-hint')) {
+          const naturalWidth = 220
+          const appliedMaxWidth = Number.parseFloat((this as HTMLElement).style.maxWidth)
+          const renderedWidth =
+            Number.isFinite(appliedMaxWidth) && appliedMaxWidth > 0
+              ? Math.min(naturalWidth, appliedMaxWidth)
+              : naturalWidth
+          return makeRect(0, 28, renderedWidth, 28)
+        }
+        if (this.classList.contains('ime-candidates')) {
+          const naturalWidth = 176
+          const appliedMaxWidth = Number.parseFloat((this as HTMLElement).style.maxWidth)
+          const renderedWidth =
+            Number.isFinite(appliedMaxWidth) && appliedMaxWidth > 0
+              ? Math.min(naturalWidth, appliedMaxWidth)
+              : naturalWidth
+          // Simulate candidate text wrapping taller when narrowed below 176px
+          const naturalHeight = renderedWidth < naturalWidth ? 260 : 180
+          const appliedMaxHeight = Number.parseFloat((this as HTMLElement).style.maxHeight)
+          const renderedHeight =
+            Number.isFinite(appliedMaxHeight) && appliedMaxHeight > 0
+              ? Math.min(naturalHeight, appliedMaxHeight)
+              : naturalHeight
+          return makeRect(0, renderedHeight, renderedWidth, renderedHeight)
+        }
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 300, 360, 280)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+
+      const hint = document.querySelector('.ime-hint') as HTMLButtonElement | null
+      expect(hint).not.toBeNull()
+
+      // Narrow visualViewport to 160px while layout window.innerWidth stays 390px
+      vv.width = 160
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+
+      expect(hint?.style.maxWidth).toBe('144px')
+      const hintLeft = Number.parseFloat(hint!.style.left)
+      const hintWidth = hint!.getBoundingClientRect().width
+      expect(hintWidth).toBe(144)
+      expect(hintLeft).toBeGreaterThanOrEqual(vv.offsetLeft + 8)
+      expect(hintLeft + hintWidth).toBeLessThanOrEqual(vv.offsetLeft + vv.width - 8)
+
+      // Widen visualViewport to 260px: hint expands from 144px to 220px and must be re-measured
+      // so left shifts to 32px (32 + 220 = 252 <= 260 - 8)
+      vv.width = 260
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      const widenedHintLeft = Number.parseFloat(hint!.style.left)
+      const widenedHintWidth = hint!.getBoundingClientRect().width
+      expect(widenedHintWidth).toBe(220)
+      expect(widenedHintLeft).toBeGreaterThanOrEqual(vv.offsetLeft + 8)
+      expect(widenedHintLeft + widenedHintWidth).toBeLessThanOrEqual(vv.offsetLeft + vv.width - 8)
+
+      // Reset visualViewport to 390px and open candidate listbox (176px wide)
+      vv.width = 390
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      expect(popup?.style.top).toBe('124px')
+
+      // Narrow visualViewport to 160px while layout window.innerWidth stays 390px:
+      // 176px panel must be constrained to 144px, stay inside both 8px horizontal margins,
+      // and re-measure its wrapped 260px height so the bottom edge also stays inside 320 - 8 = 312px.
+      vv.width = 160
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+
+      expect(popup?.style.maxWidth).toBe('144px')
+      const popupLeft = Number.parseFloat(popup!.style.left)
+      const popupWidth = popup!.getBoundingClientRect().width
+      expect(popupWidth).toBe(144)
+      expect(popupLeft).toBeGreaterThanOrEqual(vv.offsetLeft + 8)
+      expect(popupLeft + popupWidth).toBeLessThanOrEqual(vv.offsetLeft + vv.width - 8)
+
+      const popupTop = Number.parseFloat(popup!.style.top)
+      const popupHeight = popup!.getBoundingClientRect().height
+      expect(popupHeight).toBe(260)
+      expect(popupTop).toBeGreaterThanOrEqual(vv.offsetTop + 8)
+      expect(popupTop + popupHeight).toBeLessThanOrEqual(vv.offsetTop + vv.height - 8)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
   })
 })
