@@ -254,6 +254,17 @@ function notifyDeckChange<Kind extends ReviewDeckKind>(detail: ReviewDeckChangeD
   }
 }
 
+export function readCachedReviewDeck<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  raw: string | null,
+): ReviewDeckItem<Kind>[] | null {
+  const cached = reviewDeckCache[kind] as ReviewDeckCacheEntry<Kind> | null
+  if (cached && cached.raw === raw) {
+    return cloneReviewDeckItems(kind, cached.items)
+  }
+  return null
+}
+
 export function readReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewDeckItem<Kind>[] {
   if (typeof window === "undefined") return []
   let raw: string | null
@@ -263,9 +274,9 @@ export function readReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewD
     reviewDeckCache[kind] = null
     return []
   }
-  const cached = reviewDeckCache[kind] as ReviewDeckCacheEntry<Kind> | null
-  if (cached && cached.raw === raw) {
-    return cloneReviewDeckItems(kind, cached.items)
+  const cachedItems = readCachedReviewDeck(kind, raw)
+  if (cachedItems !== null) {
+    return cachedItems
   }
   const items = parseReviewDeck(kind, raw)
   reviewDeckCache[kind] = { raw, items } as (typeof reviewDeckCache)[Kind]

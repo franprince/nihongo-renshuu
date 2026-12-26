@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import { act, renderHook } from "@testing-library/react"
 import { useReviewDeck } from "../use-review-deck"
-import { MAX_REVIEW_DECK_ITEMS, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey, type ReviewDeckChangeDetail } from "@/lib/review-deck"
+import { MAX_REVIEW_DECK_ITEMS, parseReviewDeck, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey, type ReviewDeckChangeDetail } from "@/lib/review-deck"
 import type { WordQuestion } from "@/lib/japanese/words"
 import type { KanjiEntry } from "@/types/japanese"
 import { mockLocalStorageGetItem, mockLocalStorageSetItem } from "@/test-utils/mock-storage"
@@ -329,5 +329,51 @@ describe("useReviewDeck", () => {
     expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
     expect(result.current.count).toBe(1)
     expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
+  })
+
+  it("ignores mutations from REVIEW_DECK_EVENT listeners registered before the hook and removes persisted missed items", () => {
+    const onEarlyDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReviewDeckChangeDetail>).detail
+      if (detail?.kind !== "words" || !Array.isArray(detail.items)) return
+      const wordsDetail = detail as ReviewDeckChangeDetail<"words">
+      for (const item of wordsDetail.items) {
+        if (item.source === "missed") {
+          item.source = "saved"
+        }
+        if (item.question.word) {
+          item.question.word.meaning = "tampered-by-early-listener"
+        }
+      }
+    }
+
+    // Register BEFORE mounting useReviewDeck so this listener runs before store.onCustom
+    window.addEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
+    try {
+      const { result } = renderHook(() => useReviewDeck("words"))
+      const missed = wordQuestion("つき", "tsuki", "moon")
+
+      act(() => {
+        expect(result.current.save(missed, "missed").persisted).toBe(true)
+      })
+
+      expect(result.current.count).toBe(1)
+      expect(result.current.items[0]?.source).toBe("missed")
+      expect(result.current.items[0]?.question.word?.meaning).toBe("moon")
+
+      let removeRes: ReturnType<typeof result.current.removeMissed> | undefined
+      act(() => {
+        removeRes = result.current.removeMissed(missed)
+      })
+
+      expect(removeRes).toMatchObject({ persisted: true })
+      expect(removeRes?.wrote).not.toBe(false)
+      expect(removeRes?.items).toEqual([])
+      expect(result.current.count).toBe(0)
+      expect(result.current.items).toEqual([])
+      expect(readReviewDeck("words")).toEqual([])
+      expect(parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))).toEqual([])
+    } finally {
+      window.removeEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
+    }
   })
 })

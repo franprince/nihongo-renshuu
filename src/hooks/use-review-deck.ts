@@ -5,6 +5,7 @@ import {
   clearReviewDeck,
   cloneReviewDeckItems,
   parseReviewDeck,
+  readCachedReviewDeck,
   removeReviewItem,
   REVIEW_DECK_EVENT,
   reviewDeckKey,
@@ -113,7 +114,7 @@ function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>):
     store.snapshot = emptyDeckSnapshot(store.kind)
     return store.snapshot
   }
-  const items = parseReviewDeck(store.kind, raw)
+  const items = readCachedReviewDeck(store.kind, raw) ?? parseReviewDeck(store.kind, raw)
   store.snapshot = buildStoreSnapshot(raw, items)
   return store.snapshot
 }
@@ -144,11 +145,14 @@ function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kin
         return
       }
       if (typeof detail === "object" && detail.kind === store.kind) {
-        if (typeof detail.raw === "string" && Array.isArray(detail.items)) {
+        if (typeof detail.raw === "string") {
           if (store.snapshot.raw === detail.raw) return
-          store.snapshot = buildStoreSnapshot(detail.raw, cloneReviewDeckItems(store.kind, detail.items))
-          emitStoreListeners(store)
-          return
+          const cachedItems = readCachedReviewDeck(store.kind, detail.raw)
+          if (cachedItems !== null) {
+            store.snapshot = buildStoreSnapshot(detail.raw, cachedItems)
+            emitStoreListeners(store)
+            return
+          }
         }
         notifyStoreListeners(store)
       }
