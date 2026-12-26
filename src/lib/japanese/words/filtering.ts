@@ -282,6 +282,52 @@ export interface FilterWordPoolsOptions {
   predicate?: (word: JapaneseWord) => boolean
 }
 
+function matchesWordFilters(
+  word: JapaneseWord,
+  checkLength: boolean,
+  minLength: number,
+  maxLength: number,
+  matchesGroups: WordGroupMatcher | null,
+  isLazyPool: boolean,
+  skipBlacklist: boolean,
+  predicate: ((word: JapaneseWord) => boolean) | undefined,
+): boolean {
+  if (checkLength) {
+    const kanaLength = word.kana.length
+    if (kanaLength < minLength || kanaLength > maxLength) {
+      return false
+    }
+  }
+  if (matchesGroups && !matchesGroups(word, isLazyPool)) {
+    return false
+  }
+  if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
+    return false
+  }
+  if (predicate && !predicate(word)) {
+    return false
+  }
+  return true
+}
+
+function recordMatchedWord(
+  filtered: JapaneseWord[],
+  word: JapaneseWord,
+  limit: number | undefined,
+  matchedCount: number,
+  random: () => number,
+): number {
+  if (limit === undefined || filtered.length < limit) {
+    filtered.push(word)
+  } else {
+    const j = Math.floor(random() * (matchedCount + 1))
+    if (j < limit) {
+      filtered[j] = word
+    }
+  }
+  return matchedCount + 1
+}
+
 export function filterWordPools(
   pools: readonly (readonly JapaneseWord[])[],
   filter?: WordFilter,
@@ -299,127 +345,23 @@ export function filterWordPools(
   const matcherBitmask = matchesGroups ? getWordGroupMatcherBitmask(matchesGroups) : undefined
   if (matcherBitmask?.empty) return []
   const skipBlacklist = options?.skipBlacklist ?? false
-  const skipLengthCheck = options?.skipLengthCheck ?? false
+  const checkLength = !(options?.skipLengthCheck ?? false) && filter !== undefined
   const predicate = options?.predicate
-  const minLength = filter?.minLength
-  const maxLength = filter?.maxLength
+  const minLength = filter?.minLength ?? 0
+  const maxLength = filter?.maxLength ?? 0
+  const random = options?.random ?? Math.random
   const filtered: JapaneseWord[] = []
-
-  if (limit !== undefined) {
-    const random = options?.random ?? Math.random
-    let matchedCount = 0
-    for (let p = 0; p < pools.length; p += 1) {
-      const pool = pools[p]!
-      const isLazyPool = matchesGroups !== null && isPoolLazyDerivedGroups(pool)
-      if (isLazyPool && matcherBitmask !== undefined) {
-        if (matcherBitmask.allDictionaryGroupsSelected) {
-          if (!hasPoolOverriddenGroups(pool)) {
-            for (let i = 0; i < pool.length; i += 1) {
-              const word = pool[i]!
-              if (!skipLengthCheck && filter && (word.kana.length < minLength! || word.kana.length > maxLength!)) {
-                continue
-              }
-              if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
-                continue
-              }
-              if (predicate && !predicate(word)) {
-                continue
-              }
-              if (filtered.length < limit) {
-                filtered.push(word)
-              } else {
-                const j = Math.floor(random() * (matchedCount + 1))
-                if (j < limit) {
-                  filtered[j] = word
-                }
-              }
-              matchedCount += 1
-            }
-            continue
-          }
-        } else {
-          const masks = getPoolGroupBitmasks(pool)
-          if (masks !== null) {
-            const loArr = masks.lo
-            const hiArr = masks.hi
-            const disallowedLo = matcherBitmask.disallowedLo
-            const disallowedHi = matcherBitmask.disallowedHi
-            for (let i = 0; i < pool.length; i += 1) {
-              if (((loArr[i]! & disallowedLo) | (hiArr[i]! & disallowedHi)) !== 0) {
-                continue
-              }
-              const word = pool[i]!
-              if (!skipLengthCheck && filter && (word.kana.length < minLength! || word.kana.length > maxLength!)) {
-                continue
-              }
-              if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
-                continue
-              }
-              if (predicate && !predicate(word)) {
-                continue
-              }
-              if (filtered.length < limit) {
-                filtered.push(word)
-              } else {
-                const j = Math.floor(random() * (matchedCount + 1))
-                if (j < limit) {
-                  filtered[j] = word
-                }
-              }
-              matchedCount += 1
-            }
-            continue
-          }
-        }
-      }
-      for (let i = 0; i < pool.length; i += 1) {
-        const word = pool[i]!
-        if (!skipLengthCheck && filter && (word.kana.length < minLength! || word.kana.length > maxLength!)) {
-          continue
-        }
-        if (matchesGroups && !matchesGroups(word, isLazyPool)) {
-          continue
-        }
-        if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
-          continue
-        }
-        if (predicate && !predicate(word)) {
-          continue
-        }
-        if (filtered.length < limit) {
-          filtered.push(word)
-        } else {
-          const j = Math.floor(random() * (matchedCount + 1))
-          if (j < limit) {
-            filtered[j] = word
-          }
-        }
-        matchedCount += 1
-      }
-    }
-    return filtered
-  }
+  let matchedCount = 0
 
   for (let p = 0; p < pools.length; p += 1) {
     const pool = pools[p]!
     const isLazyPool = matchesGroups !== null && isPoolLazyDerivedGroups(pool)
+    let poolMatcher = matchesGroups
+
     if (isLazyPool && matcherBitmask !== undefined) {
       if (matcherBitmask.allDictionaryGroupsSelected) {
         if (!hasPoolOverriddenGroups(pool)) {
-          for (let i = 0; i < pool.length; i += 1) {
-            const word = pool[i]!
-            if (!skipLengthCheck && filter && (word.kana.length < minLength! || word.kana.length > maxLength!)) {
-              continue
-            }
-            if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
-              continue
-            }
-            if (predicate && !predicate(word)) {
-              continue
-            }
-            filtered.push(word)
-          }
-          continue
+          poolMatcher = null
         }
       } else {
         const masks = getPoolGroupBitmasks(pool)
@@ -433,36 +375,22 @@ export function filterWordPools(
               continue
             }
             const word = pool[i]!
-            if (!skipLengthCheck && filter && (word.kana.length < minLength! || word.kana.length > maxLength!)) {
+            if (!matchesWordFilters(word, checkLength, minLength, maxLength, null, false, skipBlacklist, predicate)) {
               continue
             }
-            if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
-              continue
-            }
-            if (predicate && !predicate(word)) {
-              continue
-            }
-            filtered.push(word)
+            matchedCount = recordMatchedWord(filtered, word, limit, matchedCount, random)
           }
           continue
         }
       }
     }
+
     for (let i = 0; i < pool.length; i += 1) {
       const word = pool[i]!
-      if (!skipLengthCheck && filter && (word.kana.length < minLength! || word.kana.length > maxLength!)) {
+      if (!matchesWordFilters(word, checkLength, minLength, maxLength, poolMatcher, isLazyPool, skipBlacklist, predicate)) {
         continue
       }
-      if (matchesGroups && !matchesGroups(word, isLazyPool)) {
-        continue
-      }
-      if (!skipBlacklist && isMeaningBlacklisted(word.meaning)) {
-        continue
-      }
-      if (predicate && !predicate(word)) {
-        continue
-      }
-      filtered.push(word)
+      matchedCount = recordMatchedWord(filtered, word, limit, matchedCount, random)
     }
   }
 
