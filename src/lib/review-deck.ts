@@ -147,6 +147,79 @@ function isValidDeckItem<Kind extends ReviewDeckKind>(kind: Kind, value: unknown
   return kind === "words" ? isValidWordQuestion(item.question) : isValidKanjiEntry(item.question)
 }
 
+export interface ReviewDeckChangeDetail<Kind extends ReviewDeckKind = ReviewDeckKind> {
+  kind: Kind
+  raw: string
+  items: ReviewDeckItem<Kind>[]
+}
+
+interface ReviewDeckCacheEntry<Kind extends ReviewDeckKind = ReviewDeckKind> {
+  raw: string | null
+  items: ReviewDeckItem<Kind>[]
+}
+
+const reviewDeckCache: { [Kind in ReviewDeckKind]: ReviewDeckCacheEntry<Kind> | null } = {
+  words: null,
+  kanji: null,
+}
+
+function cloneWordQuestion(question: WordQuestion): WordQuestion {
+  return {
+    ...question,
+    word: question.word
+      ? {
+          ...question.word,
+          groups: question.word.groups.slice(),
+        }
+      : null,
+    options: question.options ? question.options.slice() : null,
+  }
+}
+
+function cloneKanjiEntry(entry: KanjiEntry): KanjiEntry {
+  return { ...entry }
+}
+
+function cloneDeckItem<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  item: ReviewDeckItem<Kind>,
+): ReviewDeckItem<Kind> {
+  return {
+    ...item,
+    question: (
+      kind === "words"
+        ? cloneWordQuestion(item.question as WordQuestion)
+        : cloneKanjiEntry(item.question as KanjiEntry)
+    ) as ReviewDeckQuestionByKind[Kind],
+  }
+}
+
+export function cloneReviewDeckItems<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  items: readonly ReviewDeckItem<Kind>[],
+): ReviewDeckItem<Kind>[] {
+  return items.map((item) => cloneDeckItem(kind, item))
+}
+
+function normalizeDeckItem<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  item: ReviewDeckItem<Kind>,
+): ReviewDeckItem<Kind> {
+  if (kind !== "words") return item
+  const wordItem = item as ReviewDeckItem<"words">
+  const word = wordItem.question.word
+  if (wordItem.source === "saved" && word?.meaning && !word.meaningLang) {
+    return {
+      ...wordItem,
+      question: {
+        ...wordItem.question,
+        word: { ...word, meaningLang: "en" as const },
+      },
+    } as ReviewDeckItem<Kind>
+  }
+  return item
+}
+
 export function parseReviewDeck<Kind extends ReviewDeckKind>(
   kind: Kind,
   raw: string | null,
@@ -163,25 +236,7 @@ export function parseReviewDeck<Kind extends ReviewDeckKind>(
       if (!isValidDeckItem(kind, candidate)) continue
       if (seen.has(candidate.key)) continue
       seen.add(candidate.key)
-      if (kind === "words") {
-        const wordItem = candidate as ReviewDeckItem<"words">
-        const word = wordItem.question.word
-        const normalizedItem =
-          wordItem.source === "saved" &&
-          word?.meaning &&
-          !word.meaningLang
-            ? {
-                ...wordItem,
-                question: {
-                  ...wordItem.question,
-                  word: { ...word, meaningLang: "en" as const },
-                },
-              }
-            : wordItem
-        valid.push(normalizedItem as ReviewDeckItem<Kind>)
-      } else {
-        valid.push(candidate)
-      }
+      valid.push(normalizeDeckItem(kind, candidate))
       if (valid.length >= MAX_REVIEW_DECK_ITEMS) break
     }
     return valid
@@ -190,22 +245,42 @@ export function parseReviewDeck<Kind extends ReviewDeckKind>(
   }
 }
 
-function notifyDeckChange(kind: ReviewDeckKind) {
+function notifyDeckChange<Kind extends ReviewDeckKind>(detail: ReviewDeckChangeDetail<Kind>) {
   if (typeof window === "undefined") return
   try {
-    window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: kind }))
+    window.dispatchEvent(new CustomEvent<ReviewDeckChangeDetail<Kind>>(REVIEW_DECK_EVENT, { detail }))
   } catch {
     /* ignore event dispatch failures */
   }
 }
 
+export function readCachedReviewDeck<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  raw: string | null,
+): ReviewDeckItem<Kind>[] | null {
+  const cached = reviewDeckCache[kind] as ReviewDeckCacheEntry<Kind> | null
+  if (cached && cached.raw === raw) {
+    return cloneReviewDeckItems(kind, cached.items)
+  }
+  return null
+}
+
 export function readReviewDeck<Kind extends ReviewDeckKind>(kind: Kind): ReviewDeckItem<Kind>[] {
   if (typeof window === "undefined") return []
+  let raw: string | null
   try {
-    return parseReviewDeck(kind, window.localStorage.getItem(reviewDeckKey(kind)))
+    raw = window.localStorage.getItem(reviewDeckKey(kind))
   } catch {
+    reviewDeckCache[kind] = null
     return []
   }
+  const cachedItems = readCachedReviewDeck(kind, raw)
+  if (cachedItems !== null) {
+    return cachedItems
+  }
+  const items = parseReviewDeck(kind, raw)
+  reviewDeckCache[kind] = { raw, items } as (typeof reviewDeckCache)[Kind]
+  return cloneReviewDeckItems(kind, items)
 }
 
 type WriteReviewDeckResult =
@@ -234,31 +309,34 @@ function writeReviewDeck<Kind extends ReviewDeckKind>(
   if (typeof window === "undefined") {
     return { persisted: false, error: "unavailable" }
   }
+  const capped = items.slice(0, MAX_REVIEW_DECK_ITEMS)
   const payload: ReviewDeckStore<Kind> = {
     version: 1,
-    items: items.slice(0, MAX_REVIEW_DECK_ITEMS),
+    items: capped,
   }
   try {
-    window.localStorage.setItem(reviewDeckKey(kind), JSON.stringify(payload))
-    notifyDeckChange(kind)
+    const raw = JSON.stringify(payload)
+    window.localStorage.setItem(reviewDeckKey(kind), raw)
+    const cachedItems = capped.map((item) => normalizeDeckItem(kind, cloneDeckItem(kind, item)))
+    reviewDeckCache[kind] = { raw, items: cachedItems } as (typeof reviewDeckCache)[Kind]
+    notifyDeckChange({ kind, raw, items: cloneReviewDeckItems(kind, cachedItems) })
     return { persisted: true }
   } catch (err) {
     return { persisted: false, error: classifyStorageError(err) }
   }
 }
 
-export function saveReviewItem<Kind extends ReviewDeckKind>(
+function saveReviewItemInDeck<Kind extends ReviewDeckKind>(
   kind: Kind,
+  current: ReviewDeckItem<Kind>[],
+  key: string,
   question: ReviewDeckQuestionByKind[Kind],
   source: ReviewItemSource,
-  now = Date.now(),
+  now: number,
 ): ReviewDeckMutationResult<Kind> {
-  const key = reviewItemKey(kind, question)
-  if (!key) return { items: readReviewDeck(kind), persisted: false }
   const valid = kind === "words" ? isValidWordQuestion(question) : isValidKanjiEntry(question)
-  if (!valid) return { items: readReviewDeck(kind), persisted: false }
+  if (!valid) return { items: current, persisted: false }
 
-  const current = readReviewDeck(kind)
   const keepSaved = current.some((item) => item.key === key && item.source === "saved")
   const nextItem: ReviewDeckItem<Kind> = {
     key,
@@ -272,6 +350,18 @@ export function saveReviewItem<Kind extends ReviewDeckKind>(
     return { items: current, persisted: false, error: write.error }
   }
   return { items: next, persisted: true }
+}
+
+export function saveReviewItem<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  question: ReviewDeckQuestionByKind[Kind],
+  source: ReviewItemSource,
+  now = Date.now(),
+): ReviewDeckMutationResult<Kind> {
+  const key = reviewItemKey(kind, question)
+  if (!key) return { items: readReviewDeck(kind), persisted: false }
+  const current = readReviewDeck(kind)
+  return saveReviewItemInDeck(kind, current, key, question, source, now)
 }
 
 /** Drops the oldest missed items first, so manual saves outlive a run of misses. */
@@ -290,14 +380,12 @@ function capReviewDeck<Item extends { source: ReviewItemSource }>(items: Item[])
   return items.filter((item) => !dropped.has(item))
 }
 
-export function removeReviewItem<Kind extends ReviewDeckKind>(
+function removeReviewItemInDeck<Kind extends ReviewDeckKind>(
   kind: Kind,
-  keyOrQuestion: string | ReviewDeckQuestionByKind[Kind],
+  current: ReviewDeckItem<Kind>[],
+  key: string,
   onlySource?: ReviewItemSource,
 ): ReviewDeckMutationResult<Kind> {
-  const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
-  if (!key) return { items: readReviewDeck(kind), persisted: false }
-  const current = readReviewDeck(kind)
   const next = current.filter((item) => item.key !== key || (onlySource !== undefined && item.source !== onlySource))
   if (next.length === current.length) {
     return { items: current, persisted: true, wrote: false }
@@ -307,6 +395,17 @@ export function removeReviewItem<Kind extends ReviewDeckKind>(
     return { items: current, persisted: false, error: write.error }
   }
   return { items: next, persisted: true }
+}
+
+export function removeReviewItem<Kind extends ReviewDeckKind>(
+  kind: Kind,
+  keyOrQuestion: string | ReviewDeckQuestionByKind[Kind],
+  onlySource?: ReviewItemSource,
+): ReviewDeckMutationResult<Kind> {
+  const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
+  if (!key) return { items: readReviewDeck(kind), persisted: false }
+  const current = readReviewDeck(kind)
+  return removeReviewItemInDeck(kind, current, key, onlySource)
 }
 
 export function toggleReviewItem<Kind extends ReviewDeckKind>(
@@ -319,10 +418,10 @@ export function toggleReviewItem<Kind extends ReviewDeckKind>(
   if (!key) return { saved: false, items: readReviewDeck(kind), persisted: false }
   const current = readReviewDeck(kind)
   if (current.some((item) => item.key === key)) {
-    const result = removeReviewItem(kind, key)
+    const result = removeReviewItemInDeck(kind, current, key)
     return { ...result, saved: !result.persisted }
   }
-  const result = saveReviewItem(kind, question, source, now)
+  const result = saveReviewItemInDeck(kind, current, key, question, source, now)
   return { ...result, saved: result.persisted }
 }
 
