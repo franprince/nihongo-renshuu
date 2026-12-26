@@ -59,7 +59,7 @@ export class WordsetAcquisition {
   private memory = new Map<DatasetLanguage, WordSets>()
   private memoryOnly = new Set<DatasetLanguage>()
   private cachedTiers = new Map<DatasetLanguage, WordsetTier>()
-  private operations = new Map<DatasetLanguage, SharedOperation<WordSets>>()
+  private operations = new Map<string, SharedOperation<WordSets>>()
   private refreshing = new Map<DatasetLanguage, Promise<void>>()
   private pendingWrites = new Map<DatasetLanguage, Promise<void>>()
   private writeGenerations = new Map<DatasetLanguage, number>()
@@ -415,6 +415,26 @@ export class WordsetAcquisition {
     const data = validateWordset(raw)
     return this.persistValidated(lang, data, createWordsetEnvelope(data), signal)
   }
+  private requiresConsent(requestedTier?: WordsetTier): boolean {
+    const mobileTier: WordsetTier = requestedTier ?? "mobile"
+    return this.deps.mobile() && (mobileTier === "full" || this.isSaveData())
+  }
+  private operationKey(lang: DatasetLanguage, options: Options): string {
+    const tierKey = options.tier ?? "default"
+    const consentKey = this.requiresConsent(options.tier)
+      ? (options.consent ? "consented" : "unconsented")
+      : "open"
+    return `${lang}:${tierKey}:${consentKey}`
+  }
+  private hasActiveOperation(lang: DatasetLanguage): boolean {
+    const prefix = `${lang}:`
+    for (const [key, operation] of this.operations) {
+      if (key.startsWith(prefix) && !operation.controller.signal.aborted) {
+        return true
+      }
+    }
+    return false
+  }
   acquire(language: string, options: Options = {}): Promise<WordSets> {
     const lang = normalizeLang(language)
     if (options.signal?.aborted) return Promise.reject(options.signal.reason)
@@ -426,26 +446,30 @@ export class WordsetAcquisition {
     ) {
       return Promise.resolve(available)
     }
-    let operation = this.operations.get(lang)
+    const key = this.operationKey(lang, options)
+    let operation = this.operations.get(key)
     if (!operation || operation.controller.signal.aborted) {
       const controller = new AbortController()
       operation = { controller, users: 0, promise: Promise.resolve(null as unknown as WordSets) }
       const current = operation
       operation.promise = Promise.resolve().then(() => this.run(lang, !!options.consent, controller.signal, options.tier)).finally(() => {
-        if (this.operations.get(lang) === current) this.operations.delete(lang)
+        if (this.operations.get(key) === current) this.operations.delete(key)
       })
-      this.operations.set(lang, operation)
+      this.operations.set(key, operation)
     }
     const shared = operation
     return this.subscribeToOperation(shared, options.signal, () => {
+      if (this.operations.get(key) === shared) this.operations.delete(key)
       shared.controller.abort()
-      this.publish({ lang, status: "awaiting-consent" })
+      if (!this.hasActiveOperation(lang)) {
+        this.publish({ lang, status: "awaiting-consent" })
+      }
     })
   }
   private async run(lang: DatasetLanguage, consent: boolean, signal: AbortSignal, requestedTier?: WordsetTier): Promise<WordSets> {
     const publish = (state: AcquisitionState) => { checkAbort(signal); this.publish(state) }
     const mobileTier: WordsetTier = requestedTier ?? "mobile"
-    const requiresConsent = this.deps.mobile() && (mobileTier === "full" || this.isSaveData())
+    const requiresConsent = this.requiresConsent(requestedTier)
     const previousState = this.state(lang)
     const memoryTier = this.cachedTiers.get(lang)
     const memoryFallback =
@@ -561,6 +585,10 @@ export class WordsetAcquisition {
         if (typeof downloaded === "string") throw new WordsetError("http")
         const { data, envelope } = downloaded
         checkAbort(signal)
+        const existingMemory = this.memory.get(lang)
+        if (existingMemory && isInferiorTier(targetTier, this.cachedTiers.get(lang))) {
+          return existingMemory
+        }
         const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: targetTier }
         if (targetTier === "mobile") {
           this.awaitingFullTier.add(lang)
@@ -583,6 +611,10 @@ export class WordsetAcquisition {
       if (typeof downloaded === "string") throw new WordsetError("http")
       const { data, envelope } = downloaded
       checkAbort(signal)
+      const existingMemory = this.memory.get(lang)
+      if (existingMemory && isInferiorTier(mobileTier, this.cachedTiers.get(lang))) {
+        return existingMemory
+      }
       const tieredEnvelope: StoredWordsetEnvelope = { ...envelope, tier: mobileTier }
       if (requiresConsent) {
         publish({ lang, status: "persisting" })

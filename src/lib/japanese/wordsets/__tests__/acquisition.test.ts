@@ -410,6 +410,120 @@ describe("acquisition lifecycle", () => {
     expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toMatchObject(full)
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
+  test("concurrent mobile acquire for full tier without consent requires confirmation without downloading full tier", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => { entries.set(lang, value) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const mobileFetchStarted = deferred<void>()
+    const mobileResponseGate = deferred<Response>()
+    const requestedUrls: string[] = []
+    const fetcher = mock<WordsetFetch>(async input => {
+      const url = String(input)
+      requestedUrls.push(url)
+      if (url.includes(manifest.datasets.en.mobile!.checksum)) {
+        mobileFetchStarted.resolve()
+        return mobileResponseGate.promise
+      }
+      return response(full)
+    })
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+
+    const mobilePending = service.acquire("en")
+    await mobileFetchStarted.promise
+
+    // A concurrent default-tier caller for the same normalized language shares the in-flight mobile download.
+    const sharedMobilePending = service.acquire("ja")
+
+    // A concurrent full-tier request without consent must NOT share the mobile operation or download full tier.
+    const fullPending = service.acquire("en", { tier: "full" })
+    const fullOutcome = fullPending.then(
+      value => ({ status: "fulfilled" as const, value }),
+      reason => ({ status: "rejected" as const, reason }),
+    )
+
+    // Resolve the mobile download so a buggy shared operation resolves fullPending with starter instead of hanging.
+    mobileResponseGate.resolve(response(starter))
+
+    expect(await mobilePending).toMatchObject(starter)
+    expect(await sharedMobilePending).toMatchObject(starter)
+    const outcome = await fullOutcome
+    expect(outcome.status).toBe("rejected")
+    if (outcome.status === "rejected") {
+      expect(outcome.reason).toBeInstanceOf(ConsentRequired)
+    }
+    expect(requestedUrls).toEqual([manifest.datasets.en.mobile!.url])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+  test("concurrent consented full-tier acquire does not receive in-flight mobile wordset and is not downgraded when mobile completes later", async () => {
+    const starter = dataset(1)
+    const full = dataset(2)
+    const manifest = fixtureManifest(full, starter)
+    const entries = new Map<string, unknown>()
+    const storage: WordsetStorage = {
+      read: mock(async lang => entries.get(lang)),
+      write: mock(async (lang, value) => { entries.set(lang, value) }),
+      remove: mock(async lang => { entries.delete(lang) }),
+    }
+    const mobileFetchStarted = deferred<void>()
+    const mobileResponseGate = deferred<Response>()
+    const requestedUrls: string[] = []
+    const fetcher = mock<WordsetFetch>(async input => {
+      const url = String(input)
+      requestedUrls.push(url)
+      if (url.includes(manifest.datasets.en.mobile!.checksum)) {
+        mobileFetchStarted.resolve()
+        return mobileResponseGate.promise
+      }
+      return response(full)
+    })
+    const metadata = mock(async () => response(manifest))
+    const confirmation = mock((_lang: string, _value: boolean) => {})
+    const service = new WordsetAcquisition({
+      storage,
+      fetch: (input, init) => String(input).endsWith("manifest.json") ? metadata() : fetcher(input, init),
+      mobile: () => true,
+      saveData: () => false,
+      confirmation,
+    })
+
+    const mobilePending = service.acquire("en")
+    await mobileFetchStarted.promise
+
+    // Consented full-tier request runs its own operation while mobile is still in flight.
+    const fullPending = service.acquire("en", { tier: "full", consent: true })
+    const fullCompletedBeforeMobile = await Promise.race([
+      fullPending.then(() => true),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(false), 50)),
+    ])
+    if (!fullCompletedBeforeMobile) {
+      mobileResponseGate.resolve(response(starter))
+    }
+    expect(fullCompletedBeforeMobile).toBe(true)
+    expect(await fullPending).toMatchObject(full)
+    expect(requestedUrls).toEqual([manifest.datasets.en.mobile!.url, manifest.datasets.en.url])
+
+    // When the slower mobile download finishes afterward, it must not downgrade memory or storage back to mobile.
+    mobileResponseGate.resolve(response(starter))
+    expect(await mobilePending).toMatchObject(full)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
+    expect((entries.get("en") as StoredWordsetEnvelope).tier).toBe("full")
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
   test("deferred background persist detects stripped tier on read-back and subsequent verifyCache does not confirm even with matching starter manifest checksum", async () => {
     const starter = dataset(1)
     const full = dataset(2)
