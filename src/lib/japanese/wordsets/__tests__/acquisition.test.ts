@@ -535,6 +535,37 @@ describe("acquisition lifecycle", () => {
       expect(await h.service.acquire("en")).toMatchObject(dataset())
       expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
       expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // 3. Interleave public readCache (empty and corrupt) concurrently while verifyCache is in checking-cache.
+      for (const corrupt of [false, true]) {
+        const readGate = deferred<void>()
+        const verifyReadStarted = deferred<void>()
+        let readCalls = 0
+        const baseRead = h.storage.read
+        h.storage.read = mock(async lang => {
+          readCalls++
+          if (readCalls === 1) {
+            verifyReadStarted.resolve()
+            await readGate.promise
+          }
+          return baseRead(lang)
+        })
+        if (corrupt) h.entries.set("en", { corrupted: true })
+        else h.entries.delete("en")
+
+        const verifying = h.service.acquire("en", { verifyCache: true })
+        await verifyReadStarted.promise
+        expect(h.service.state("en")).toEqual({ lang: "en", status: "checking-cache" })
+
+        expect(await h.service.readCache("en")).toBeNull()
+        readGate.resolve()
+        expect(await verifying).toMatchObject(dataset())
+        h.storage.read = baseRead
+
+        expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+        expect(await h.service.acquire("en")).toMatchObject(dataset())
+        expect(h.fetcher).toHaveBeenCalledTimes(1)
+      }
     },
   )
   test.each([false, true])(

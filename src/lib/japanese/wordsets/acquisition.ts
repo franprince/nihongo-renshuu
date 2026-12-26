@@ -50,6 +50,7 @@ export class WordsetAcquisition {
     es: { lang: "es", status: "idle" },
   }
   private memory = new Map<DatasetLanguage, WordSets>()
+  private memoryOnly = new Set<DatasetLanguage>()
   private cachedTiers = new Map<DatasetLanguage, WordsetTier>()
   private operations = new Map<DatasetLanguage, SharedOperation<WordSets>>()
   private refreshing = new Map<DatasetLanguage, Promise<void>>()
@@ -199,8 +200,7 @@ export class WordsetAcquisition {
     return undefined
   }
   private hasMemoryOnlyBackup(lang: DatasetLanguage): boolean {
-    const current = this.state(lang)
-    return current.status === "ready" && current.persistence === "memory" && this.memory.has(lang)
+    return this.memoryOnly.has(lang) && this.memory.has(lang)
   }
   async readCache(language: string, signal?: AbortSignal): Promise<WordSets | null> {
     const lang = normalizeLang(language)
@@ -225,6 +225,7 @@ export class WordsetAcquisition {
       if (!preserveMemory && !this.pendingWrites.has(lang) && !this.hasMemoryOnlyBackup(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
+        this.memoryOnly.delete(lang)
         this.cachedTiers.delete(lang)
         this.awaitingFullTier.delete(lang)
       }
@@ -257,6 +258,7 @@ export class WordsetAcquisition {
       if (!preserveMemory && !hasPendingWrite && !this.hasMemoryOnlyBackup(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
+        this.memoryOnly.delete(lang)
         this.cachedTiers.delete(lang)
         this.awaitingFullTier.delete(lang)
       }
@@ -328,6 +330,7 @@ export class WordsetAcquisition {
       }
       if (this.writeGenerations.get(lang) !== generation) return
       this.committedWrites.set(lang, (this.committedWrites.get(lang) ?? 0) + 1)
+      this.memoryOnly.delete(lang)
       this.confirm(lang, true)
       this.publish({ lang, status: "ready", persistence: "durable" })
     })
@@ -339,6 +342,7 @@ export class WordsetAcquisition {
     checkAbort(signal)
     if (!this.isMatchingStoredEnvelope(saved, envelope)) {
       this.memory.delete(lang)
+      this.memoryOnly.delete(lang)
       this.confirm(lang, false)
       throw new WordsetError("storage")
     }
@@ -364,6 +368,7 @@ export class WordsetAcquisition {
       if (this.writeGenerations.get(lang) === generation) {
         this.confirm(lang, true)
         this.memory.set(lang, data)
+        this.memoryOnly.delete(lang)
         if (envelope.tier !== undefined) {
           this.cachedTiers.set(lang, envelope.tier)
         }
@@ -462,6 +467,7 @@ export class WordsetAcquisition {
       if (cached) {
         this.nextWriteGeneration(lang)
         this.memory.set(lang, cached.data)
+        this.memoryOnly.delete(lang)
         this.confirm(lang, true)
         publish({ lang, status: "ready", persistence: "durable" })
         handedOffManifest = true
@@ -507,6 +513,7 @@ export class WordsetAcquisition {
         }
         const generation = this.nextWriteGeneration(lang)
         this.memory.set(lang, data)
+        this.memoryOnly.add(lang)
         this.cachedTiers.set(lang, targetTier)
         publish({ lang, status: "ready", persistence: "memory" })
         this.scheduleBackgroundPersist(lang, tieredEnvelope, generation)
@@ -529,6 +536,7 @@ export class WordsetAcquisition {
       }
       const generation = this.nextWriteGeneration(lang)
       this.memory.set(lang, data)
+      this.memoryOnly.add(lang)
       this.cachedTiers.set(lang, mobileTier)
       publish({ lang, status: "ready", persistence: "memory" })
       this.scheduleBackgroundPersist(lang, tieredEnvelope, generation, true)
@@ -604,6 +612,7 @@ export class WordsetAcquisition {
       } catch (error) {
         const warning = failure(error, "storage")
         this.memory.set(lang, result.data)
+        this.memoryOnly.add(lang)
         this.confirm(lang, false)
         this.publish({ lang, status: "ready", persistence: "memory", warning })
         this.emit({ type: "diagnostic", lang, error: warning })
