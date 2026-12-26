@@ -426,6 +426,52 @@ describe("acquisition lifecycle", () => {
     expect(diagnosticsAfter).toHaveLength(diagnosticsBefore + 1)
     expect(diagnosticsAfter.at(-1)).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
   })
+  test("mobile verifyCache keeps newer in-memory dataset and does not confirm or restore stale same-tier version after post-write read-back mismatch", async () => {
+    const oldData = dataset(1)
+    const oldChecksum = fixtureChecksum(oldData)
+    const staleEnvelope = createWordsetEnvelope({ ...oldData, assetChecksum: oldChecksum }, undefined, "mobile")
+    const newData = dataset(2)
+    const newChecksum = fixtureChecksum(newData)
+    const newManifest = fixtureManifest(newData)
+
+    const h = harness(true)
+    h.metadata.mockImplementation(async () => response(newManifest))
+    h.fetcher.mockImplementation(async () => response(newData))
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    // Simulate a storage write that fails to replace an older valid same-tier entry.
+    h.storage.write = mock(async lang => {
+      h.entries.set(lang, staleEnvelope)
+    })
+
+    const expectedNew = { ...newData, assetChecksum: newChecksum }
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toEqual(expectedNew)
+
+    await diagnostic.promise
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+
+    // Subsequent cache verification reads the valid older same-tier entry from storage,
+    // but must preserve the newer in-memory copy and never confirm or restore the older version.
+    const verified = await h.service.acquire("en", { verifyCache: true })
+    expect(verified).toEqual(expectedNew)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+    // Subsequent memory-fast and explicit mobile-tier cache checks also preserve the newer copy.
+    expect(await h.service.acquire("en")).toEqual(expectedNew)
+    expect(await h.service.acquire("en", { verifyCache: true, tier: "mobile" })).toEqual(expectedNew)
+    expect(await h.service.readCache("en")).toEqual({ ...oldData, assetChecksum: oldChecksum })
+    expect(await h.service.acquire("en", { verifyCache: true })).toEqual(expectedNew)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
   test.each([false, true])(
     "verifyCache preserves in-memory fallback and pending write generation when evicting a corrupt cache entry (mobile=%p)",
     async mobile => {

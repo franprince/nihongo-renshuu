@@ -240,8 +240,14 @@ export class WordsetAcquisition {
         return null
       }
       const storedTier = this.resolveStoredTier(lang, raw, decoded)
-      const preserveHigherMemoryTier = this.memory.has(lang) && isInferiorTier(storedTier, this.cachedTiers.get(lang))
-      if (storedTier !== undefined && !preserveHigherMemoryTier) {
+      const currentMemory = this.memory.get(lang)
+      const preserveMemoryState =
+        currentMemory !== undefined &&
+        (
+          isInferiorTier(storedTier, this.cachedTiers.get(lang)) ||
+          (this.hasMemoryOnlyBackup(lang) && decoded.assetChecksum !== currentMemory.assetChecksum)
+        )
+      if (storedTier !== undefined && !preserveMemoryState) {
         this.cachedTiers.set(lang, storedTier)
         if (storedTier === "mobile" && !this.deps.mobile()) this.awaitingFullTier.add(lang)
         else if (storedTier === "full") this.awaitingFullTier.delete(lang)
@@ -458,7 +464,22 @@ export class WordsetAcquisition {
       }
       const currentMemory = this.memory.get(lang)
       const currentMemoryTier = this.cachedTiers.get(lang)
-      if (cached && currentMemory && isInferiorTier(cached.tier, currentMemoryTier)) {
+      const preserveMemoryOverStaleCache =
+        cached !== null &&
+        currentMemory !== undefined &&
+        (
+          isInferiorTier(cached.tier, currentMemoryTier) ||
+          (
+            this.hasMemoryOnlyBackup(lang) &&
+            (
+              requestedTier === undefined ||
+              currentMemoryTier === requestedTier ||
+              isInferiorTier(requestedTier, currentMemoryTier)
+            ) &&
+            cached.data.assetChecksum !== currentMemory.assetChecksum
+          )
+        )
+      if (preserveMemoryOverStaleCache) {
         if (this.state(lang).status === "checking-cache") {
           publish(previousState)
         }
