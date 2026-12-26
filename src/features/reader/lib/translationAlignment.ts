@@ -88,10 +88,34 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
     }
     if (outlier === -1) break
     const removed = points[outlier]!
+    const affected: number[] = []
     for (let j = 0; j < points.length; j++) {
-      if (crosses(points[j]!, removed)) crossWeight[j] = crossWeight[j]! - 1
+      if (crosses(points[j]!, removed)) affected.push(j)
     }
-    removed.weight -= 1
+    let step = removed.weight
+    if (step > 1 && outlier > 0 && affected.length > 0) {
+      for (let k = 0; k < outlier && step > 1; k++) {
+        const pk = points[k]!
+        const kc = crossWeight[k]!
+        if (kc === 0 || crosses(pk, removed)) continue
+        const kd = Math.abs(pk.source - pk.target)
+        for (let a = 0; a < affected.length; a++) {
+          const j = affected[a]!
+          const pj = points[j]!
+          if (!crosses(pk, pj)) continue
+          const need = crossWeight[j]! - kc + (kd > Math.abs(pj.source - pj.target) ? 0 : 1)
+          if (need < step) {
+            step = need
+            if (step <= 1) break
+          }
+        }
+      }
+    }
+    for (let a = 0; a < affected.length; a++) {
+      const j = affected[a]!
+      crossWeight[j] = crossWeight[j]! - step
+    }
+    removed.weight -= step
     if (removed.weight === 0) {
       points.splice(outlier, 1)
       crossWeight.splice(outlier, 1)

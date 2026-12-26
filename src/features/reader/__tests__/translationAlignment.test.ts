@@ -278,4 +278,45 @@ describe('captured independent translations', () => {
       { start: 3, end: 7, text: 'く' },
     ])
   })
+
+  it('avoids O(P * U^2) slowdown when a high-weight outlier follows many tied crossing pairs', () => {
+    const numPairs = 250
+    const tailWeight = 300
+    const lines: string[] = []
+    const swappedLines: string[] = []
+    let tokenId = 0
+    const nextToken = () => `a${tokenId++}`
+    for (let k = 0; k < numPairs; k++) {
+      const first = nextToken()
+      const second = nextToken()
+      lines.push(first, second)
+      swappedLines.push(second, first)
+    }
+    const tailA = Array.from({ length: tailWeight }, () => nextToken()).join(' ')
+    const tailB = Array.from({ length: tailWeight + 1 }, () => nextToken()).join(' ')
+    lines.push(tailA, tailB)
+    swappedLines.push(tailB, tailA)
+    const swapped = swappedLines.join('\n')
+
+    const start = performance.now()
+    const result = alignTranslation(lines, swapped)
+    const elapsedMs = performance.now() - start
+
+    expect(elapsedMs).toBeLessThan(100)
+    expect(result.text).toBe(swapped)
+    const expectedGroups = [
+      ...Array.from({ length: numPairs - 1 }, (_, k) => ({
+        start: k * 2,
+        end: k * 2 + 1,
+        text: `${swappedLines[k * 2]}\n${swappedLines[k * 2 + 1]}`,
+      })),
+      {
+        start: (numPairs - 1) * 2,
+        end: numPairs * 2 + 1,
+        text: swappedLines.slice((numPairs - 1) * 2).join('\n'),
+      },
+    ]
+    expect(result.groups).toEqual(expectedGroups)
+    expect(alignSpans(lines, swapped).map(span => swapped.slice(span.from, span.to)).join('')).toBe(swapped)
+  })
 })
