@@ -505,6 +505,39 @@ describe("acquisition lifecycle", () => {
     },
   )
   test.each([false, true])(
+    "public empty or corrupt readCache after background write failure preserves in-memory data without re-downloading (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const diagnostic = deferred<WordsetEvent>()
+      h.service.subscribeUpdates(event => {
+        if (event.type === "diagnostic") diagnostic.resolve(event)
+      })
+      h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      await diagnostic.promise
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+      // 1. Interleave a public readCache against an empty cache after the background write has settled.
+      expect(await h.service.readCache("en")).toBeNull()
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // 2. Interleave a public readCache against a corrupt cache entry after the background write has settled.
+      h.entries.set("en", { corrupted: true })
+      expect(await h.service.readCache("en")).toBeNull()
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
     "corrupt cache eviction coordinates with pending writes so a committed backup is never deleted (mobile=%p)",
     async mobile => {
       const h = harness(mobile)

@@ -198,8 +198,13 @@ export class WordsetAcquisition {
     }
     return undefined
   }
+  private hasMemoryOnlyBackup(lang: DatasetLanguage): boolean {
+    const current = this.state(lang)
+    return current.status === "ready" && current.persistence === "memory" && this.memory.has(lang)
+  }
   async readCache(language: string, signal?: AbortSignal): Promise<WordSets | null> {
-    const entry = await this.readCacheEntry(normalizeLang(language), signal, false)
+    const lang = normalizeLang(language)
+    const entry = await this.readCacheEntry(lang, signal, this.hasMemoryOnlyBackup(lang))
     return entry?.data ?? null
   }
   private async readCacheEntry(
@@ -217,7 +222,7 @@ export class WordsetAcquisition {
       if ((this.committedWrites.get(lang) ?? 0) !== commitsBeforeRead) {
         return null
       }
-      if (!preserveMemory && !this.pendingWrites.has(lang)) {
+      if (!preserveMemory && !this.pendingWrites.has(lang) && !this.hasMemoryOnlyBackup(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
         this.cachedTiers.delete(lang)
@@ -249,7 +254,7 @@ export class WordsetAcquisition {
         return null
       }
       const hasPendingWrite = this.pendingWrites.has(lang)
-      if (!preserveMemory && !hasPendingWrite) {
+      if (!preserveMemory && !hasPendingWrite && !this.hasMemoryOnlyBackup(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
         this.cachedTiers.delete(lang)
