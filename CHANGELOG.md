@@ -1,3 +1,22 @@
+# [3.33.0](https://github.com/franprince/nihongo-renshuu/compare/v3.32.2...v3.33.0) (2026-12-26)
+
+
+### Bug Fixes
+
+* **reader:** cap recent pill width and normalize labels at render time ([#423](https://github.com/franprince/nihongo-renshuu/issues/423)) ([506419e](https://github.com/franprince/nihongo-renshuu/commit/506419e4e7f652fabeac9d3b8424067ae44adb64))
+* **reader:** commit LanguagePicker selection on click for pointer cancellation ([#418](https://github.com/franprince/nihongo-renshuu/issues/418)) ([29364d2](https://github.com/franprince/nihongo-renshuu/commit/29364d2989cae89eef0a9e21bd459b841da9488d))
+
+
+### Features
+
+* **header:** make theme trigger icon-only below 640px ([#429](https://github.com/franprince/nihongo-renshuu/issues/429)) ([b554104](https://github.com/franprince/nihongo-renshuu/commit/b554104b3c7e722676b7a3fc9c3c8e115994b37b))
+* **words:** advance immediately on Skip to match other practice modes ([#428](https://github.com/franprince/nihongo-renshuu/issues/428)) ([aec37fb](https://github.com/franprince/nihongo-renshuu/commit/aec37fb3988c6bce1ef38666c92bc30ad95f29aa))
+
+
+### Performance Improvements
+
+* **words:** length-bucketed pools, script pruning, and bounded reservoir sampling ([#399](https://github.com/franprince/nihongo-renshuu/issues/399)) ([29e8cba](https://github.com/franprince/nihongo-renshuu/commit/29e8cba307013a85d6931b8c272bdbc8e1f4c161))
+
 ## [3.32.2](https://github.com/franprince/nihongo-renshuu/compare/v3.32.1...v3.32.2) (2026-12-25)
 
 
