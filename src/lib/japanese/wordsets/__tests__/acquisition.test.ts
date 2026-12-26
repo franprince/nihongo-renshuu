@@ -215,7 +215,87 @@ describe("acquisition lifecycle", () => {
 
     commit.resolve()
     await durable.promise
-    expect(h.storage.read).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(mobile ? 2 : 1)
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+  })
+  test("mobile deferred background persist reads back before confirming and preserves memory on omitted write", async () => {
+    const h = harness(true)
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async () => {})
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    const event = await diagnostic.promise
+    expect(event).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test("mobile deferred background persist detects altered bytes on read-back and preserves memory without confirming", async () => {
+    const h = harness(true)
+    const diagnostic = deferred<WordsetEvent>()
+    h.service.subscribeUpdates(event => {
+      if (event.type === "diagnostic") diagnostic.resolve(event)
+    })
+    h.storage.write = mock(async (lang, data) => {
+      const env = data as StoredWordsetEnvelope
+      const altered = new Uint8Array(env.bytes)
+      altered[altered.length - 1] = (altered[altered.length - 1]! ^ 0xff) & 0xff
+      h.entries.set(lang, { ...env, bytes: altered })
+    })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    const event = await diagnostic.promise
+    expect(event).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.storage.read).toHaveBeenCalledTimes(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.confirmation).toHaveBeenCalledWith("en", false)
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(h.fetcher).toHaveBeenCalledTimes(1)
+  })
+  test("mobile deferred background persist confirms only after background read-back succeeds", async () => {
+    const h = harness(true)
+    const readBackStarted = deferred<void>()
+    const readBackGate = deferred<unknown>()
+    let readCalls = 0
+    h.storage.read = mock(async lang => {
+      readCalls += 1
+      if (readCalls === 1) return h.entries.get(lang)
+      readBackStarted.resolve()
+      return readBackGate.promise
+    })
+    const durable = deferred<void>()
+    h.service.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+    })
+
+    const acquired = await h.service.acquire("en")
+    expect(acquired).toMatchObject(dataset())
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    await readBackStarted.promise
+    expect(readCalls).toBe(2)
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    readBackGate.resolve(h.entries.get("en"))
+    await durable.promise
     expect(h.confirmation).toHaveBeenCalledWith("en", true)
     expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
   })
@@ -844,7 +924,7 @@ describe("compact binary envelope storage and verification", () => {
       const loaded = await service.acquire("en", { consent: true })
       expect(loaded).toEqual({ ...dataset(2), assetChecksum: manifest.datasets.en.checksum })
       await durable.promise
-      // JSON.parse runs once for manifest and once for the downloaded payload; mobile persistence performs no read-back.
+      // JSON.parse runs once for manifest and once for the downloaded payload; mobile read-back verifies bytes without decoding.
       expect(parseSpy).toHaveBeenCalledTimes(2)
     } finally {
       JSON.parse = originalParse
@@ -860,7 +940,7 @@ describe("compact binary envelope storage and verification", () => {
       version: 2,
       assetChecksum: manifest.datasets.en.checksum,
     })
-    expect(storage.read).toHaveBeenCalledTimes(1)
+    expect(storage.read).toHaveBeenCalledTimes(2)
     expect(confirmation).toHaveBeenCalledWith("en", true)
   })
 

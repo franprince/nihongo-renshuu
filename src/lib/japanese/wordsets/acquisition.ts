@@ -244,16 +244,35 @@ export class WordsetAcquisition {
     this.pendingWrites.set(lang, tracked)
     return run
   }
+  private isMatchingStoredEnvelope(saved: unknown, envelope: StoredWordsetEnvelope): boolean {
+    return (
+      hasValidEnvelopeShape(saved) &&
+      saved.format === envelope.format &&
+      saved.version === envelope.version &&
+      saved.assetChecksum === envelope.assetChecksum &&
+      saved.bytes.byteLength === envelope.bytes.byteLength &&
+      areBytesEqual(saved.bytes, envelope.bytes)
+    )
+  }
   private scheduleBackgroundPersist(
     lang: DatasetLanguage,
     envelope: StoredWordsetEnvelope,
     generation: number,
+    verifyReadBack = false,
   ): void {
     void this.enqueueWrite(lang, async () => {
       await new Promise<void>(resolve => setTimeout(resolve, 0))
       if (this.writeGenerations.get(lang) !== generation) return
       try {
         await this.deps.storage.write(lang, envelope)
+        if (this.writeGenerations.get(lang) !== generation) return
+        if (verifyReadBack) {
+          const saved = await this.deps.storage.read(lang)
+          if (this.writeGenerations.get(lang) !== generation) return
+          if (!this.isMatchingStoredEnvelope(saved, envelope)) {
+            throw new WordsetError("storage")
+          }
+        }
       } catch (error) {
         if (this.writeGenerations.get(lang) !== generation) return
         const warning = failure(error, "storage")
@@ -272,14 +291,7 @@ export class WordsetAcquisition {
     try { saved = await this.deps.storage.read(lang) }
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
-    if (
-      !hasValidEnvelopeShape(saved) ||
-      saved.format !== envelope.format ||
-      saved.version !== envelope.version ||
-      saved.assetChecksum !== envelope.assetChecksum ||
-      saved.bytes.byteLength !== envelope.bytes.byteLength ||
-      !areBytesEqual(saved.bytes, envelope.bytes)
-    ) {
+    if (!this.isMatchingStoredEnvelope(saved, envelope)) {
       this.memory.delete(lang)
       this.confirm(lang, false)
       throw new WordsetError("storage")
@@ -447,7 +459,7 @@ export class WordsetAcquisition {
       this.memory.set(lang, data)
       this.cachedTiers.set(lang, mobileTier)
       publish({ lang, status: "ready", persistence: "memory" })
-      this.scheduleBackgroundPersist(lang, tieredEnvelope, generation)
+      this.scheduleBackgroundPersist(lang, tieredEnvelope, generation, true)
       return data
     } catch (error) {
       checkAbort(signal)
