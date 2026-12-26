@@ -425,6 +425,80 @@ describe("acquisition lifecycle", () => {
     expect(diagnosticsAfter).toHaveLength(diagnosticsBefore + 1)
     expect(diagnosticsAfter.at(-1)).toMatchObject({ type: "diagnostic", lang: "en", error: { kind: "storage" } })
   })
+  test.each([false, true])(
+    "verifyCache preserves in-memory fallback and pending write generation when evicting a corrupt cache entry (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const writeCommit = deferred<void>()
+      const durable = deferred<void>()
+      h.service.subscribe(state => {
+        if (state.status === "ready" && state.persistence === "durable") durable.resolve()
+      })
+      h.storage.write = mock(async (lang, data) => {
+        await writeCommit.promise
+        h.entries.set(lang, data)
+      })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // Inject a corrupt entry in IndexedDB while the deferred background write is still pending.
+      h.entries.set("en", { corrupted: true })
+
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.events).toContainEqual(
+        expect.objectContaining({ type: "diagnostic", lang: "en", error: expect.objectContaining({ kind: "validation" }) }),
+      )
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // Next selection (both direct and verifyCache) continues using in-memory data without another download.
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+
+      // The pending background write was not invalidated and still commits to durable state.
+      writeCommit.resolve()
+      await durable.promise
+      expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+      expect(h.confirmation).toHaveBeenCalledWith("en", true)
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
+  test.each([false, true])(
+    "verifyCache preserves in-memory fallback after background write failure when evicting a corrupt cache entry (mobile=%p)",
+    async mobile => {
+      const h = harness(mobile)
+      const diagnostic = deferred<WordsetEvent>()
+      h.service.subscribeUpdates(event => {
+        if (event.type === "diagnostic") diagnostic.resolve(event)
+      })
+      h.storage.write = mock(async () => { throw new DOMException("quota", "QuotaExceededError") })
+
+      const acquired = await h.service.acquire("en")
+      expect(acquired).toMatchObject(dataset())
+      await diagnostic.promise
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+      h.entries.set("en", { corrupted: true })
+
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.storage.remove).toHaveBeenCalledWith("en")
+      expect(h.entries.has("en")).toBe(false)
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+      expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+
+      // Next selection still works from memory without triggering another download.
+      expect(await h.service.acquire("en")).toMatchObject(dataset())
+      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(h.fetcher).toHaveBeenCalledTimes(1)
+    },
+  )
   test("mobile acquire requiring consent awaits commit and rejects on storage failure without confirming", async () => {
     const h = harness(true, undefined, true)
     const writeStarted = deferred<void>()

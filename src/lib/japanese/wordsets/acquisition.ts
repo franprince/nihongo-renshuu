@@ -186,7 +186,7 @@ export class WordsetAcquisition {
   private async readCacheEntry(
     lang: DatasetLanguage,
     signal: AbortSignal | undefined,
-    preserveMemoryOnEmpty: boolean,
+    preserveMemory: boolean,
   ): Promise<WordSets | null> {
     checkAbort(signal)
     let raw: unknown
@@ -194,7 +194,7 @@ export class WordsetAcquisition {
     catch (error) { checkAbort(signal); throw failure(error, "storage") }
     checkAbort(signal)
     if (raw === null || raw === undefined) {
-      if (!preserveMemoryOnEmpty && !this.pendingWrites.has(lang)) {
+      if (!preserveMemory && !this.pendingWrites.has(lang)) {
         this.nextWriteGeneration(lang)
         this.memory.delete(lang)
         this.cachedTiers.delete(lang)
@@ -216,10 +216,12 @@ export class WordsetAcquisition {
     }
     catch (error) {
       if (signal?.aborted || (error instanceof WordsetError && error.kind === "storage")) throw error
-      this.nextWriteGeneration(lang)
-      this.memory.delete(lang)
-      this.cachedTiers.delete(lang)
-      this.awaitingFullTier.delete(lang)
+      if (!preserveMemory && !this.pendingWrites.has(lang)) {
+        this.nextWriteGeneration(lang)
+        this.memory.delete(lang)
+        this.cachedTiers.delete(lang)
+        this.awaitingFullTier.delete(lang)
+      }
       this.emit({ type: "diagnostic", lang, error: failure(error, "validation") })
       this.confirm(lang, false)
       try { await this.deps.storage.remove(lang) }
