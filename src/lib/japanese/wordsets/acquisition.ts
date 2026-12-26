@@ -297,16 +297,17 @@ export class WordsetAcquisition {
       throw new WordsetError("storage")
     }
   }
-  private persistValidated(
+  private async persistValidated(
     lang: DatasetLanguage,
     data: WordSets,
     envelope: StoredWordsetEnvelope,
     signal?: AbortSignal,
     verifyReadBack = false,
   ): Promise<WordSets> {
-    const generation = this.nextWriteGeneration(lang)
+    checkAbort(signal)
     return this.enqueueWrite(lang, async () => {
       checkAbort(signal)
+      const generation = this.nextWriteGeneration(lang)
       try { await this.deps.storage.write(lang, envelope, signal) }
       catch (error) { throw failure(error, "storage") }
       checkAbort(signal)
@@ -324,6 +325,7 @@ export class WordsetAcquisition {
     })
   }
   async prime(language: string, raw: unknown, signal?: AbortSignal): Promise<WordSets> {
+    checkAbort(signal)
     const lang = normalizeLang(language)
     const data = validateWordset(raw)
     return this.persistValidated(lang, data, createWordsetEnvelope(data), signal, this.deps.mobile())

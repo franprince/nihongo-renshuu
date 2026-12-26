@@ -338,6 +338,45 @@ describe("acquisition lifecycle", () => {
     expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
     expect(h.fetcher).toHaveBeenCalledTimes(1)
   })
+  test.each([true, false])("cancelled prime while deferred acquire write is pending on mobile=%s completes and confirms the deferred write", async mobile => {
+    const h = harness(mobile)
+    const commit = deferred<void>()
+    const writeStarted = deferred<void>()
+    h.storage.write = mock(async (lang, data) => {
+      writeStarted.resolve()
+      await commit.promise
+      h.entries.set(lang, data)
+    })
+
+    const acquired = await h.service.acquire("en", { consent: true })
+    expect(acquired).toMatchObject(dataset(1))
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "memory" })
+
+    // Prime called with an already-aborted signal before the deferred write starts
+    // must not increment writeGenerations or invalidate the pending deferred write.
+    const alreadyAborted = new AbortController()
+    alreadyAborted.abort()
+    await expect(h.service.prime("en", dataset(2), alreadyAborted.signal)).rejects.toMatchObject({ name: "AbortError" })
+
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    await writeStarted.promise
+
+    // Prime queued while the deferred write is in flight and aborted before it runs
+    // must also leave the deferred write's generation intact so it confirms persistence.
+    const queuedAbort = new AbortController()
+    const queuedPrime = h.service.prime("en", dataset(3), queuedAbort.signal)
+    queuedAbort.abort()
+
+    commit.resolve()
+    await expect(queuedPrime).rejects.toMatchObject({ name: "AbortError" })
+
+    expect(h.storage.write).toHaveBeenCalledTimes(1)
+    expect(h.confirmation).toHaveBeenCalledWith("en", true)
+    expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
+    expect(await h.service.readCache("en")).toMatchObject(dataset(1))
+    expect(await h.service.acquire("en")).toMatchObject(dataset(1))
+  })
   test.each([true, false])("background storage failure on mobile=%s retains in-memory data, clears confirmation, and emits diagnostic", async mobile => {
     const h = harness(mobile)
     const diagnostic = deferred<WordsetEvent>()
