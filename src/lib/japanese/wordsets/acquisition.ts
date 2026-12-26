@@ -202,6 +202,21 @@ export class WordsetAcquisition {
   private hasMemoryOnlyBackup(lang: DatasetLanguage): boolean {
     return this.memoryOnly.has(lang) && this.memory.has(lang)
   }
+  private isMemoryOnlyCacheMismatch(
+    lang: DatasetLanguage,
+    storedChecksum: string | undefined,
+    storedTier: WordsetTier | undefined,
+    currentMemory: WordSets,
+    currentMemoryTier: WordsetTier | undefined,
+  ): boolean {
+    return (
+      this.hasMemoryOnlyBackup(lang) &&
+      (
+        storedChecksum !== currentMemory.assetChecksum ||
+        (currentMemoryTier !== undefined && storedTier !== currentMemoryTier)
+      )
+    )
+  }
   async readCache(language: string, signal?: AbortSignal): Promise<WordSets | null> {
     const lang = normalizeLang(language)
     const entry = await this.readCacheEntry(lang, signal, this.hasMemoryOnlyBackup(lang))
@@ -241,11 +256,12 @@ export class WordsetAcquisition {
       }
       const storedTier = this.resolveStoredTier(lang, raw, decoded)
       const currentMemory = this.memory.get(lang)
+      const currentMemoryTier = this.cachedTiers.get(lang)
       const preserveMemoryState =
         currentMemory !== undefined &&
         (
-          isInferiorTier(storedTier, this.cachedTiers.get(lang)) ||
-          (this.hasMemoryOnlyBackup(lang) && decoded.assetChecksum !== currentMemory.assetChecksum)
+          isInferiorTier(storedTier, currentMemoryTier) ||
+          this.isMemoryOnlyCacheMismatch(lang, decoded.assetChecksum, storedTier, currentMemory, currentMemoryTier)
         )
       if (storedTier !== undefined && !preserveMemoryState) {
         this.cachedTiers.set(lang, storedTier)
@@ -473,13 +489,12 @@ export class WordsetAcquisition {
         (
           isInferiorTier(cached.tier, currentMemoryTier) ||
           (
-            this.hasMemoryOnlyBackup(lang) &&
             (
               requestedTier === undefined ||
               currentMemoryTier === requestedTier ||
               isInferiorTier(requestedTier, currentMemoryTier)
             ) &&
-            cached.data.assetChecksum !== currentMemory.assetChecksum
+            this.isMemoryOnlyCacheMismatch(lang, cached.data.assetChecksum, cached.tier, currentMemory, currentMemoryTier)
           )
         )
       if (preserveMemoryOverStaleCache) {

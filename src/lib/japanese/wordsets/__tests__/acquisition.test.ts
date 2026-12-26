@@ -308,6 +308,13 @@ describe("acquisition lifecycle", () => {
     expect(h.confirmation).toHaveBeenCalledWith("en", false)
     expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
     expect(await h.service.acquire("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
+    expect(await h.service.readCache("en")).toMatchObject(dataset())
+    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
+    expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
     expect(h.fetcher).toHaveBeenCalledTimes(1)
   })
   test.each([false, true])("deferred background persist confirms only after background read-back succeeds (mobile=%p)", async mobile => {
