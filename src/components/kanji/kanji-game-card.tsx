@@ -1,7 +1,7 @@
 "use client"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
-import { useAnnounce } from "@/components/ui/live-region"
+import { useAnnounceStatus } from "@/components/ui/live-region"
 import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
 import { resolveKanjiMeaning, type KanjiDifficulty, type KanjiEntry } from "@/lib/japanese/kanji"
 import { getKanaRomajiMap } from "@/lib/japanese/shared"
@@ -23,11 +23,9 @@ interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<Kanji
   initialEasyQuestion?: InitialKanjiQuestion
 }
 
-export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
+export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQuestion = false, awaitingSummary = false, onViewSummary, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
   const { t, lang } = useI18n()
-  const announce = useAnnounce()
   const firstOptionRef = useRef<HTMLButtonElement>(null)
-  const lastStatusRef = useRef<"loading" | "error" | "ready" | null>(null)
   const {
     currentKanji, error, retry,
     options,
@@ -37,20 +35,20 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
     handleOptionClick,
     handleNext,
     handleSkip,
-  } = useKanjiGame({ difficulty, sessionId, onSessionEvent, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
+  } = useKanjiGame({ difficulty, sessionId, onSessionEvent, isFinalQuestion, awaitingSummary, onViewSummary, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
 
-  const status: "loading" | "error" | "ready" = error ? "error" : !currentKanji ? "loading" : "ready"
   useEffect(() => {
     if (difficulty !== "easy") return
     void getKanaRomajiMap().catch(() => {})
   }, [difficulty])
 
-  useEffect(() => {
-    if (lastStatusRef.current === status) return
-    lastStatusRef.current = status
-    if (status === "error") announce(t("practice.loadingError"), "assertive")
-    else if (status === "loading") announce(t("loading"), "polite")
-  }, [announce, status, t])
+  useAnnounceStatus(
+    error
+      ? { key: "error", message: t("practice.loadingError"), politeness: "assertive" }
+      : !currentKanji
+        ? { key: "loading", message: t("loading"), politeness: "polite" }
+        : null,
+  )
 
   if (error) return <div className="space-y-3 rounded-xl border bg-card p-5"><p>{t("practice.loadingError")}</p><Button onClick={retry} className="min-h-11">{t("practice.retry")}</Button></div>
   if (!currentKanji) return <p className="rounded-xl border bg-card p-8 text-center">{t("loading")}</p>
@@ -149,7 +147,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
           returnFocusTarget={firstOptionRef}
           isReady={Boolean(currentKanji && options.length > 0)}
           focusOnMount={focusOnMount}
-          nextLabel={t("nextKanji")}
+          nextLabel={awaitingSummary ? t("viewSummary") : t("nextKanji")}
           t={t}
         />
       </div>

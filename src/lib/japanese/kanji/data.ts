@@ -1,4 +1,4 @@
-import { openDb, runDbBatchTransaction, runDbTransaction, STORE_KANJI } from "@/lib/core/db"
+import { openDb, runDbBatchTransaction, STORE_KANJI } from "@/lib/core/db"
 import { shuffleArray } from "@/lib/core/random"
 import type { KanjiEntry } from "@/types/japanese"
 
@@ -37,55 +37,6 @@ function extractValidCachedKanji(
     return null
   }
   return cached.data
-}
-
-export function runKanjiTransaction<T>(
-  mode: IDBTransactionMode,
-  execute: (store: IDBObjectStore) => IDBRequest<T>,
-  openDatabase: () => Promise<IDBDatabase> = openDb,
-): Promise<T> {
-  return runDbTransaction(STORE_KANJI, mode, execute, openDatabase)
-}
-
-export async function readKanjiCache(
-  level: string,
-  openDatabase: () => Promise<IDBDatabase> = openDb,
-  now: () => number = Date.now,
-): Promise<KanjiEntry[] | null> {
-  if (openDatabase === openDb && typeof indexedDB === "undefined") return null
-  try {
-    const cached = await runKanjiTransaction<CachedKanjiData | undefined>(
-      "readonly",
-      store => store.get(CACHE_PREFIX + level),
-      openDatabase,
-    )
-    return extractValidCachedKanji(cached, now())
-  } catch (error) {
-    console.error(`Kanji cache read failed for level ${level}`, error)
-    return null
-  }
-}
-
-export async function writeKanjiCache(
-  level: string,
-  data: KanjiEntry[],
-  openDatabase: () => Promise<IDBDatabase> = openDb,
-  now: () => number = Date.now,
-): Promise<void> {
-  if (openDatabase === openDb && typeof indexedDB === "undefined") return
-  try {
-    const cachedData: CachedKanjiData = {
-      data,
-      timestamp: now(),
-    }
-    await runKanjiTransaction(
-      "readwrite",
-      store => store.put(cachedData, CACHE_PREFIX + level),
-      openDatabase,
-    )
-  } catch (error) {
-    console.error(`Kanji cache write failed for level ${level}`, error)
-  }
 }
 
 async function readKanjiCacheBatch(

@@ -1,10 +1,14 @@
 import { describe, expect, it, mock } from "bun:test"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { renderToString } from "react-dom/server"
 import { I18nProvider } from "@/lib/i18n"
-import { ThemeProvider } from "@/lib/theme"
-import { LiveAnnouncerProvider, LiveRegion, useAnnounce, type LiveAnnouncement } from "@/components/ui/live-region"
-import { PracticeReady } from "@/components/game/practice-ready"
+import {
+  LiveAnnouncerProvider,
+  LiveRegion,
+  useAnnounce,
+  useAnnounceStatus,
+  type LiveAnnouncement,
+  type StatusAnnouncement,
+} from "@/components/ui/live-region"
 import { ResultDisplay } from "@/components/game/primitives/result-display"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
 import { NumberGameCard } from "@/components/numbers/number-game-card"
@@ -214,27 +218,96 @@ describe("LiveAnnouncerProvider and LiveRegion", () => {
   })
 })
 
-describe("Accessible live announcements across components", () => {
-  it("renders PracticeReady children directly inside the page's main landmark without an aria-busy skeleton", () => {
-    const html = renderToString(
-      <ThemeProvider>
-        <I18nProvider initialLang="en">
-          <main id="main-content">
-            <PracticeReady>
-              <p>Loaded</p>
-            </PracticeReady>
-          </main>
-        </I18nProvider>
-      </ThemeProvider>,
-    )
-    const wrapper = document.createElement("div")
-    wrapper.innerHTML = html
+describe("useAnnounceStatus", () => {
+  function StatusAnnouncerHarness({ announcement }: { announcement: StatusAnnouncement | null }) {
+    useAnnounceStatus(announcement)
+    return null
+  }
 
-    expect(wrapper.querySelectorAll("main")).toHaveLength(1)
-    expect(wrapper.querySelector('main [aria-busy="true"]')).toBeNull()
-    expect(wrapper.querySelector("main p")?.textContent).toBe("Loaded")
+  it("announces initial status politely by default and deduplicates re-renders with the same key", () => {
+    const { container, rerender } = render(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+
+    const firstChild = politeSlots(container)[0]!.firstChild
+
+    // Re-rendering with a new object but identical key must not re-announce.
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Still loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+    expect(politeSlots(container)[0]!.firstChild).toBe(firstChild)
   })
 
+  it("resets deduplication when announcement becomes null so recurring states announce again", () => {
+    const { container, rerender } = render(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={null} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+
+    // Returning to the same key after null announces again in the alternate polite slot.
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["", "Loading..."])
+  })
+
+  it("routes polite and assertive announcements to their respective channels and announces distinct key transitions", () => {
+    const { container, rerender } = render(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={null} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading...", politeness: "polite" }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loadError", message: "Failed to load", politeness: "assertive" }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["Failed to load", ""])
+
+    // Direct transition to a distinct error key with identical text still announces in the alternate assertive slot.
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "optionsError", message: "Failed to load", politeness: "assertive" }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", "Failed to load"])
+  })
+})
+
+describe("Accessible live announcements across components", () => {
   it("announces ResultDisplay and SessionSummaryCard without duplicate inline role=status", () => {
     const { container } = render(
       <I18nProvider initialLang="en">

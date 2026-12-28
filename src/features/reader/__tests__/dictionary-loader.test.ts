@@ -6,7 +6,16 @@ import { TransformStream as WebTransformStream } from 'node:stream/web'
 import { createGunzip, gunzipSync } from 'node:zlib'
 import * as fflate from 'fflate'
 import kuromoji, { type IpadicFeatures, type Tokenizer } from 'kuromoji'
-import { buildBrowserTokenizer, flushPendingDictionaryCacheWrites } from '../lib/dictionary-loader'
+import {
+  buildBrowserTokenizer,
+  buildBrowserTokenizerWithHash,
+  flushPendingDictionaryCacheWrites,
+  LEXICON_INDEX_CACHE_FILENAME,
+  readCachedLexiconIndex,
+  writeCachedLexiconIndex,
+} from '../lib/dictionary-loader'
+import { convert } from '../lib/convert'
+import { kuromojiLexiconFromIndex, kuromojiLexiconWithIndexAsync } from '../lib/lexicon'
 import { resetTokenizerForTests, warmUp } from '../lib/tokenizer'
 import { vi } from './vi'
 
@@ -880,5 +889,200 @@ describe('dictionary-loader', () => {
         }),
       ).rejects.toThrow('cc.dat.gz')
     }, 30_000)
+
+    it('exposes dictHash and caches, validates, evicts, and prunes the compact lexicon reading index in IndexedDB', async () => {
+      const idb = createFakeIndexedDB()
+      let activeHash = DICT_HASH
+      const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.endsWith('/manifest.json')) {
+          return new Response(
+            JSON.stringify({
+              schemaVersion: 1,
+              hash: activeHash,
+              basePath: `/reader/dict/${activeHash}/`,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        const file = fileOf(url)
+        return new Response(new Uint8Array(readFileSync(`${DICT_DIR}${file}`)), { status: 200 })
+      })
+
+      const { tokenizer, dictHash } = await buildBrowserTokenizerWithHash(DICT_ROOT_URL, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+      })
+      await flushPendingDictionaryCacheWrites()
+      expect(dictHash).toBe(DICT_HASH)
+
+      // 1. Cache miss initially
+      const initialRead = await readCachedLexiconIndex(DICT_HASH, { indexedDB: idb.factory })
+      expect(initialRead).toBeUndefined()
+
+      // 2. Writeback on miss and subsequent cache hit
+      const { serializeIndex } = await kuromojiLexiconWithIndexAsync(tokenizer)
+      const indexBuffer = serializeIndex()
+      await writeCachedLexiconIndex(DICT_HASH, indexBuffer, { indexedDB: idb.factory })
+      await flushPendingDictionaryCacheWrites()
+
+      const indexKey = `${DICT_HASH}/${LEXICON_INDEX_CACHE_FILENAME}`
+      expect(idb.stores.get('buffers')?.has(indexKey)).toBe(true)
+
+      const cachedHit = await readCachedLexiconIndex(DICT_HASH, { indexedDB: idb.factory })
+      expect(cachedHit).toBeInstanceOf(ArrayBuffer)
+      expect(cachedHit?.byteLength).toBe(indexBuffer.byteLength)
+
+      // 3. Corrupt header is rejected and evicted from IndexedDB
+      const corruptBuffer = indexBuffer.slice(0)
+      new Uint8Array(corruptBuffer)[0] = 0x00
+      idb.stores.get('buffers')?.set(indexKey, corruptBuffer)
+
+      const corruptRead = await readCachedLexiconIndex(DICT_HASH, { indexedDB: idb.factory })
+      await flushPendingDictionaryCacheWrites()
+      expect(corruptRead).toBeUndefined()
+      expect(idb.stores.get('buffers')?.has(indexKey)).toBe(false)
+
+      // 4. Re-write valid index, then rotate manifest hash and confirm stale index entry is pruned
+      await writeCachedLexiconIndex(DICT_HASH, indexBuffer, { indexedDB: idb.factory })
+      await flushPendingDictionaryCacheWrites()
+      expect(idb.stores.get('buffers')?.has(indexKey)).toBe(true)
+
+      const nextHash = 'fedcba9876543210'
+      activeHash = nextHash
+      const next = await buildBrowserTokenizerWithHash(DICT_ROOT_URL, {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+      })
+      await flushPendingDictionaryCacheWrites()
+      expect(next.dictHash).toBe(nextHash)
+      expect(idb.stores.get('buffers')?.has(indexKey)).toBe(false)
+
+      // 5. Graceful fallback when IndexedDB is unavailable, throws, or hits quota errors
+      const throwingIdb = createFakeIndexedDB({ throwOnOpen: new DOMException('Denied', 'SecurityError') })
+      expect(await readCachedLexiconIndex(DICT_HASH, { indexedDB: throwingIdb.factory })).toBeUndefined()
+      await expect(writeCachedLexiconIndex(DICT_HASH, indexBuffer, { indexedDB: throwingIdb.factory })).resolves.toBeUndefined()
+
+      const quotaIdb = createFakeIndexedDB({ failPutWith: new DOMException('Quota exceeded', 'QuotaExceededError') })
+      await expect(writeCachedLexiconIndex(DICT_HASH, indexBuffer, { indexedDB: quotaIdb.factory })).resolves.toBeUndefined()
+      await flushPendingDictionaryCacheWrites()
+    }, 30_000)
+
+    it('rejects cached lexicon indexes with corrupt internal offsets or posting references and rebuilds with identical results', async () => {
+      const idb = createFakeIndexedDB()
+      const { tokenizer } = await buildBrowserTokenizerWithHash(DICT_URL, {
+        fetchImpl: serveFile() as unknown as typeof fetch,
+        decompressionStreamCtor: createTrackedDecompressionStream().Ctor,
+        indexedDB: idb.factory,
+      })
+      await flushPendingDictionaryCacheWrites()
+
+      const baseline = await kuromojiLexiconWithIndexAsync(tokenizer)
+      const validIndex = baseline.serializeIndex()
+      const header = new DataView(validIndex, 0, 32)
+      const readingCount = header.getUint32(8, true)
+      const postingCount = header.getUint32(12, true)
+      const readingOffsetsStart = 32
+      const postingOffsetsStart = readingOffsetsStart + (readingCount + 1) * 4
+      const postingsStart = postingOffsetsStart + (readingCount + 1) * 4
+      const dictLen = (tokenizer as unknown as { token_info_dictionary: { dictionary: { buffer: Uint8Array } } })
+        .token_info_dictionary.dictionary.buffer.length
+
+      const indexKey = `${DICT_HASH}/${LEXICON_INDEX_CACHE_FILENAME}`
+      const sampleReadings = ['かんじ', 'にほん', 'ひき', 'やぼったい']
+      const sampleKana = ['わたしはにほんごがすきです', 'かんじをべんきょうしています']
+
+      const mutateCases: Array<{
+        name: string
+        expectRejectedOnRead: boolean
+        mutate: (buf: ArrayBuffer) => void
+      }> = [
+        {
+          name: 'unordered internal readingOffsets',
+          expectRejectedOnRead: true,
+          mutate: (buf) => {
+            const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+            const tmp = ro[10]!
+            ro[10] = ro[11]!
+            ro[11] = tmp
+          },
+        },
+        {
+          name: 'unordered internal postingOffsets',
+          expectRejectedOnRead: true,
+          mutate: (buf) => {
+            const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+            const tmp = po[10]!
+            po[10] = po[11]!
+            po[11] = tmp
+          },
+        },
+        {
+          name: 'misaligned posting record offset',
+          expectRejectedOnRead: true,
+          mutate: (buf) => {
+            const postings = new Uint32Array(buf, postingsStart, postingCount)
+            postings[0] = postings[0]! + 1
+          },
+        },
+        {
+          name: 'aligned out-of-range posting record offset',
+          expectRejectedOnRead: false,
+          mutate: (buf) => {
+            const postings = new Uint32Array(buf, postingsStart, postingCount)
+            postings[0] = Math.ceil(dictLen / 10) * 10
+          },
+        },
+      ]
+
+      for (const testCase of mutateCases) {
+        const corrupt = validIndex.slice(0)
+        testCase.mutate(corrupt)
+        idb.stores.get('buffers')?.set(indexKey, corrupt)
+
+        let rebuiltCount = 0
+        const cached = await readCachedLexiconIndex(DICT_HASH, { indexedDB: idb.factory })
+        await flushPendingDictionaryCacheWrites()
+
+        if (testCase.expectRejectedOnRead) {
+          expect(cached, `${testCase.name} should be rejected by readCachedLexiconIndex`).toBeUndefined()
+          expect(idb.stores.get('buffers')?.has(indexKey), `${testCase.name} should be evicted`).toBe(false)
+        }
+
+        let lex
+        if (cached) {
+          try {
+            lex = kuromojiLexiconFromIndex(tokenizer, cached)
+          } catch {
+            // Expected fallback to rebuild on out-of-range posting reference.
+          }
+        }
+        if (!lex) {
+          rebuiltCount++
+          const rebuilt = await kuromojiLexiconWithIndexAsync(tokenizer)
+          lex = rebuilt.lexicon
+          await writeCachedLexiconIndex(DICT_HASH, rebuilt.serializeIndex(), { indexedDB: idb.factory })
+          await flushPendingDictionaryCacheWrites()
+        }
+
+        expect(rebuiltCount, `${testCase.name} must trigger lexicon rebuild`).toBe(1)
+
+        // Both the rebuilt lexicon and a fresh hydration from the repaired cache must match baseline identically.
+        const repairedCached = await readCachedLexiconIndex(DICT_HASH, { indexedDB: idb.factory })
+        expect(repairedCached).toBeInstanceOf(ArrayBuffer)
+        const hydratedAfterRepair = kuromojiLexiconFromIndex(tokenizer, repairedCached!)
+
+        for (const reading of sampleReadings) {
+          expect(lex.lookup(reading)).toEqual(baseline.lexicon.lookup(reading))
+          expect(hydratedAfterRepair.lookup(reading)).toEqual(baseline.lexicon.lookup(reading))
+        }
+        for (const kana of sampleKana) {
+          expect(convert(kana, lex)).toEqual(convert(kana, baseline.lexicon))
+          expect(convert(kana, hydratedAfterRepair)).toEqual(convert(kana, baseline.lexicon))
+        }
+      }
+    }, 60_000)
   })
 })

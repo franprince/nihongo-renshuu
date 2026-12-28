@@ -2,10 +2,11 @@
 // `npm test` does first) on sample sentences.
 import kuromoji, { type IpadicFeatures, type Tokenizer } from 'kuromoji'
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { analyze, readingLines, transcriptions } from '../lib/analyze'
-import { addWords, resetDictionary, type RawWord } from '../lib/dictionary'
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
+import { analyze, readingLines, transcriptions, type Segment } from '../lib/analyze'
+import { addWords, classesOf, lookup, rankEntries, resetDictionary, type RawWord, type Word } from '../lib/dictionary'
 import { japaneseGlyphs } from '../lib/glyph-normalize'
+import * as japaneseLib from '../lib/japanese'
 
 let tokenizer: Tokenizer<IpadicFeatures>
 const run = (text: string) => analyze(tokenizer.tokenize(text))
@@ -106,5 +107,119 @@ describe('analyze', () => {
     expect(compound!.reading).toBe('いきざま')
     expect(compound!.romaji).toBe('ikizama')
     expect(compound!.entries[0]!.kanji).toContain('生き様')
+  })
+
+  it('defers toRomaji until segment.romaji is accessed and memoizes per segment', () => {
+    const toRomajiSpy = spyOn(japaneseLib, 'toRomaji')
+    try {
+      const segments = run('東京の図書館で本を読む')
+      expect(toRomajiSpy).toHaveBeenCalledTimes(0)
+
+      const firstWord = segments.find((s) => s.type === 'word')!
+      expect(firstWord.romaji).toBe('tōkyō')
+      expect(toRomajiSpy).toHaveBeenCalledTimes(1)
+
+      // Subsequent reads on the same segment reuse the memoized property without calling toRomaji again.
+      expect(firstWord.romaji).toBe('tōkyō')
+      expect(toRomajiSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      toRomajiSpy.mockRestore()
+    }
+  })
+
+  it('handles quotes, parentheses, punctuation spacing, and scales linearly in transcriptions()', () => {
+    expect(transcriptions(run('「東京」（日本）は、美しい！'))).toEqual({
+      hiragana: '「とうきょう」（にっぽん）は、うつくしい！',
+      romaji: '"tōkyō"(nippon) wa, utsukushii!',
+    })
+
+    const makeWordSegments = (count: number): Segment[] =>
+      Array.from({ length: count }, (_, i) => ({
+        index: i,
+        type: 'word',
+        surface: '東京',
+        reading: 'とうきょう',
+        romaji: 'tōkyō',
+        base: '東京',
+        posLabel: 'noun',
+        furigana: [{ text: '東京', rt: 'とうきょう' }],
+        entries: [],
+        parts: [],
+      }))
+
+    const small = makeWordSegments(400)
+    const large = makeWordSegments(3200)
+
+    // Warm up JIT
+    for (let i = 0; i < 5; i++) {
+      transcriptions(small)
+      transcriptions(large)
+    }
+
+    const measureMedian = (segs: Segment[]) => {
+      const times: number[] = []
+      for (let i = 0; i < 9; i++) {
+        const t0 = performance.now()
+        const out = transcriptions(segs)
+        times.push(performance.now() - t0)
+        expect(out.romaji.length).toBeGreaterThan(0)
+      }
+      times.sort((a, b) => a - b)
+      return times[Math.floor(times.length / 2)]!
+    }
+
+    const smallMs = measureMedian(small)
+    const largeMs = measureMedian(large)
+
+    // 8x input should scale linearly (~8x, far below quadratic ~64x) and stay well under 50ms.
+    expect(largeMs).toBeLessThan(50)
+    expect(largeMs / Math.max(smallMs, 0.5)).toBeLessThan(16)
+  })
+
+  it('caches classesOf per Word across rankEntries calls and clears cleanly on resetDictionary', () => {
+    const candidates = lookup('が')
+    expect(candidates.length).toBeGreaterThan(0)
+    const targetWord = candidates[0]!
+
+    const firstSet = classesOf(targetWord)
+    const secondSet = classesOf(targetWord)
+    expect(secondSet).toBe(firstSet)
+
+    // Repeated rankEntries calls reuse the cached Set without traversing senses again.
+    let senseReads = 0
+    const trackedWord: Word = {
+      id: 999999,
+      kanji: ['試験'],
+      kana: ['しけん'],
+      get senses() {
+        senseReads++
+        return [{ pos: ['noun'], glosses: ['test'], notes: [] }]
+      },
+      common: true,
+      jlpt: 'N4',
+    }
+    const otherWord: Word = {
+      id: 999998,
+      kanji: ['試験'],
+      kana: ['しけん'],
+      senses: [{ pos: ['godan verb'], glosses: ['test verb'], notes: [] }],
+      common: false,
+      jlpt: '',
+    }
+
+    rankEntries([otherWord, trackedWord], { form: '試験', reading: 'しけん', cls: 'noun' })
+    const readsAfterFirst = senseReads
+    rankEntries([otherWord, trackedWord], { form: '試験', reading: 'しけん', cls: 'noun' })
+    expect(senseReads).toBe(readsAfterFirst)
+
+    // resetDictionary releases the WeakMap cache cleanly.
+    const beforeReset = classesOf(trackedWord)
+    resetDictionary()
+    const afterReset = classesOf(trackedWord)
+    expect(afterReset).not.toBe(beforeReset)
+    expect([...afterReset]).toEqual([...beforeReset])
+
+    // Restore dictionary for any subsequent tests.
+    addWords(JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[])
   })
 })

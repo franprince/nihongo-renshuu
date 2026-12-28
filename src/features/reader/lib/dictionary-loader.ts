@@ -2,6 +2,7 @@ import * as fflate from 'fflate'
 import type { IpadicFeatures, Tokenizer as KuromojiTokenizer } from 'kuromoji'
 import Tokenizer from 'kuromoji/src/Tokenizer'
 import DictionaryLoader from 'kuromoji/src/loader/DictionaryLoader'
+import { isValidLexiconIndexBuffer } from './lexicon'
 
 const GZIP_MAGIC_0 = 0x1f
 const GZIP_MAGIC_1 = 0x8b
@@ -12,6 +13,8 @@ const DICT_BUFFERS_STORE = 'buffers'
 const DICT_META_STORE = 'meta'
 const ACTIVE_HASH_META_KEY = 'activeHash'
 const IDB_OP_TIMEOUT_MS = 2_000
+
+export const LEXICON_INDEX_CACHE_FILENAME = 'ime-lexicon-index-v1.bin'
 
 const HASH_SEGMENT_RE = /\/([a-f0-9]{8,64})\/?$/i
 const HASH_VALUE_RE = /^[a-f0-9]{8,64}$/i
@@ -58,6 +61,15 @@ export interface DictionaryLoaderOptions {
   gunzipFallback?: (data: Uint8Array) => Uint8Array
   indexedDB?: IDBFactory | null
   dictHash?: string
+}
+
+export interface LexiconIndexCacheOptions {
+  indexedDB?: IDBFactory | null
+}
+
+export interface BrowserTokenizerResult {
+  tokenizer: KuromojiTokenizer<IpadicFeatures>
+  dictHash: string | undefined
 }
 
 interface DictionaryManifest {
@@ -120,12 +132,32 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
 }
 
 function isValidDictionaryBuffer(filename: string, value: unknown): value is ArrayBuffer {
+  if (filename === LEXICON_INDEX_CACHE_FILENAME) return isValidLexiconIndexBuffer(value)
   if (!isArrayBuffer(value) || value.byteLength === 0) return false
   if (UINT32_ALIGN_FILES.has(filename)) return value.byteLength % 4 === 0
   if (INT16_ALIGN_FILES.has(filename)) return value.byteLength % 2 === 0
   if (RECORD_ALIGN_FILES.has(filename)) return value.byteLength % 10 === 0
   if (NULL_TERM_FILES.has(filename)) return new Uint8Array(value)[value.byteLength - 1] === 0
   return true
+}
+
+const indexedDbCacheByFactory = new WeakMap<IDBFactory, DictionaryBufferCache>()
+
+function resolveIndexedDbFactory(options: { indexedDB?: IDBFactory | null }): IDBFactory | undefined {
+  return 'indexedDB' in options
+    ? (options.indexedDB ?? undefined)
+    : typeof indexedDB !== 'undefined'
+      ? indexedDB
+      : undefined
+}
+
+function getIndexedDbCache(idb: IDBFactory): DictionaryBufferCache {
+  let cache = indexedDbCacheByFactory.get(idb)
+  if (!cache) {
+    cache = createIndexedDbCache(idb)
+    indexedDbCacheByFactory.set(idb, cache)
+  }
+  return cache
 }
 
 function withTimeout<T>(promise: Promise<T>, fallback: T, ms = IDB_OP_TIMEOUT_MS): Promise<T> {
@@ -708,10 +740,51 @@ function loadTokenizerFromPath(
   })
 }
 
-export async function buildBrowserTokenizer(
+/** Reads and validates the cached compact IPADIC reading index for the active dictionary hash. */
+export async function readCachedLexiconIndex(
+  dictHash: string,
+  options: LexiconIndexCacheOptions = {},
+): Promise<ArrayBuffer | undefined> {
+  if (!dictHash || !HASH_VALUE_RE.test(dictHash)) return undefined
+  const idbFactory = resolveIndexedDbFactory(options)
+  if (!idbFactory) return undefined
+  const cache = getIndexedDbCache(idbFactory)
+  const preloaded = await cache.getMany(dictHash, [LEXICON_INDEX_CACHE_FILENAME])
+  if (preloaded.invalidKeys.length > 0) {
+    trackCacheOp(
+      cache.commitHashBuffers(dictHash, new Map(), {
+        pruneAndSetActiveHash: false,
+        deleteKeys: preloaded.invalidKeys,
+      }),
+    )
+  }
+  return preloaded.buffers.get(LEXICON_INDEX_CACHE_FILENAME)
+}
+
+/** Persists a validated compact IPADIC reading index in IndexedDB under the active dictionary hash. */
+export function writeCachedLexiconIndex(
+  dictHash: string,
+  buffer: ArrayBuffer,
+  options: LexiconIndexCacheOptions = {},
+): Promise<void> {
+  if (!dictHash || !HASH_VALUE_RE.test(dictHash) || !isValidLexiconIndexBuffer(buffer)) {
+    return Promise.resolve()
+  }
+  const idbFactory = resolveIndexedDbFactory(options)
+  if (!idbFactory) return Promise.resolve()
+  const op = getIndexedDbCache(idbFactory).commitHashBuffers(
+    dictHash,
+    new Map([[LEXICON_INDEX_CACHE_FILENAME, buffer]]),
+    { pruneAndSetActiveHash: false },
+  )
+  trackCacheOp(op)
+  return op.catch(() => undefined)
+}
+
+export async function buildBrowserTokenizerWithHash(
   dicPath: string,
   options: DictionaryLoaderOptions = {},
-): Promise<KuromojiTokenizer<IpadicFeatures>> {
+): Promise<BrowserTokenizerResult> {
   const fetchImpl = options.fetchImpl ?? fetch
   const decompressionStreamCtor =
     'decompressionStreamCtor' in options
@@ -720,20 +793,15 @@ export async function buildBrowserTokenizer(
         ? DecompressionStream
         : undefined
   const gunzipFallback = options.gunzipFallback ?? fflate.gunzipSync
-  const idbFactory =
-    'indexedDB' in options
-      ? (options.indexedDB ?? undefined)
-      : typeof indexedDB !== 'undefined'
-        ? indexedDB
-        : undefined
-  const cache = idbFactory ? createIndexedDbCache(idbFactory) : undefined
+  const idbFactory = resolveIndexedDbFactory(options)
+  const cache = idbFactory ? getIndexedDbCache(idbFactory) : undefined
 
   const initialTarget = await resolveDictionaryTarget(dicPath, fetchImpl, cache, options.dictHash)
 
   const loadTarget = async (
     target: ResolvedDictionaryTarget,
     allowManifestFallback: boolean,
-  ): Promise<KuromojiTokenizer<IpadicFeatures>> => {
+  ): Promise<BrowserTokenizerResult> => {
     const preloaded = cache && target.hash ? await cache.getMany(target.hash, KUROMOJI_DICT_FILES) : undefined
     const fetchedBuffers = cache && target.hash ? new Map<string, ArrayBuffer>() : undefined
 
@@ -757,7 +825,7 @@ export async function buildBrowserTokenizer(
           )
         }
       }
-      return tokenizer
+      return { tokenizer, dictHash: target.hash }
     } catch (failure) {
       const { err, usedCache } = failure as { err: unknown; usedCache: boolean }
 
@@ -793,7 +861,7 @@ export async function buildBrowserTokenizer(
             undefined,
             undefined,
           )
-          return tokenizer
+          return { tokenizer, dictHash: target.hash }
         } catch (retryFailure) {
           throw (retryFailure as { err: unknown }).err
         }
@@ -803,4 +871,12 @@ export async function buildBrowserTokenizer(
   }
 
   return loadTarget(initialTarget, true)
+}
+
+export async function buildBrowserTokenizer(
+  dicPath: string,
+  options: DictionaryLoaderOptions = {},
+): Promise<KuromojiTokenizer<IpadicFeatures>> {
+  const { tokenizer } = await buildBrowserTokenizerWithHash(dicPath, options)
+  return tokenizer
 }

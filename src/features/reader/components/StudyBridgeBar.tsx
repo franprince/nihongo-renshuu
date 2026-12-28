@@ -1,22 +1,19 @@
 "use client"
 
-import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { ArrowLeft } from "lucide-react"
+import {
+  LazyReviewDeckManagerDialog,
+  preloadReviewDeckManagerDialog,
+} from "@/components/game/lazy-review-deck-manager"
 import { ReviewDeckErrorNotice } from "@/components/game/review-deck-error-notice"
 import { Button } from "@/components/ui/button"
 import { canFocusElement, isFocusLost, resolveFirstFocusableTarget } from "@/lib/a11y/focus"
 import { useI18n } from "@/lib/i18n"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { buildReviewDeckUrl, type ReviewDeckKind, type ReviewItemSource } from "@/lib/review-deck"
-
-const ReviewDeckManagerDialog = dynamic(
-  () => import("@/components/game/review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
-  { ssr: false },
-)
-const preloadReviewDeckManagerDialog = () => { import("@/components/game/review-deck-manager-dialog").catch(() => {}) }
 
 const STUDY_DOCK_OFFSET_PROPERTY = "--study-dock-offset"
 const STUDY_DOCK_OFFSET_BUFFER_PX = 12
@@ -610,7 +607,7 @@ export function StudyBridgeBar({
       {floatingDock && (dockContainer ? createPortal(floatingDock, dockContainer) : floatingDock)}
 
       {managerMounted && (
-        <ReviewDeckManagerDialog
+        <LazyReviewDeckManagerDialog
           open={managerOpen}
           onOpenChange={setManagerOpen}
           onStartReview={handleStartReview}
