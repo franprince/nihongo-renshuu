@@ -8,26 +8,21 @@ import { getWordsSubtitleKey } from "./words-subtitle"
 import { Card, CardContent } from "@/components/ui/card"
 import { StatsDisplay } from "@/components/game/stats-display"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
+import { LazyReviewDeckManagerDialog } from "@/components/game/lazy-review-deck-manager"
 import { ReviewDeckBanner } from "@/components/game/review-deck-banner"
 import { GamePageLayout } from "@/components/layouts/game-page-layout"
 import { PracticeSettingsTrigger } from "@/components/game/practice-settings-trigger"
 import { SessionProgress } from "@/components/game/session-progress"
-import { useAnnounce } from "@/components/ui/live-region"
+import { useAnnounceStatus } from "@/components/ui/live-region"
 import { isBasicHiraganaSelection, resolvePracticeFilter, type WordQuestion, type WordFilter, type CharacterGroup } from "@/lib/japanese/words"
 import { getCharacterGroups, preloadKanaDictionary } from "@/lib/japanese/shared"
 import { beginnerSettings } from "@/lib/practice-preferences"
-import {
-  filterReviewDeckQuestions,
-  getReviewStartedMessageKey,
-  parseReviewItemSource,
-  wordReviewKey,
-  type ReviewDeckKind,
-  type ReviewItemSource,
-} from "@/lib/review-deck"
+import { parseReviewItemSource, wordReviewKey, type ReviewItemSource } from "@/lib/review-deck"
 import { usePracticePreferences } from "@/hooks/use-practice-preferences"
+import { usePracticeReviewDeck } from "@/hooks/use-practice-review-deck"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useMissedReviewPersistence } from "@/hooks/use-missed-review-persistence"
-import { useReviewDeck } from "@/hooks/use-review-deck"
+import { useReviewDeck, type ReviewDeckEntry } from "@/hooks/use-review-deck"
 import { useSessionProgress } from "@/hooks/use-session-progress"
 import { useMobileWordset } from "@/hooks/use-mobile-wordset"
 import type { InitialWordQuestion } from "@/hooks/use-word-game"
@@ -44,11 +39,6 @@ const MobileWordsetModal = dynamic(
   () => import("./mobile-wordset-modal").then((m) => m.MobileWordsetModal),
   { ssr: false },
 )
-const ReviewDeckManagerDialog = dynamic(
-  () => import("@/components/game/review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
-  { ssr: false },
-)
-const preloadReviewDeckManagerDialog = () => { import("@/components/game/review-deck-manager-dialog").catch(() => {}) }
 
 function WordsSearchParamsSync({
   onBeginnerPreset,
@@ -96,14 +86,13 @@ export interface WordsPracticeClientProps {
 export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }: WordsPracticeClientProps) {
   const { t, lang } = useI18n()
   const { theme } = useTheme()
-  const announce = useAnnounce()
   const [settings, saveSettings, applyEphemeral] = usePracticePreferences("words")
   const {
     gameType, mobileConfirmOpen, downloadProgress, busy, downloadError,
     persisting, wordsetSizeLabel, setGameType, confirmWordMode, cancelConfirm,
   } = useMobileWordset(lang, undefined, settings.gameType)
   const wordsDeck = useReviewDeck("words")
-  const { removeMissed: removeMissedWord, items: deckItems } = wordsDeck
+  const { removeMissed: removeMissedWord } = wordsDeck
   const initialWord = initialQuestion?.question.word
   const shouldPersistMissed = useCallback(
     (question: WordQuestion) => gameType === "words" && question.word !== initialWord,
@@ -122,39 +111,22 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     onPersistMissed,
     onPersistMastered: removeMissedWord,
   })
-  const { startReviewWith, resetSession, updatePacing, syncDeckReview } = session
-  useEffect(() => {
-    resetDismissal()
-  }, [session.sessionId, resetDismissal])
+  const { resetSession, updatePacing } = session
 
   const [characterGroups, setCharacterGroups] = useState<CharacterGroup[]>(() => initialCharacterGroups ?? [])
   const [groupsReady, setGroupsReady] = useState(() => Boolean(initialCharacterGroups?.length))
   const [groupError, setGroupError] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const lastGroupStatusRef = useRef<"error" | "loading" | "ready" | null>(null)
-  const groupStatus: "error" | "loading" | "ready" = groupError ? "error" : !groupsReady ? "loading" : "ready"
-
-  useEffect(() => {
-    if (lastGroupStatusRef.current === groupStatus) return
-    lastGroupStatusRef.current = groupStatus
-    if (groupStatus === "error") announce(t("practice.loadingError"), "assertive")
-    else if (groupStatus === "loading") announce(t("loading"), "polite")
-  }, [announce, groupStatus, t])
+  useAnnounceStatus(
+    groupError
+      ? { key: "error", message: t("practice.loadingError"), politeness: "assertive" }
+      : !groupsReady
+        ? { key: "loading", message: t("loading"), politeness: "polite" }
+        : null,
+  )
   const [incorrectChars, setIncorrectChars] = useState<Map<string, { count: number; romaji: string }>>(new Map())
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
-  const [managerOpen, setManagerOpen] = useState(false)
-
-  const startDeckReview = useCallback((source?: ReviewItemSource) => {
-    const questions = filterReviewDeckQuestions(deckItems, source)
-    if (!questions.length) return
-    if (questions.some(q => Boolean(q.word?.kanji))) {
-      ensureNotebookExtendedCjkFonts(theme)
-    }
-    setIncorrectChars(new Map())
-    startReviewWith(questions, "deck", source)
-    announce(t(getReviewStartedMessageKey(questions.length, source), { count: questions.length }))
-  }, [deckItems, startReviewWith, announce, t, theme])
 
   const hasKanjiReviewSession = session.reviewing && Boolean(session.reviewQuestions?.some(q => Boolean(q.word?.kanji)))
   useEffect(() => {
@@ -162,10 +134,6 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
       ensureNotebookExtendedCjkFonts(theme)
     }
   }, [settings.gameType, hasKanjiReviewSession, theme])
-
-  const startDeckReviewFromDialog = useCallback((_kind: ReviewDeckKind, source?: ReviewItemSource) => {
-    startDeckReview(source)
-  }, [startDeckReview])
 
   const filter = useMemo<WordFilter>(
     () => settings.filter ?? { selectedGroups: characterGroups.map(group => group.id), minLength: 3, maxLength: 6 },
@@ -202,20 +170,30 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     reset(settings.playMode, settings.targetCount)
   }, [reset, settings.playMode, settings.targetCount])
 
-  useEffect(() => {
-    if (!session.reviewing || session.reviewSource !== "deck" || session.sessionComplete) return
-    syncDeckReview(filterReviewDeckQuestions(deckItems, session.reviewItemSource), {
-      onEmpty: exitReview,
-      onRestart: clearIncorrectChars,
-    })
-  }, [session.reviewing, session.reviewSource, session.reviewItemSource, session.sessionComplete, deckItems, syncDeckReview, exitReview, clearIncorrectChars])
-
-  const openManager = useCallback(() => {
-    if (deckItems.some(item => Boolean(item.question.word?.kanji))) {
+  const handleBeforeStartReview = useCallback((questions: readonly WordQuestion[]) => {
+    if (questions.some(q => Boolean(q.word?.kanji))) {
       ensureNotebookExtendedCjkFonts(theme)
     }
-    setManagerOpen(true)
-  }, [deckItems, theme])
+    setIncorrectChars(new Map())
+  }, [theme])
+
+  const handleBeforeOpenManager = useCallback((items: readonly ReviewDeckEntry<WordQuestion>[]) => {
+    if (items.some(item => Boolean(item.question.word?.kanji))) {
+      ensureNotebookExtendedCjkFonts(theme)
+    }
+  }, [theme])
+
+  const { managerOpen, startDeckReview, bannerProps, dialogProps } = usePracticeReviewDeck<WordQuestion>({
+    kind: "words",
+    deck: wordsDeck,
+    session,
+    resetDismissal,
+    onDismissStorageError: handleDismissStorageError,
+    onExitReview: exitReview,
+    onBeforeStartReview: handleBeforeStartReview,
+    onBeforeOpenManager: handleBeforeOpenManager,
+    onRestart: clearIncorrectChars,
+  })
   const openSettings = useCallback(() => setSettingsOpen(true), [])
 
   const applyBeginnerPreset = useCallback(() => {
@@ -253,20 +231,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   return <GamePageLayout kicker="ローマ字の練習" title={t("wordsLabel")} subtitle={subtitle}
     configuration={configuration} progress={<SessionProgress {...session} />}
     settingsTrigger={<PracticeSettingsTrigger onClick={openSettings} onPreload={preloadWordsSettingsOverlay} />}
-    topbarContent={
-      <ReviewDeckBanner
-        count={wordsDeck.count}
-        reviewing={session.reviewing}
-        reviewSource={session.reviewItemSource}
-        inProgress={session.answeredCount > 0 && !session.sessionComplete}
-        onStartReview={startDeckReview}
-        onExitReview={exitReview}
-        onManage={openManager}
-        onPreload={preloadReviewDeckManagerDialog}
-        storageError={wordsDeck.storageError}
-        onDismissStorageError={handleDismissStorageError}
-      />
-    }
+    topbarContent={<ReviewDeckBanner {...bannerProps} />}
     stats={<StatsDisplay {...session} />}
   >
     <Suspense fallback={null}>
@@ -275,22 +240,13 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
     {settingsOpen && (
       <WordsSettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} mode={settings.mode} gameType={gameType} playMode={currentPlayMode} targetCount={session.settingsTargetCount} filter={filter} onApply={apply} characterGroups={characterGroups} hasActiveSession={session.answeredCount > 0 && !session.sessionComplete} reviewing={session.reviewing} />
     )}
-    {managerOpen && (
-      <ReviewDeckManagerDialog
-        open={managerOpen}
-        onOpenChange={setManagerOpen}
-        kind="words"
-        initialFilter={session.reviewItemSource ?? "all"}
-        inProgress={session.answeredCount > 0 && !session.sessionComplete}
-        onStartReview={startDeckReviewFromDialog}
-      />
-    )}
-    {session.sessionComplete
+    {managerOpen && <LazyReviewDeckManagerDialog {...dialogProps} />}
+    {session.summaryOpen
       ? <SessionSummaryCard
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); setIncorrectChars(new Map()); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); reset(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={() => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); reset("infinite") }}
+          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); reset("infinite") }}
           incorrectChars={incorrectChars}
           incorrectCharsLabel={t("incorrectChars")}
           tableCharacterLabel={t("tableCharacter")}
@@ -306,7 +262,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           </Card>
         </div>
       )
-      : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} onRequestOpenSettings={openSettings} disableNext={session.sessionComplete} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
+      : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} isFinalQuestion={session.isFinalQuestion} awaitingSummary={session.awaitingSummary} onViewSummary={session.openSummary} onRequestOpenSettings={openSettings} disableNext={session.summaryOpen} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
     {mobileConfirmOpen && (
       <MobileWordsetModal open={mobileConfirmOpen} title={t("words.downloadTitle")} message={t("words.downloadMessage", { size: wordsetSizeLabel })} progress={downloadProgress} busy={busy} error={downloadError ? t(downloadError) : null} statusMessage={t(persisting ? "words.downloadPersisting" : "words.downloading")} onCancel={() => { cancelConfirm(); saveSettings({ ...settings, gameType: "characters" }) }} onConfirm={confirmWordMode} confirmLabel={t(downloadError ? "words.downloadRetry" : "common.download")} cancelLabel={t("common.cancel")} confirmDisabled={busy} />
     )}

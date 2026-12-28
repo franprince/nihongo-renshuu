@@ -19,7 +19,7 @@ export function Footer() {
   const isGameRoute = gameRoutes.some(route => pathname?.startsWith(route))
 
   return (
-    <footer className={cn("border-t border-border bg-card px-4 sm:px-6", isGameRoute && "hidden md:block")}>
+    <footer data-site-footer="" className={cn("border-t border-border bg-card px-4 sm:px-6", isGameRoute && "hidden md:block")}>
       <div className="mx-auto flex max-w-[75rem] flex-wrap justify-between gap-6 py-9 text-sm text-muted-foreground">
         <div className="flex flex-col gap-1">
           <span className="flex items-center gap-2 font-bold text-foreground">{t("footer.developedBy")} Fran <ArgentinaFlag /></span>
