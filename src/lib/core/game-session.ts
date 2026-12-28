@@ -20,6 +20,7 @@ export interface SessionState {
     targetCount: number
     playMode: PlayMode
     sessionComplete: boolean
+    summaryOpen: boolean
     sessionId: number
     lastQuestionId: number
     basePoints: number
@@ -31,6 +32,7 @@ export type SessionOutcomeEvent =
     | (QuestionIdentity & { type: "question-skipped" })
 
 export type SessionEvent = SessionOutcomeEvent
+    | { type: "summary-opened" }
     | { type: "session-restarted"; playMode?: PlayMode; targetCount?: number }
     | { type: "pacing-updated"; playMode?: PlayMode; targetCount?: number }
     | { type: "mode-changed"; playMode: PlayMode }
@@ -39,6 +41,12 @@ export type SessionEvent = SessionOutcomeEvent
 export interface GameSessionProps {
     sessionId: number
     onSessionEvent: (event: SessionOutcomeEvent) => void
+    /** True when the current unanswered question is the final question of a fixed-length session. */
+    isFinalQuestion?: boolean
+    /** True when the session target is reached and final-question feedback is waiting to open the summary. */
+    awaitingSummary?: boolean
+    /** Opens the session summary from final-question feedback. */
+    onViewSummary?: () => void
 }
 
 function validTarget(target: number) {
@@ -50,7 +58,7 @@ export function createSession({ targetCount = 10, playMode = "session", basePoin
         score: 0, streak: 0, bestStreak: 0,
         answeredCount: 0, correctCount: 0, skippedCount: 0, outcomes: [],
         targetCount: validTarget(targetCount) ? targetCount : 10,
-        playMode, basePoints, sessionComplete: false, sessionId: 0, lastQuestionId: -1,
+        playMode, basePoints, sessionComplete: false, summaryOpen: false, sessionId: 0, lastQuestionId: -1,
     }
 }
 
@@ -60,15 +68,21 @@ export function pacingChangeRestartsSession({ reviewing, playMode }: { reviewing
 
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
     switch (event.type) {
+        case "summary-opened": {
+            if (!state.sessionComplete || state.summaryOpen) return state
+            return { ...state, summaryOpen: true }
+        }
         case "pacing-updated": {
             const targetCount = event.targetCount ?? state.targetCount
             if (!validTarget(targetCount)) return state
             const playMode = event.playMode ?? state.playMode
+            const sessionComplete = playMode === "session" && state.answeredCount >= targetCount
             return {
                 ...state,
                 playMode,
                 targetCount,
-                sessionComplete: playMode === "session" && state.answeredCount >= targetCount,
+                sessionComplete,
+                summaryOpen: sessionComplete ? (state.sessionComplete ? state.summaryOpen : true) : false,
             }
         }
         case "session-restarted":
@@ -99,6 +113,7 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
                 skippedCount: state.skippedCount + Number(event.type === "question-skipped"),
                 outcomes: [...state.outcomes, event.type === "question-skipped" ? "skipped" : correct ? "correct" : "incorrect"],
                 sessionComplete: state.playMode === "session" && answeredCount >= state.targetCount,
+                summaryOpen: false,
                 lastQuestionId: event.questionId,
             }
         }

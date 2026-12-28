@@ -1,6 +1,7 @@
 import { ExternalLink, Info, RotateCcw } from 'lucide-react'
 import { memo, useMemo } from 'react'
 import { LangText } from '@/components/ui/lang-text'
+import { useAnnounceStatus } from '@/components/ui/live-region'
 import { useReaderI18n as useI18n, type ReaderTranslationKey } from '../i18n'
 import type { Segment } from '../lib/analyze'
 import type { Provider } from '../lib/translate'
@@ -8,7 +9,7 @@ import type { TranslationErrorCode, TranslationGroup } from '../lib/translationT
 import { hiraToKata } from '../lib/japanese'
 import { googleCode, toTag, type Language } from '../lib/languages'
 import { LanguagePicker, type LanguageChoice } from './LanguagePicker'
-import { Badge, Card, CopyButton, Ruby, Skeleton, SpeakButton, ToggleChip, useAnnounceStatus } from './ui'
+import { Badge, Card, CopyButton, Ruby, Skeleton, SpeakButton, ToggleChip } from './ui'
 
 export type DisplayOptions = { furigana: boolean; romaji: boolean }
 
