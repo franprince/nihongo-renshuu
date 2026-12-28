@@ -436,7 +436,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           )}
         </div>
       </div>
-      {(translation?.status === 'error' || translation?.status === 'unavailable') && (
+      {(translation?.status === 'error' || translation?.status === 'unavailable' || translation?.status === 'untranslated') && (
         <div className="border-b border-border px-5 py-4">
           <TranslationContent
             translation={translation}
@@ -477,7 +477,7 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
           </button>
         </div>
       )}
-      {translation?.status !== 'unavailable' && (
+      {translation?.status !== 'unavailable' && translation?.status !== 'untranslated' && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 sm:px-4">
           <TranslationLinks text={text} target={language.target} />
           <div className="flex items-center gap-2">
