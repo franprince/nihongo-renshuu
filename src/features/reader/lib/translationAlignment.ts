@@ -42,13 +42,20 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
 
   const sourceAnchors = anchors(source)
   const targetAnchors = anchors(target)
-  const points: Cut[] = []
+  const pointMap = new Map<string, { source: number; target: number; weight: number }>()
   for (const [token, indices] of sourceAnchors) {
     const other = targetAnchors.get(token)
     // Repeated words/numbers cannot establish which occurrence owns the translation.
-    if (indices.length === 1 && other?.length === 1) points.push({ source: indices[0]!, target: other[0]! })
+    if (indices.length === 1 && other?.length === 1) {
+      const s = indices[0]!
+      const t = other[0]!
+      const key = `${s}:${t}`
+      const existing = pointMap.get(key)
+      if (existing) existing.weight += 1
+      else pointMap.set(key, { source: s, target: t, weight: 1 })
+    }
   }
-  points.sort((a, b) => a.source - b.source || a.target - b.target)
+  const points = [...pointMap.values()].sort((a, b) => a.source - b.source || a.target - b.target)
   // A token shared once by chance ("THE" in a band name, "the" in an untranslated phrase) must not outvote
   // the anchors around it. Of two crossing anchors, drop the one that crosses more, then the one farther
   // from its own row; equally supported crossings are real reorders and still merge below.
@@ -56,36 +63,36 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
   const sources = new Int32Array(pointCount)
   const targets = new Int32Array(pointCount)
   const distances = new Int32Array(pointCount)
-  const active = new Uint8Array(pointCount)
-  const crossCount = new Int32Array(pointCount)
+  const weights = new Int32Array(pointCount)
+  const crossWeight = new Int32Array(pointCount)
   for (let i = 0; i < pointCount; i++) {
     const point = points[i]!
     sources[i] = point.source
     targets[i] = point.target
     distances[i] = Math.abs(point.source - point.target)
-    active[i] = 1
+    weights[i] = point.weight
   }
   for (let i = 0; i < pointCount; i++) {
     const si = sources[i]!
     const ti = targets[i]!
-    let count = 0
+    let total = 0
     for (let j = 0; j < pointCount; j++) {
-      if ((si < sources[j]!) !== (ti < targets[j]!)) count++
+      if ((si < sources[j]!) !== (ti < targets[j]!)) total += weights[j]!
     }
-    crossCount[i] = count
+    crossWeight[i] = total
   }
   for (;;) {
     let outlier = -1
     for (let i = 0; i < pointCount; i++) {
-      if (!active[i] || !crossCount[i]) continue
+      if (!weights[i] || !crossWeight[i]) continue
       const si = sources[i]!
       const ti = targets[i]!
-      const ci = crossCount[i]!
+      const ci = crossWeight[i]!
       const di = distances[i]!
       for (let j = 0; j < pointCount; j++) {
-        if (!active[j]) continue
+        if (!weights[j]) continue
         if ((si < sources[j]!) !== (ti < targets[j]!)) {
-          const cj = crossCount[j]!
+          const cj = crossWeight[j]!
           if (ci > cj || ci === cj && di > distances[j]!) {
             outlier = i
             break
@@ -95,16 +102,39 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
       if (outlier !== -1) break
     }
     if (outlier === -1) break
-    active[outlier] = 0
     const so = sources[outlier]!
     const to = targets[outlier]!
-    for (let k = 0; k < pointCount; k++) {
-      if (active[k] && (sources[k]! < so) !== (targets[k]! < to)) {
-        crossCount[k] = crossCount[k]! - 1
+    const affected: number[] = []
+    for (let j = 0; j < pointCount; j++) {
+      if (weights[j] && (sources[j]! < so) !== (targets[j]! < to)) affected.push(j)
+    }
+    let step = weights[outlier]!
+    if (step > 1 && outlier > 0 && affected.length > 0) {
+      for (let k = 0; k < outlier && step > 1; k++) {
+        if (!weights[k]) continue
+        const kc = crossWeight[k]!
+        const sk = sources[k]!
+        const tk = targets[k]!
+        if (!kc || (sk < so) !== (tk < to)) continue
+        const kd = distances[k]!
+        for (let a = 0; a < affected.length; a++) {
+          const j = affected[a]!
+          if ((sk < sources[j]!) === (tk < targets[j]!)) continue
+          const need = crossWeight[j]! - kc + (kd > distances[j]! ? 0 : 1)
+          if (need < step) {
+            step = need
+            if (step <= 1) break
+          }
+        }
       }
     }
+    for (let a = 0; a < affected.length; a++) {
+      const j = affected[a]!
+      crossWeight[j] = crossWeight[j]! - step
+    }
+    weights[outlier] = weights[outlier]! - step
   }
-  const keptPoints = points.filter((_, i) => active[i] === 1)
+  const keptPoints = points.filter((_, i) => weights[i]! > 0)
   const blocks: Block[] = []
   for (const point of keptPoints) {
     const block = { start: point.source, end: point.source, from: point.target, to: point.target }

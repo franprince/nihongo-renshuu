@@ -160,16 +160,22 @@ export function createDictionaryWorkerDecoder(
     }
   }
 
-  const settleCancel = (entry: PendingStream, notifyWorker: boolean) => {
+  const settleEntry = (entry: PendingStream, finalize: () => void) => {
     if (entry.settled) return
     entry.settled = true
     activeStreams.delete(entry.id)
     entry.cleanup()
-    if (notifyWorker) {
-      postToWorker(worker, { type: 'cancel', id: entry.id })
-    }
-    entry.resolve({ usedWorker: true, count: entry.count, cancelled: true })
+    finalize()
     scheduleIdleTermination()
+  }
+
+  const settleCancel = (entry: PendingStream, notifyWorker: boolean) => {
+    settleEntry(entry, () => {
+      if (notifyWorker) {
+        postToWorker(worker, { type: 'cancel', id: entry.id })
+      }
+      entry.resolve({ usedWorker: true, count: entry.count, cancelled: true })
+    })
   }
 
   const terminateWorker = (crashError?: Error) => {
@@ -243,6 +249,36 @@ export function createDictionaryWorkerDecoder(
         unrefTimer(startupTimer)
       }
 
+      const enqueueAckedStep = (
+        entry: PendingStream,
+        run: () => boolean | Promise<boolean>,
+        countDelta: number,
+        ackErrorMessage: string,
+      ) => {
+        entry.queue = entry.queue
+          .then(async () => {
+            if (entry.settled || current !== worker) return
+            const keepGoing = await run()
+            if (entry.settled) return
+            if (!keepGoing) {
+              settleCancel(entry, true)
+              return
+            }
+            if (countDelta > 0) {
+              entry.count += countDelta
+            }
+            if (!postToWorker(current, { type: 'ack', id: entry.id })) {
+              terminateWorker(new Error(ackErrorMessage))
+            }
+          })
+          .catch((err) => {
+            settleEntry(entry, () => {
+              postToWorker(current, { type: 'cancel', id: entry.id })
+              entry.reject(err instanceof Error ? err : new Error(String(err)))
+            })
+          })
+      }
+
       worker.onmessage = (event: MessageEvent<DictionaryDecodeWorkerResponse>) => {
         if (current !== worker) return
         const message = event.data
@@ -266,98 +302,45 @@ export function createDictionaryWorkerDecoder(
         if (message.type === 'batch') {
           if (entry.kind !== 'words') return
           const batch = message.words
-          entry.queue = entry.queue
-            .then(async () => {
-              if (entry.settled || current !== worker) return
-              const keepGoing = await entry.onBatch(batch)
-              if (entry.settled) return
-              if (!keepGoing) {
-                settleCancel(entry, true)
-                return
-              }
-              entry.count += batch.length
-              if (!postToWorker(current, { type: 'ack', id: entry.id })) {
-                terminateWorker(new Error('Dictionary decode worker failed to acknowledge batch'))
-              }
-            })
-            .catch((err) => {
-              if (entry.settled) return
-              entry.settled = true
-              activeStreams.delete(entry.id)
-              entry.cleanup()
-              postToWorker(current, { type: 'cancel', id: entry.id })
-              entry.reject(err instanceof Error ? err : new Error(String(err)))
-              scheduleIdleTermination()
-            })
+          enqueueAckedStep(
+            entry,
+            () => entry.onBatch(batch),
+            batch.length,
+            'Dictionary decode worker failed to acknowledge batch',
+          )
           return
         }
 
         if (message.type === 'glossMeta') {
           if (entry.kind !== 'glosses') return
           const { total, samples } = message
-          entry.queue = entry.queue
-            .then(async () => {
-              if (entry.settled || current !== worker) return
-              const keepGoing = entry.onMeta ? await entry.onMeta({ total, samples }) : true
-              if (entry.settled) return
-              if (!keepGoing) {
-                settleCancel(entry, true)
-                return
-              }
-              if (!postToWorker(current, { type: 'ack', id: entry.id })) {
-                terminateWorker(new Error('Dictionary decode worker failed to acknowledge gloss metadata'))
-              }
-            })
-            .catch((err) => {
-              if (entry.settled) return
-              entry.settled = true
-              activeStreams.delete(entry.id)
-              entry.cleanup()
-              postToWorker(current, { type: 'cancel', id: entry.id })
-              entry.reject(err instanceof Error ? err : new Error(String(err)))
-              scheduleIdleTermination()
-            })
+          enqueueAckedStep(
+            entry,
+            () => (entry.onMeta ? entry.onMeta({ total, samples }) : true),
+            0,
+            'Dictionary decode worker failed to acknowledge gloss metadata',
+          )
           return
         }
 
         if (message.type === 'glossBatch') {
           if (entry.kind !== 'glosses') return
           const { glosses, offset } = message
-          entry.queue = entry.queue
-            .then(async () => {
-              if (entry.settled || current !== worker) return
-              const keepGoing = await entry.onBatch(glosses, offset)
-              if (entry.settled) return
-              if (!keepGoing) {
-                settleCancel(entry, true)
-                return
-              }
-              entry.count += glosses.length
-              if (!postToWorker(current, { type: 'ack', id: entry.id })) {
-                terminateWorker(new Error('Dictionary decode worker failed to acknowledge gloss batch'))
-              }
-            })
-            .catch((err) => {
-              if (entry.settled) return
-              entry.settled = true
-              activeStreams.delete(entry.id)
-              entry.cleanup()
-              postToWorker(current, { type: 'cancel', id: entry.id })
-              entry.reject(err instanceof Error ? err : new Error(String(err)))
-              scheduleIdleTermination()
-            })
+          enqueueAckedStep(
+            entry,
+            () => entry.onBatch(glosses, offset),
+            glosses.length,
+            'Dictionary decode worker failed to acknowledge gloss batch',
+          )
           return
         }
 
         if (message.type === 'done') {
           const total = message.total
           entry.queue = entry.queue.then(() => {
-            if (entry.settled) return
-            entry.settled = true
-            activeStreams.delete(entry.id)
-            entry.cleanup()
-            entry.resolve({ usedWorker: true, count: total, cancelled: false })
-            scheduleIdleTermination()
+            settleEntry(entry, () => {
+              entry.resolve({ usedWorker: true, count: total, cancelled: false })
+            })
           })
           return
         }
@@ -365,12 +348,9 @@ export function createDictionaryWorkerDecoder(
         if (message.type === 'error') {
           const error = new Error(message.message || 'Dictionary decode worker failed')
           entry.queue = entry.queue.then(() => {
-            if (entry.settled) return
-            entry.settled = true
-            activeStreams.delete(entry.id)
-            entry.cleanup()
-            entry.reject(error)
-            scheduleIdleTermination()
+            settleEntry(entry, () => {
+              entry.reject(error)
+            })
           })
         }
       }
