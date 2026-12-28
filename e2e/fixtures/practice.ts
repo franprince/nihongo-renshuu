@@ -49,6 +49,11 @@ export async function finishSession(page: Page, answer: () => Promise<void>, nex
             await expect(next).toBeEnabled()
             await next.click()
             await expect(next).toBeHidden()
+        } else {
+            const viewSummary = page.getByRole('button', { name: 'View Summary', exact: true })
+            await expect(viewSummary).toBeEnabled()
+            await viewSummary.click()
+            await expect(viewSummary).toBeHidden()
         }
     }
     await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()

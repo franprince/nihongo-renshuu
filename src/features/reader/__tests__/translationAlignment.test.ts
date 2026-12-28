@@ -151,4 +151,70 @@ describe('captured independent translations', () => {
     expect(alignTranslation(source, text).groups.map(({ start, end }) => [start, end]))
       .toEqual(source.map((_, i) => [i, i]))
   })
+
+  it('preserves asymmetric pruning and cut checks when anchors share a source or target row', () => {
+    const sharedSource = alignTranslation(
+      ['猫 ALPHA', '犬 BETA GAMMA', '鳥 DELTA', '魚 EPSILON'],
+      'cat ALPHA\ndog BETA\nbird DELTA\nfish GAMMA EPSILON',
+    )
+    expect(sharedSource.groups.map(({ start, end, text }) => [start, end, text])).toEqual([
+      [0, 0, 'cat ALPHA'],
+      [1, 1, 'dog BETA'],
+      [2, 2, 'bird DELTA'],
+      [3, 3, 'fish GAMMA EPSILON'],
+    ])
+
+    const sharedTarget = alignTranslation(
+      ['猫 ALPHA', '犬 BETA', '鳥 GAMMA', '魚 DELTA'],
+      'cat ALPHA\ndog BETA GAMMA\nfish DELTA',
+    )
+    expect(sharedTarget.groups.map(({ start, end, text }) => [start, end, text])).toEqual([
+      [0, 2, 'cat ALPHA\ndog BETA GAMMA'],
+      [3, 3, 'fish DELTA'],
+    ])
+  })
+
+  it('breaks equal crossing-count ties by row distance and preserves equal-distance reorders', () => {
+    const distanceTie = alignTranslation(
+      ['猫 ALPHA', '犬 BETA', '鳥 GAMMA', '魚 DELTA'],
+      'other\ndog BETA\ncat ALPHA\nbird GAMMA\nfish DELTA',
+    )
+    expect(distanceTie.groups.map(({ start, end, text }) => [start, end, text])).toEqual([
+      [0, 0, 'other'],
+      [1, 2, 'dog BETA\ncat ALPHA\nbird GAMMA'],
+      [3, 3, 'fish DELTA'],
+    ])
+
+    const equalDistance = alignTranslation(
+      ['猫 ALPHA', '犬 BETA', '鳥 GAMMA'],
+      'dog BETA\ncat ALPHA\nbird GAMMA',
+    )
+    expect(equalDistance.groups.map(({ start, end, text }) => [start, end, text])).toEqual([
+      [0, 1, 'dog BETA\ncat ALPHA'],
+      [2, 2, 'bird GAMMA'],
+    ])
+  })
+
+  it('prunes a 180-anchor API-legal crossing input accurately and quickly', () => {
+    const total = 180
+    const crossing = 60
+    const source = Array.from({ length: total }, (_, i) => `あ${i}`)
+    const targetLines = [
+      ...Array.from({ length: crossing }, (_, i) => `${total - 1 - i}`),
+      ...Array.from({ length: total - crossing }, (_, i) => `${i}`),
+    ]
+    const text = targetLines.join('\n')
+    expect(source.join('\n').length).toBeLessThanOrEqual(1000)
+
+    const startTime = performance.now()
+    const spans = alignSpans(source, text)
+    const elapsedMs = performance.now() - startTime
+
+    expect(elapsedMs).toBeLessThan(200)
+    expect(spans.map(span => text.slice(span.from, span.to)).join('')).toBe(text)
+    expect(spans.map(({ start, end }) => [start, end])).toEqual([
+      ...Array.from({ length: total - crossing - 1 }, (_, i) => [i, i]),
+      [total - crossing - 1, total - 1],
+    ])
+  })
 })
