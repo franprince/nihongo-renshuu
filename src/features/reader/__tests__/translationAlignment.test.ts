@@ -240,10 +240,12 @@ describe('captured independent translations', () => {
     ])
   })
 
-  it('prunes one anchor copy per iteration to preserve the exact original discard order and boundaries', () => {
+  it('prunes anchor copies safely to preserve the exact original discard order and boundaries', () => {
     // Anchors: (1,2) w=2, (2,1) w=3, (2,6) w=4, (4,3) w=3, (6,2) w=2, (7,2) w=1.
-    // Removing all copies of an outlier at once drops (1,2) and merges rows 0..1 into a single span;
-    // decrementing one copy per iteration preserves both (1,2) and (2,6), matching the original boundaries.
+    // After 1 copy of (4,3) is removed, (2,6) drops from 6 to 5 crossings, so (2,1) (6 crossings,
+    // crossing (2,6) asymmetrically) is pruned before the remaining copies of (4,3), lowering (1,2)
+    // from 6 to 3 and preserving both (1,2) and (2,6). Bulk-discarding all 3 copies of (4,3) at once
+    // drops (7,2) to 4 while (1,2) is still 6, discarding (1,2) and merging rows 0..1 into one span.
     const source = [
       '一',
       '二 AAA AAB',
@@ -275,6 +277,43 @@ describe('captured independent translations', () => {
     expect(alignTranslation(source, text).groups).toEqual([
       { start: 0, end: 0, text: 'あ\nい BBA BBB BBC' },
       { start: 1, end: 2, text: 'う AAA AAB EEA EEB FFA\nえ DDA DDB DDC\nお\nか\nき CCA CCB CCC CCD' },
+      { start: 3, end: 7, text: 'く' },
+    ])
+
+    // Anchors: (1,2) w=1, (2,1) w=2, (2,6) w=4, (4,3) w=3, (6,2) w=1, (7,2) w=2.
+    // Exercises an intermediate safe batch step (step=2 of weight 3 on (4,3)) before pivoting to (2,1);
+    // bulk discard removes all 3 copies of (4,3) at once, dropping (1,2) and merging rows 0..1.
+    const batchedSource = [
+      '一',
+      '二 AAA',
+      '三 BBA BBB CCA CCB CCC CCD',
+      '四',
+      '五 DDA DDB DDC',
+      '六',
+      '七 EEA',
+      '八 FFA FFB',
+    ]
+    const batchedText = [
+      'あ',
+      'い BBA BBB',
+      'う AAA EEA FFA FFB',
+      'え DDA DDB DDC',
+      'お',
+      'か',
+      'き CCA CCB CCC CCD',
+      'く',
+    ].join('\n')
+
+    const batchedFirstCut = batchedText.indexOf('う AAA EEA')
+    const batchedSecondCut = batchedText.indexOf('く')
+    expect(alignSpans(batchedSource, batchedText)).toEqual([
+      { start: 0, end: 0, from: 0, to: batchedFirstCut },
+      { start: 1, end: 2, from: batchedFirstCut, to: batchedSecondCut },
+      { start: 3, end: 7, from: batchedSecondCut, to: batchedText.length },
+    ])
+    expect(alignTranslation(batchedSource, batchedText).groups).toEqual([
+      { start: 0, end: 0, text: 'あ\nい BBA BBB' },
+      { start: 1, end: 2, text: 'う AAA EEA FFA FFB\nえ DDA DDB DDC\nお\nか\nき CCA CCB CCC CCD' },
       { start: 3, end: 7, text: 'く' },
     ])
   })
