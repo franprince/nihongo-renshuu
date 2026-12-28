@@ -422,10 +422,11 @@ describe("Words mode-aware subtitle", () => {
                 fireEvent.click(screen.getByTestId("settings-trigger"))
                 const dialog = await screen.findByRole("dialog")
                 // h1 ("あ") through h10 ("わ") selected; h11_a ("が") and h26_a ("ぴゃ") unselected
-                expect(within(dialog).getByRole("button", { name: "あ" }).getAttribute("aria-pressed")).toBe("true")
-                expect(within(dialog).getByRole("button", { name: "わ" }).getAttribute("aria-pressed")).toBe("true")
-                expect(within(dialog).getByRole("button", { name: "が" }).getAttribute("aria-pressed")).toBe("false")
-                expect(within(dialog).getByRole("button", { name: "ぴゃ" }).getAttribute("aria-pressed")).toBe("false")
+                expect(within(dialog).getByRole("button", { name: "あ a" })).toHaveAttribute("aria-pressed", "true")
+                expect(within(dialog).getByRole("button", { name: "あ a" })).toHaveAccessibleDescription(`${locale.hiraganaLabel} · a (あ / い / う / え / お)`)
+                expect(within(dialog).getByRole("button", { name: "わ wa" })).toHaveAttribute("aria-pressed", "true")
+                expect(within(dialog).getByRole("button", { name: "が ga" })).toHaveAttribute("aria-pressed", "false")
+                expect(within(dialog).getByRole("button", { name: "ぴゃ pya" })).toHaveAttribute("aria-pressed", "false")
             } finally {
                 unmount?.()
                 getChar.mockRestore(); fetcher.mockRestore()

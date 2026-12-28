@@ -79,6 +79,11 @@ function renderKanjiShell() {
                 <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
                   Miss 月
                 </button>
+                {sessionProps.awaitingSummary && (
+                  <button type="button" onClick={sessionProps.onViewSummary}>
+                    View Summary
+                  </button>
+                )}
               </div>
             )}
           />
@@ -234,8 +239,9 @@ describe("PracticePageShell review deck", () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
 
-      // Complete the 1-question session and restart via SessionSummaryCard
+      // Complete the 1-question session, open SessionSummaryCard, and restart
       fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
       fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
 
       // A miss in the restarted session should resurface the warning
@@ -284,6 +290,7 @@ describe("PracticePageShell review deck", () => {
 
       // Restarting the session allows the warning to announce again
       fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
       fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(politeTexts()).toContain(expectedAnnouncement)
@@ -477,9 +484,11 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByTestId("review-size").textContent).toBe("2")
     expect(screen.getByText("1 rounds left")).toBeTruthy()
 
-    // Mastering final missed item empties storage and shows SessionSummaryCard
+    // Mastering final missed item empties storage, holds final feedback, then shows SessionSummaryCard on View Summary
     fireEvent.click(screen.getByRole("button", { name: "Master second" }))
     expect(readReviewDeck("kanji")).toHaveLength(0)
+    expect(screen.queryByText("Session complete")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
     expect(screen.getByText("Session complete")).toBeTruthy()
   })
 

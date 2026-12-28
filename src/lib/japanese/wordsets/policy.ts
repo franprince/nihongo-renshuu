@@ -1,9 +1,8 @@
 /** Language/device selection and browser confirmation policy. */
 import { removeKey, writeRaw } from "@/lib/safe-storage"
-import type { DatasetLanguage } from "./contracts"
+import { normalizeLang } from "../shared/language"
 
-export const normalizeLang = (lang?: string): DatasetLanguage =>
-  ["en", "ja"].includes(lang?.toLowerCase() ?? "") ? "en" : "es"
+export { normalizeLang }
 export const isMobileDevice = () => typeof window !== "undefined" && (
   window.matchMedia?.("(max-width: 768px)").matches ||
   /android|iphone|ipad|ipod|mobile|tablet/i.test(navigator.userAgent)

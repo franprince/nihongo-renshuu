@@ -13,6 +13,18 @@ import { loadReadyToaster } from "@/components/cache-invalidator"
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../../..")
 
+const parsedTsConfig = (() => {
+  const configPath = path.join(REPO_ROOT, "tsconfig.json")
+  const config = ts.readConfigFile(configPath, ts.sys.readFile)
+  if (config.error) {
+    throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"))
+  }
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, REPO_ROOT)
+  return { ...parsed.options, baseUrl: path.resolve(REPO_ROOT, parsed.options.baseUrl ?? ".") }
+})()
+
+const moduleResolutionCache = ts.createModuleResolutionCache(REPO_ROOT, file => file, parsedTsConfig)
+
 function parseStaticValueImports(relativePath: string) {
   const fullPath = path.join(REPO_ROOT, relativePath)
   const sourceText = fs.readFileSync(fullPath, "utf8")
@@ -25,6 +37,90 @@ function parseStaticValueImports(relativePath: string) {
     .map(node => node.moduleSpecifier)
     .filter(ts.isStringLiteral)
     .map(specifier => specifier.text)
+}
+
+function parseStaticValueSpecifiers(relativePath: string): string[] {
+  const fullPath = path.join(REPO_ROOT, relativePath)
+  const sourceText = fs.readFileSync(fullPath, "utf8")
+  const kind = relativePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const sourceFile = ts.createSourceFile(fullPath, sourceText, ts.ScriptTarget.Latest, true, kind)
+  const specifiers: string[] = []
+
+  for (const statement of sourceFile.statements) {
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause
+      if (clause?.isTypeOnly) continue
+      if (
+        clause &&
+        !clause.name &&
+        clause.namedBindings &&
+        ts.isNamedImports(clause.namedBindings) &&
+        clause.namedBindings.elements.length > 0 &&
+        clause.namedBindings.elements.every(element => element.isTypeOnly)
+      ) {
+        continue
+      }
+      if (ts.isStringLiteral(statement.moduleSpecifier)) {
+        specifiers.push(statement.moduleSpecifier.text)
+      }
+      continue
+    }
+
+    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+      if (statement.isTypeOnly) continue
+      if (
+        statement.exportClause &&
+        ts.isNamedExports(statement.exportClause) &&
+        statement.exportClause.elements.length > 0 &&
+        statement.exportClause.elements.every(element => element.isTypeOnly)
+      ) {
+        continue
+      }
+      specifiers.push(statement.moduleSpecifier.text)
+    }
+  }
+
+  return specifiers
+}
+
+function resolveLocalSourceModule(fromRelativePath: string, specifier: string): string | null {
+  if (!specifier.startsWith(".") && !specifier.startsWith("@/")) return null
+  const containingFile = path.join(REPO_ROOT, fromRelativePath)
+  const resolved = ts.resolveModuleName(
+    specifier,
+    containingFile,
+    parsedTsConfig,
+    ts.sys,
+    moduleResolutionCache,
+  ).resolvedModule
+  if (!resolved || resolved.isExternalLibraryImport) return null
+  const relativeTarget = path.relative(REPO_ROOT, resolved.resolvedFileName).replaceAll("\\", "/")
+  if (relativeTarget.startsWith("..") || relativeTarget.includes("node_modules/")) return null
+  if (!/\.[cm]?[jt]sx?$/.test(relativeTarget) || relativeTarget.endsWith(".d.ts")) return null
+  return relativeTarget
+}
+
+function findTransitiveValueImportPath(entryFiles: string[], forbiddenTargets: ReadonlySet<string>): string[] | null {
+  const queue: string[][] = entryFiles.map(file => [file])
+  const visited = new Set<string>(entryFiles)
+
+  for (let i = 0; i < queue.length; i += 1) {
+    const trace = queue[i]!
+    const current = trace.at(-1)!
+    for (const specifier of parseStaticValueSpecifiers(current)) {
+      const target = resolveLocalSourceModule(current, specifier)
+      if (!target) continue
+      if (forbiddenTargets.has(target)) {
+        return [...trace, target]
+      }
+      if (!visited.has(target)) {
+        visited.add(target)
+        queue.push([...trace, target])
+      }
+    }
+  }
+
+  return null
 }
 
 function collectNonTestSourceFiles(relativeDir: string): string[] {
@@ -141,6 +237,37 @@ describe("RootLayout and WordsLayout scoping", () => {
         expect(specifier).not.toStartWith("@/lib/japanese/wordsets/")
       }
     }
+  })
+
+  it("does not transitively reach wordsets runtime modules from non-words routes or ReviewDeckManagerDialog", () => {
+    const forbiddenWordsetRuntime = new Set([
+      "src/lib/japanese/wordsets/acquisition.ts",
+      "src/lib/japanese/wordsets/storage.ts",
+      "src/lib/japanese/wordsets/loader.ts",
+    ])
+
+    const scopedEntryGroups: Record<string, string[]> = {
+      "/": ["app/layout.tsx", "app/page.tsx"],
+      "/dates": collectNonTestSourceFiles("app/dates"),
+      "/kanji": [
+        ...collectNonTestSourceFiles("app/kanji"),
+        ...collectNonTestSourceFiles("src/components/kanji"),
+      ],
+      "/numbers": collectNonTestSourceFiles("app/numbers"),
+      "/analyzer": collectNonTestSourceFiles("app/analyzer"),
+      ReviewDeckManagerDialog: ["src/components/game/review-deck-manager-dialog.tsx"],
+    }
+
+    const leaks: string[] = []
+    for (const [label, entryFiles] of Object.entries(scopedEntryGroups)) {
+      expect(entryFiles.length).toBeGreaterThan(0)
+      const leakPath = findTransitiveValueImportPath(entryFiles, forbiddenWordsetRuntime)
+      if (leakPath) {
+        leaks.push(`${label}: ${leakPath.join(" -> ")}`)
+      }
+    }
+
+    expect(leaks).toEqual([])
   })
 
   it("renders children without mounting Toaster initially, and mounts a theme-synced Toaster on wordset update events", async () => {

@@ -497,7 +497,45 @@ export class WordsetAcquisition {
   }
 }
 
-export const wordsetAcquisition = new WordsetAcquisition({
-  storage: indexedDbStorage, fetch: (...args) => fetch(...args),
-  mobile: isMobileDevice, confirmation: recordConfirmation,
-})
+let defaultWordsetAcquisition: WordsetAcquisition | null = null
+
+function getWordsetAcquisition(): WordsetAcquisition {
+  if (!defaultWordsetAcquisition) {
+    defaultWordsetAcquisition = new WordsetAcquisition({
+      storage: indexedDbStorage,
+      fetch: (...args) => fetch(...args),
+      mobile: isMobileDevice,
+      confirmation: recordConfirmation,
+    })
+  }
+  return defaultWordsetAcquisition
+}
+
+function createLazyWordsetAcquisition(): WordsetAcquisition {
+  return Object.assign(Object.create(WordsetAcquisition.prototype), {
+    getMetadata: (...args: Parameters<WordsetAcquisition["getMetadata"]>) =>
+      getWordsetAcquisition().getMetadata(...args),
+    peekMetadata: (...args: Parameters<WordsetAcquisition["peekMetadata"]>) =>
+      getWordsetAcquisition().peekMetadata(...args),
+    state: (...args: Parameters<WordsetAcquisition["state"]>) =>
+      getWordsetAcquisition().state(...args),
+    subscribe: (...args: Parameters<WordsetAcquisition["subscribe"]>) =>
+      getWordsetAcquisition().subscribe(...args),
+    subscribeUpdates: (...args: Parameters<WordsetAcquisition["subscribeUpdates"]>) =>
+      getWordsetAcquisition().subscribeUpdates(...args),
+    readCache: (...args: Parameters<WordsetAcquisition["readCache"]>) =>
+      getWordsetAcquisition().readCache(...args),
+    prime: (...args: Parameters<WordsetAcquisition["prime"]>) =>
+      getWordsetAcquisition().prime(...args),
+    acquire: (...args: Parameters<WordsetAcquisition["acquire"]>) =>
+      getWordsetAcquisition().acquire(...args),
+    requestFullTier: (...args: Parameters<WordsetAcquisition["requestFullTier"]>) =>
+      getWordsetAcquisition().requestFullTier(...args),
+    revalidate: (...args: Parameters<WordsetAcquisition["revalidate"]>) =>
+      getWordsetAcquisition().revalidate(...args),
+    update: (...args: Parameters<WordsetAcquisition["update"]>) =>
+      getWordsetAcquisition().update(...args),
+  }) as WordsetAcquisition
+}
+
+export const wordsetAcquisition: WordsetAcquisition = /*#__PURE__*/ createLazyWordsetAcquisition()

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react"
+import { ReaderDictHashHydrator } from "@/features/reader/components/ReaderDictHashHydrator"
+import { readReaderDictHash } from "@/features/reader/lib/dict-manifest.server"
 import { pageMetadata } from "@/lib/seo"
 
 export const generateMetadata = pageMetadata({
@@ -9,5 +11,11 @@ export const generateMetadata = pageMetadata({
 })
 
 export default function ReaderLayout({ children }: { children: ReactNode }) {
-  return children
+  const dictHash = readReaderDictHash()
+  return (
+    <>
+      <ReaderDictHashHydrator dictHash={dictHash} />
+      {children}
+    </>
+  )
 }

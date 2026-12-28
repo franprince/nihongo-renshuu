@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
+import { hydrateRoot, type Root } from "react-dom/client"
 import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
@@ -37,6 +39,7 @@ function renderShell() {
               <span data-testid="session-id">{sessionProps.sessionId}</span>
               <span data-testid="card-mode">{settings.mode}</span>
               <span data-testid="disable-next">{String(sessionProps.disableNext)}</span>
+              <span data-testid="awaiting-summary">{String(Boolean(sessionProps.awaitingSummary))}</span>
               <button
                 type="button"
                 onClick={() => sessionProps.onSessionEvent({
@@ -48,6 +51,11 @@ function renderShell() {
               >
                 Answer once
               </button>
+              {sessionProps.awaitingSummary && (
+                <button type="button" onClick={sessionProps.onViewSummary}>
+                  {en.viewSummary}
+                </button>
+              )}
             </div>
           )}
         />
@@ -71,8 +79,13 @@ describe("PracticePageShell", () => {
     expect(screen.getByTestId("card-mode").textContent).toBe("week_days")
     const initialSessionId = Number(screen.getByTestId("session-id").textContent)
 
-    // Complete the 1-question session to replace the game card with SessionSummaryCard
+    // Complete the 1-question session: card stays mounted for final-question feedback until View Summary is clicked
     act(() => screen.getByText("Answer once").click())
+    expect(screen.getByTestId("card")).toBeTruthy()
+    expect(screen.getByTestId("awaiting-summary").textContent).toBe("true")
+    expect(screen.getByTestId("disable-next").textContent).toBe("false")
+    expect(screen.queryByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeNull()
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
     expect(screen.queryByTestId("card")).toBeNull()
     expect(screen.getByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
     expect(screen.getByText(en.sessionSwitchToInfinite)).toBeTruthy()
@@ -84,8 +97,10 @@ describe("PracticePageShell", () => {
     expect(Number(screen.getByTestId("session-id").textContent)).toBe(initialSessionId + 1)
     expect(screen.getByTestId("disable-next").textContent).toBe("false")
 
-    // Complete again and switch to infinite: saves playMode: "infinite", remounts card, and resets session
+    // Complete again, click View Summary, and switch to infinite: saves playMode: "infinite", remounts card, and resets session
     act(() => screen.getByText("Answer once").click())
+    expect(screen.getByTestId("card")).toBeTruthy()
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
     expect(screen.queryByTestId("card")).toBeNull()
     act(() => screen.getByText(en.sessionSwitchToInfinite).click())
     const savedAfterSwitch = JSON.parse(localStorage.getItem(practiceKey("dates"))!)
@@ -261,6 +276,11 @@ describe("PracticePageShell", () => {
                 >
                   Miss one
                 </button>
+                {sessionProps.awaitingSummary && (
+                  <button type="button" onClick={sessionProps.onViewSummary}>
+                    {en.viewSummary}
+                  </button>
+                )}
               </div>
             )}
           />
@@ -269,6 +289,7 @@ describe("PracticePageShell", () => {
     )
 
     for (let index = 0; index < 5; index++) act(() => screen.getByText("Miss one").click())
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
     act(() => screen.getByRole("button", { name: en["practice.review"] }).click())
     expect(screen.getByTestId("review-questions").textContent).toBe("missed-1,missed-2,missed-3,missed-4,missed-5")
     const reviewSessionId = Number(screen.getByTestId("session-id").textContent)
@@ -387,6 +408,113 @@ describe("PracticePageShell", () => {
       bannerSpy.mockRestore()
       settingsSpy.mockRestore()
       triggerSpy.mockRestore()
+    }
+  })
+})
+
+describe("PracticePageShell SSR and hydration", () => {
+  const buildShellUi = () => (
+    <ThemeProvider>
+      <I18nProvider initialLang="en">
+        <PracticePageShell<"dates", string>
+          kind="dates"
+          kicker="日付の練習"
+          titleKey="datesTitle"
+          subtitleKey="datesSubtitle"
+          formatConfiguration={(settings, t) => t(settings.mode === "week_days" ? "weekDays" : settings.mode === "months" ? "monthsOnly" : "fullDates")}
+          renderSubjectSettings={() => null}
+          renderGameCard={(sessionProps, settings) => (
+            <div data-testid="hydrated-card" data-mode={settings.mode} data-session-id={sessionProps.sessionId}>
+              <button type="button">Active card</button>
+            </div>
+          )}
+        />
+      </I18nProvider>
+    </ThemeProvider>
+  )
+
+  it("renders real h1, chrome, and interactive card on SSR and hydrates with empty localStorage without errors", async () => {
+    const shellUi = buildShellUi()
+    const ssrHtml = renderToString(shellUi)
+    const container = document.createElement("div")
+    container.innerHTML = ssrHtml
+
+    expect(container.querySelector("header.site-header")).not.toBeNull()
+    const main = container.querySelector('main#main-content[tabindex="-1"]')
+    expect(main).not.toBeNull()
+    expect(main?.getAttribute("role")).toBeNull()
+    expect(main?.getAttribute("aria-busy")).toBeNull()
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull()
+    expect(ssrHtml).not.toContain("animate-pulse")
+    expect(container.querySelector("h1")?.textContent).toBe(en.datesTitle)
+    expect(container.textContent).toContain("日付の練習")
+    expect(container.textContent).toContain(en.datesSubtitle)
+    expect(container.textContent).toContain(en.weekDays)
+    expect(container.querySelector('[data-testid="settings-trigger"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="session-progress"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="hydrated-card"]')?.getAttribute("data-mode")).toBe("week_days")
+
+    document.body.appendChild(container)
+    const errors: unknown[] = []
+    let root!: Root
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, shellUi, {
+          onRecoverableError: (error) => errors.push(error),
+        })
+      })
+
+      expect(container.querySelector('[data-testid="hydrated-card"]')?.getAttribute("data-mode")).toBe("week_days")
+      expect(errors).toEqual([])
+    } finally {
+      act(() => root?.unmount())
+      container.remove()
+    }
+  })
+
+  it("hydrates PracticePageShell with stored settings without errors and ignores cross-tab storage edits mid-session", async () => {
+    localStorage.setItem(practiceKey("dates"), JSON.stringify({
+      version: 1,
+      playMode: "infinite",
+      targetCount: 20,
+      mode: "months",
+    }))
+
+    const shellUi = buildShellUi()
+    const ssrHtml = renderToString(shellUi)
+    const container = document.createElement("div")
+    container.innerHTML = ssrHtml
+
+    // SSR renders deterministic defaults regardless of localStorage.
+    expect(container.querySelector('[data-testid="hydrated-card"]')?.getAttribute("data-mode")).toBe("week_days")
+
+    document.body.appendChild(container)
+    const errors: unknown[] = []
+    let root!: Root
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, shellUi, {
+          onRecoverableError: (error) => errors.push(error),
+        })
+      })
+
+      await waitFor(() => {
+        const card = container.querySelector('[data-testid="hydrated-card"]')
+        expect(card).not.toBeNull()
+        expect(card?.getAttribute("data-mode")).toBe("months")
+      })
+      expect(errors).toEqual([])
+
+      // Another tab changing localStorage mid-session must not overwrite the active session.
+      act(() => {
+        const next = JSON.stringify({ version: 1, playMode: "session", targetCount: 5, mode: "full" })
+        localStorage.setItem(practiceKey("dates"), next)
+        window.dispatchEvent(new StorageEvent("storage", { key: practiceKey("dates"), newValue: next }))
+      })
+      expect(container.querySelector('[data-testid="hydrated-card"]')?.getAttribute("data-mode")).toBe("months")
+    } finally {
+      act(() => root?.unmount())
+      container.remove()
     }
   })
 })
