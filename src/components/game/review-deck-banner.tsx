@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n"
 import { getReviewingBannerKey, type ReviewDeckStorageError, type ReviewItemSource } from "@/lib/review-deck"
 import { ReviewDeckErrorNotice } from "./review-deck-error-notice"
 
-interface ReviewDeckBannerProps {
+export interface ReviewDeckBannerProps {
   count: number
   reviewing: boolean
   reviewSource?: ReviewItemSource

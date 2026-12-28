@@ -1,7 +1,7 @@
 'use client'
 // Nihongo Rubi's reader, ported from github.com/franprince/nihongo-traductor and restyled for the notebook themes.
 import dynamic from 'next/dynamic'
-import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
+import { LiveRegion, useAnnounce, useAnnounceStatus } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
 import { focusFirstAvailableTarget } from "@/lib/a11y/focus"
@@ -24,7 +24,7 @@ import {
   SentenceViewSkeleton,
   TranscriptionsSkeleton,
 } from './components/ResultSkeletons'
-import { Card, IconButton, Skeleton, ToggleChip, useAnnounceStatus } from './components/ui'
+import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
@@ -972,35 +972,26 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
     }
   }, [announce, noMatches, t])
-  const prevInvalidSpotify = useRef<typeof invalidSpotify>(undefined)
-  useEffect(() => {
-    if (invalidSpotify && invalidSpotify !== prevInvalidSpotify.current) {
-      const titleKey =
-        invalidSpotify === 'shortened'
-          ? 'reader.spotify.invalid.shortenedTitle'
-          : 'reader.spotify.invalid.malformedTitle'
-      const descKey =
-        invalidSpotify === 'shortened'
-          ? 'reader.spotify.invalid.shortenedDescription'
-          : 'reader.spotify.invalid.malformedDescription'
-      announce(`${t(titleKey)}. ${t(descKey)}`)
-    }
-    prevInvalidSpotify.current = invalidSpotify
-  }, [announce, invalidSpotify, t])
-  const prevLoadError = useRef<ReaderTranslationKey | undefined>(undefined)
-  useEffect(() => {
-    if (loadError && loadError !== prevLoadError.current) {
-      announce(t(loadError), 'assertive')
-    }
-    prevLoadError.current = loadError
-  }, [announce, loadError, t])
-  const prevAnalysisError = useRef<ReaderTranslationKey | undefined>(undefined)
-  useEffect(() => {
-    if (visibleAnalysisError && visibleAnalysisError !== prevAnalysisError.current) {
-      announce(t(visibleAnalysisError), 'assertive')
-    }
-    prevAnalysisError.current = visibleAnalysisError
-  }, [announce, visibleAnalysisError, t])
+  useAnnounceStatus(
+    invalidSpotify
+      ? {
+          key: invalidSpotify,
+          message:
+            invalidSpotify === 'shortened'
+              ? `${t('reader.spotify.invalid.shortenedTitle')}. ${t('reader.spotify.invalid.shortenedDescription')}`
+              : `${t('reader.spotify.invalid.malformedTitle')}. ${t('reader.spotify.invalid.malformedDescription')}`,
+          politeness: 'polite',
+        }
+      : null,
+  )
+  useAnnounceStatus(
+    loadError ? { key: loadError, message: t(loadError), politeness: 'assertive' } : null,
+  )
+  useAnnounceStatus(
+    visibleAnalysisError
+      ? { key: visibleAnalysisError, message: t(visibleAnalysisError), politeness: 'assertive' }
+      : null,
+  )
 
   const language = useMemo(
     () => ({ languages: langs?.languages ?? [], detected: langs?.detected, choice, onChoice: updateChoice, target }),
@@ -1601,6 +1592,9 @@ export function SpotifySource({
   onDismiss?: () => void
 }) {
   const { t } = useReaderI18n()
+  const baseId = useId()
+  const linkErrorId = `${baseId}-link-error`
+  const lyricsErrorId = `${baseId}-lyrics-error`
   const lyrics = state.status === 'done' && state.link.kind === 'track' ? (state.lyrics ?? { status: 'idle' as const }) : undefined
 
   useAnnounceStatus(
@@ -1684,7 +1678,10 @@ export function SpotifySource({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className={`truncate ${state.status === 'error' ? 'text-destructive' : 'font-hand font-medium text-foreground'}`}>
+          <p
+            id={state.status === 'error' ? linkErrorId : undefined}
+            className={`truncate ${state.status === 'error' ? 'text-destructive' : 'font-hand font-medium text-foreground'}`}
+          >
             {label}
           </p>
           {showTitleHint && (
@@ -1700,7 +1697,7 @@ export function SpotifySource({
           <button
             type="button"
             onClick={onRetry}
-            aria-label={t("reader.retryLink")}
+            aria-describedby={linkErrorId}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -1713,7 +1710,7 @@ export function SpotifySource({
           </span>
         )}
         {lyrics?.status === 'error' && (
-          <span className="min-w-0 truncate text-destructive">
+          <span id={lyricsErrorId} className="min-w-0 truncate text-destructive">
             {t(SPOTIFY_ERROR_KEYS[lyrics.code])}
           </span>
         )}
@@ -1722,7 +1719,7 @@ export function SpotifySource({
             type="button"
             onClick={onRequestLyrics}
             disabled={lyrics.status === 'loading'}
-            aria-label={lyrics.status === 'loading' ? undefined : lyrics.status === 'error' ? t('reader.spotify.retryLyricsAria') : t('reader.spotify.loadLyricsAria')}
+            aria-describedby={lyrics.status === 'error' ? lyricsErrorId : undefined}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:border-primary hover:bg-primary/15 disabled:opacity-60"
           >
             {lyrics.status === 'loading' ? (
