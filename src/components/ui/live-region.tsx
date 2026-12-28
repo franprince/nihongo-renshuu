@@ -5,13 +5,15 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type HTMLAttributes,
   type ReactNode,
 } from "react"
 import { LangText } from "@/components/ui/lang-text"
 
-type LivePoliteness = "polite" | "assertive"
+export type LivePoliteness = "polite" | "assertive"
 export interface LiveAnnouncementSegment {
   text: string
   lang?: string
@@ -114,6 +116,32 @@ export function LiveAnnouncerProvider({ children }: { children: ReactNode }) {
 
 export function useAnnounce(): AnnounceFn {
   return useContext(LiveAnnouncerContext)
+}
+
+export interface StatusAnnouncement {
+  key: string
+  message: LiveAnnouncement
+  politeness?: LivePoliteness
+}
+
+export function useAnnounceStatus(announcement: StatusAnnouncement | null) {
+  const announce = useAnnounce()
+  const lastKeyRef = useRef<string | null>(null)
+  const key = announcement?.key ?? null
+  const message = announcement?.message
+  const politeness = announcement?.politeness ?? "polite"
+
+  useEffect(() => {
+    if (key === null) {
+      lastKeyRef.current = null
+      return
+    }
+    if (lastKeyRef.current === key) return
+    lastKeyRef.current = key
+    if (message !== undefined) {
+      announce(message, politeness)
+    }
+  }, [announce, key, message, politeness])
 }
 
 export interface LiveRegionProps extends HTMLAttributes<HTMLElement> {
