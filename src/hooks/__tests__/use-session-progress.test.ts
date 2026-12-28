@@ -79,18 +79,21 @@ describe("useSessionProgress pacing updates", () => {
         expect(result.current).toMatchObject({ playMode: "session", targetCount: 3, answeredCount: 0, score: 0, sessionComplete: false, remainingQuestions: 3 })
     })
 
-    it("accepts fresh question IDs starting at 1 after resuming a completed session via updatePacing", () => {
+    it("accepts fresh question IDs starting at 1 after resuming from an open summary via updatePacing", () => {
         const { result } = renderSession(2)
         const { sessionId } = result.current
 
-        // Complete a 2-question session with 1-based question IDs
+        // Complete a 2-question session with 1-based question IDs and open the summary
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 1, correct: true }))
+        expect(result.current.isFinalQuestion).toBe(true)
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 2, correct: true }))
-        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, score: 2, sessionComplete: true })
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, score: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+        act(() => result.current.openSummary())
+        expect(result.current).toMatchObject({ sessionComplete: true, awaitingSummary: false, summaryOpen: true })
 
         // Extend targetCount to 4: card remounts and emits questionId starting at 1 again
         act(() => result.current.updatePacing("session", 4))
-        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, targetCount: 4, sessionComplete: false })
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, targetCount: 4, sessionComplete: false, summaryOpen: false })
 
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 1, correct: true }))
         expect(result.current).toMatchObject({ sessionId, answeredCount: 3, score: 3, sessionComplete: false })
@@ -100,15 +103,37 @@ describe("useSessionProgress pacing updates", () => {
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: -1, correct: true }))
         expect(result.current).toMatchObject({ sessionId, answeredCount: 3, score: 3, sessionComplete: false })
 
-        // Second resumed question completes the extended session
+        // Second resumed question completes the extended session; open summary then switch to infinite
         act(() => result.current.handleSessionEvent({ type: "question-skipped", sessionId, questionId: 2 }))
-        expect(result.current).toMatchObject({ sessionId, answeredCount: 4, skippedCount: 1, score: 3, sessionComplete: true })
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 4, skippedCount: 1, score: 3, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+        act(() => result.current.openSummary())
 
         // Extending again into infinite mode continues accepting 1-based IDs
         act(() => result.current.updatePacing("infinite", 4))
-        expect(result.current).toMatchObject({ sessionId, answeredCount: 4, playMode: "infinite", sessionComplete: false })
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 4, playMode: "infinite", sessionComplete: false, summaryOpen: false })
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 1, correct: true }))
         expect(result.current).toMatchObject({ sessionId, answeredCount: 5, score: 4 })
+    })
+
+    it("resumes directly from final-question feedback without resetting question IDs when target is raised or switched to infinite", () => {
+        const { result } = renderSession(2)
+        const { sessionId } = result.current
+
+        act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 1, correct: true }))
+        act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 2, correct: true }))
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+
+        // Raising target while still on final-question feedback keeps the card mounted; next question ID is 3
+        act(() => result.current.updatePacing("session", 3))
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, targetCount: 3, sessionComplete: false, awaitingSummary: false, isFinalQuestion: true })
+        act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 3, correct: true }))
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 3, score: 3, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+
+        // Switching to infinite during final-question feedback keeps the session open for question ID 4
+        act(() => result.current.updatePacing("infinite", 3))
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 3, playMode: "infinite", sessionComplete: false, awaitingSummary: false })
+        act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 4, correct: true }))
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 4, score: 4 })
     })
 
     it("keeps updatePacing referentially stable across turns while reading the latest session state", () => {
@@ -121,11 +146,13 @@ describe("useSessionProgress pacing updates", () => {
 
         answer(result, true)
         expect(result.current.sessionComplete).toBe(true)
+        act(() => result.current.openSummary())
+        expect(result.current.summaryOpen).toBe(true)
         expect(result.current.updatePacing).toBe(initialUpdatePacing)
 
-        // Calling the original stable reference still reads latest sessionComplete & lastQuestionId
+        // Calling the original stable reference still reads latest summaryOpen & lastQuestionId
         act(() => initialUpdatePacing("session", 4))
-        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, targetCount: 4, sessionComplete: false })
+        expect(result.current).toMatchObject({ sessionId, answeredCount: 2, targetCount: 4, sessionComplete: false, summaryOpen: false })
 
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 1, correct: true }))
         expect(result.current).toMatchObject({ sessionId, answeredCount: 3, score: 3 })

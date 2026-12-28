@@ -79,6 +79,11 @@ function renderKanjiShell() {
                 <button type="button" onClick={() => sessionProps.onQuestionMissed?.(entry("月"))}>
                   Miss 月
                 </button>
+                {sessionProps.awaitingSummary && (
+                  <button type="button" onClick={sessionProps.onViewSummary}>
+                    View Summary
+                  </button>
+                )}
               </div>
             )}
           />
@@ -234,8 +239,9 @@ describe("PracticePageShell review deck", () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss storage warning" }))
       expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
 
-      // Complete the 1-question session and restart via SessionSummaryCard
+      // Complete the 1-question session, open SessionSummaryCard, and restart
       fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
       fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
 
       // A miss in the restarted session should resurface the warning
@@ -284,6 +290,7 @@ describe("PracticePageShell review deck", () => {
 
       // Restarting the session allows the warning to announce again
       fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+      fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
       fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
       fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
       expect(politeTexts()).toContain(expectedAnnouncement)
@@ -477,9 +484,11 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByTestId("review-size").textContent).toBe("2")
     expect(screen.getByText("1 rounds left")).toBeTruthy()
 
-    // Mastering final missed item empties storage and shows SessionSummaryCard without stale reviewing indicators
+    // Mastering final missed item empties storage, holds final feedback, then shows SessionSummaryCard without stale reviewing indicators
     fireEvent.click(screen.getByRole("button", { name: "Master second" }))
     expect(readReviewDeck("kanji")).toHaveLength(0)
+    expect(screen.queryByText("Session complete")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
     expect(screen.getByRole("heading", { level: 2, name: "Session complete" })).toBeTruthy()
     expect(screen.queryByTestId("review-deck-banner")).toBeNull()
     expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
@@ -498,8 +507,9 @@ describe("PracticePageShell review deck", () => {
     expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing saved & missed items")).toBeTruthy()
     expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing deck")
 
-    // Complete the 1-item saved review deck
+    // Complete the 1-item saved review deck and open summary
     fireEvent.click(screen.getByRole("button", { name: "Master first" }))
+    fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
 
     const heading = screen.getByRole("heading", { level: 2, name: "Session complete" })
     expect(document.activeElement).toBe(heading)
@@ -532,9 +542,10 @@ describe("PracticePageShell review deck", () => {
 
     await act(async () => { renderKanjiShell() })
 
-    // Miss the single review deck item
+    // Miss the single review deck item and open summary
     fireEvent.click(screen.getByRole("button", { name: "Miss 月" }))
     fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
+    fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
 
     expect(screen.getByRole("heading", { level: 2, name: "Session complete" })).toBeTruthy()
     expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
@@ -555,6 +566,7 @@ describe("PracticePageShell review deck", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
     fireEvent.click(screen.getByRole("button", { name: "Master first" }))
     fireEvent.click(screen.getByRole("button", { name: "Master second" }))
+    fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
     fireEvent.click(screen.getByRole("button", { name: "Switch to Infinite" }))
     expect(JSON.parse(localStorage.getItem(practiceKey("kanji"))!).playMode).toBe("infinite")
     expect(screen.getByTestId("session-progress").textContent).toContain("Infinite")
@@ -588,16 +600,23 @@ describe("PracticePageShell review deck", () => {
                   formatConfiguration={settings => settings.difficulty}
                   renderSubjectSettings={() => null}
                   renderGameCard={sessionProps => (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const first = sessionProps.reviewQuestions?.[0]
-                        sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: true })
-                        if (first) sessionProps.onQuestionCorrect?.(first)
-                      }}
-                    >
-                      Finish
-                    </button>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const first = sessionProps.reviewQuestions?.[0]
+                          sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId: 1, correct: true })
+                          if (first) sessionProps.onQuestionCorrect?.(first)
+                        }}
+                      >
+                        Finish
+                      </button>
+                      {sessionProps.awaitingSummary && (
+                        <button type="button" onClick={sessionProps.onViewSummary}>
+                          View Summary
+                        </button>
+                      )}
+                    </div>
                   )}
                 />
               </LiveAnnouncerProvider>
@@ -607,6 +626,7 @@ describe("PracticePageShell review deck", () => {
       })
 
       fireEvent.click(screen.getByRole("button", { name: "Finish" }))
+      fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
       const heading = screen.getByRole("heading", { level: 2, name: testCase.title })
       expect(document.activeElement).toBe(heading)
       expect(screen.getByRole("button", { name: testCase.exit })).toBeTruthy()
