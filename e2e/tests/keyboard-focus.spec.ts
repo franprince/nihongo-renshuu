@@ -492,4 +492,153 @@ test.describe('Keyboard focus visibility and contrast', () => {
             expect(obscured, `No focused example-word buttons should intersect ${scenario.cueTestId}`).toEqual([])
         })
     }
+
+    for (const scenario of [
+        {
+            label: '/words desktop (1280x720) default settings',
+            viewport: { width: 1280, height: 720 },
+            url: '/words',
+            mockWords: true,
+            selectCustomMode: false,
+        },
+        {
+            label: '/words mobile (375x667) Personalizado mode',
+            viewport: { width: 375, height: 667 },
+            url: '/words',
+            mockWords: true,
+            selectCustomMode: true,
+        },
+        {
+            label: '/numbers compact (1280x480) settings',
+            viewport: { width: 1280, height: 480 },
+            url: '/numbers',
+            mockWords: false,
+            selectCustomMode: false,
+        },
+    ]) {
+        test(`keeps focused controls above settings-scroll-cue in ${scenario.label}`, async ({ page }) => {
+            await page.setViewportSize(scenario.viewport)
+            if (scenario.mockWords) {
+                await mockWordset(page)
+            }
+            await page.goto(scenario.url)
+
+            const trigger = page.getByTestId('settings-trigger')
+            await expect(trigger).toBeVisible({ timeout: 30_000 })
+            await trigger.click()
+
+            const dialog = page.getByRole('dialog')
+            await expect(dialog).toBeVisible()
+
+            if (scenario.selectCustomMode) {
+                const customRadio = dialog.getByRole('radio', { name: /custom|personalizado/i })
+                await customRadio.click()
+                await expect(customRadio).toHaveAttribute('aria-checked', 'true')
+                // Reset scroll to the top after WordsSettingsOverlay smooth-scrolls the expanded filter section.
+                await dialog.evaluate((root) => {
+                    const scroller = root.querySelector('.overflow-y-auto') as HTMLElement | null
+                    if (scroller) scroller.scrollTop = 0
+                })
+            }
+
+            const scrollCue = page.getByTestId('settings-scroll-cue')
+            await expect(scrollCue).toBeVisible()
+
+            const scrollPaddingBottom = await dialog.evaluate((root) => {
+                const scroller = root.querySelector('.overflow-y-auto') as HTMLElement | null
+                return scroller ? parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0 : 0
+            })
+            expect(scrollPaddingBottom, 'PracticeSettingsDialog scrollport should apply 64px scroll-padding-bottom').toBe(64)
+
+            const inspectStep = async () =>
+                page.evaluate(() => {
+                    const root = document.querySelector('[role="dialog"]')
+                    const scroller = root?.querySelector('.overflow-y-auto') as HTMLElement | null
+                    const active = document.activeElement as HTMLElement | null
+                    if (!root || !scroller || !active || !scroller.contains(active)) {
+                        return { insideScroller: false as const }
+                    }
+                    const cue = document.querySelector('[data-testid="settings-scroll-cue"]') as HTMLElement | null
+                    const rect = active.getBoundingClientRect()
+                    const scrollerRect = scroller.getBoundingClientRect()
+                    const style = getComputedStyle(active)
+                    const outlineWidth = parseFloat(style.outlineWidth) || 0
+                    const outlineOffset = parseFloat(style.outlineOffset) || 0
+                    const outward = Math.max(0, outlineOffset + outlineWidth)
+                    const cueRect = cue ? cue.getBoundingClientRect() : null
+                    return {
+                        insideScroller: true as const,
+                        label: active.getAttribute('aria-label') || active.textContent?.trim() || active.tagName,
+                        top: rect.top,
+                        bottom: rect.bottom,
+                        outlineBottom: rect.bottom + outward,
+                        scrollerTop: scrollerRect.top,
+                        scrollerBottom: scrollerRect.bottom,
+                        cueVisible: Boolean(cueRect && cueRect.height > 0),
+                        cueTop: cueRect ? cueRect.top : null,
+                    }
+                })
+
+            const obscured: Array<{ direction: 'Tab' | 'Shift+Tab'; label: string; bottom: number; outlineBottom: number; cueTop: number }> = []
+            let forwardChecked = 0
+            let checkedWhileCueVisible = 0
+            let sawCueHidden = false
+
+            // Start keyboard focus on the first tabbable control inside the dialog scrollport and Tab forward through all controls.
+            const firstTabbable = dialog.locator('.overflow-y-auto :is(button, a, input, select, textarea, [tabindex="0"]):not([disabled]):not([tabindex="-1"])').first()
+            await focusViaKeyboard(page, firstTabbable)
+
+            for (let step = 0; step < 120; step++) {
+                const info = await inspectStep()
+                if (!info.insideScroller) break
+                forwardChecked++
+                if (info.cueVisible && info.cueTop !== null) {
+                    checkedWhileCueVisible++
+                    if (info.bottom > info.cueTop + 0.5 || info.outlineBottom > info.cueTop + 0.5) {
+                        obscured.push({
+                            direction: 'Tab',
+                            label: info.label,
+                            bottom: Number(info.bottom.toFixed(1)),
+                            outlineBottom: Number(info.outlineBottom.toFixed(1)),
+                            cueTop: Number(info.cueTop.toFixed(1)),
+                        })
+                    }
+                } else {
+                    sawCueHidden = true
+                }
+                expect(info.top, `Focused control "${info.label}" should be inside scrollport top`).toBeGreaterThanOrEqual(info.scrollerTop - 1)
+                expect(info.bottom, `Focused control "${info.label}" should be inside scrollport bottom`).toBeLessThanOrEqual(info.scrollerBottom + 1)
+                await page.keyboard.press('Tab')
+            }
+
+            expect(forwardChecked, 'Should have tabbed forward through controls inside the dialog scrollport').toBeGreaterThanOrEqual(4)
+            expect(checkedWhileCueVisible, 'Should have verified focused controls while settings-scroll-cue was visible').toBeGreaterThan(0)
+            expect(sawCueHidden, 'settings-scroll-cue should hide once tabbing reaches the bottom').toBe(true)
+
+            // Reverse-tab back up through the dialog scrollport controls and ensure none sit behind the cue.
+            let backwardChecked = 0
+            for (let step = 0; step < forwardChecked + 5; step++) {
+                await page.keyboard.press('Shift+Tab')
+                const info = await inspectStep()
+                if (!info.insideScroller) break
+                backwardChecked++
+                if (info.cueVisible && info.cueTop !== null) {
+                    if (info.bottom > info.cueTop + 0.5 || info.outlineBottom > info.cueTop + 0.5) {
+                        obscured.push({
+                            direction: 'Shift+Tab',
+                            label: info.label,
+                            bottom: Number(info.bottom.toFixed(1)),
+                            outlineBottom: Number(info.outlineBottom.toFixed(1)),
+                            cueTop: Number(info.cueTop.toFixed(1)),
+                        })
+                    }
+                }
+                expect(info.top, `Reverse-tabbed control "${info.label}" should be inside scrollport top`).toBeGreaterThanOrEqual(info.scrollerTop - 1)
+                expect(info.bottom, `Reverse-tabbed control "${info.label}" should be inside scrollport bottom`).toBeLessThanOrEqual(info.scrollerBottom + 1)
+            }
+
+            expect(backwardChecked, 'Should have reverse-tabbed through all scrollport controls').toBe(forwardChecked)
+            expect(obscured, 'No focused PracticeSettingsDialog controls should intersect settings-scroll-cue').toEqual([])
+        })
+    }
 })
