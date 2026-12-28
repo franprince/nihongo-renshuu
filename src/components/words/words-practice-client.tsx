@@ -294,7 +294,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); setIncorrectChars(new Map()); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); reset(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={() => {
+          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => {
             setFocusCardOnMount(true)
             if (pendingWordsSettingsRef.current) {
               pendingWordsSettingsRef.current = {
