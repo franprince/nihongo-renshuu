@@ -340,6 +340,7 @@ describe("Words GameCard", () => {
               sessionId={gameType === "characters" ? 14 : 15}
               onSessionEvent={mock()}
               reviewQuestions={[reviewQuestion]}
+              reviewSource="deck"
             />
           </LiveAnnouncerProvider>
         </I18nProvider>
@@ -364,6 +365,49 @@ describe("Words GameCard", () => {
       expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
       expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
       expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
+    })
+
+    it(`omits Save to review and Inspect in Analyzer for mistake review prompts in ${gameType} mode`, async () => {
+      const mistakePrompt = {
+        word: { kana: "あいう", romaji: "aiu", type: "hiragana" as const, groups: [] },
+        options: gameType === "guess" ? ["aiu", "ka", "sa"] : null,
+      }
+
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              gameType={gameType}
+              filter={defaultFilter}
+              sessionId={gameType === "characters" ? 16 : 17}
+              onSessionEvent={mock()}
+              reviewQuestions={[mistakePrompt]}
+              reviewSource="mistakes"
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>
+      )
+
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("あいう"))
+      if (gameType === "guess") {
+        await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "aiu" }))
+        })
+      } else {
+        fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Check" }))
+        })
+      }
+
+      await waitFor(() => {
+        expect(container.querySelector(".result-sheet")).not.toBeNull()
+      })
+      expect(screen.queryByRole("button", { name: /Save to review/i })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Inspect in Analyzer/i })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Jisho/i })).toBeNull()
     })
   }
 

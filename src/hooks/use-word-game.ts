@@ -84,6 +84,7 @@ export function useWordGame({
     onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
+    reviewSource,
     onQuestionMissed,
     onQuestionCorrect,
     initialQuestion,
@@ -279,7 +280,7 @@ export function useWordGame({
         } else if (word) {
             setLoadError(false)
             setCurrentWord(word)
-            setIsVocabularyWord(isFromReview || gameType === "words")
+            setIsVocabularyWord((isFromReview && reviewSource === "deck") || (gameType === "words" && !missedCharacterPrompts.has(word)))
             setDisplayRomaji(word.romaji)
             setNoWordsAvailable(false)
             setOptions(nextOptions)
@@ -292,7 +293,7 @@ export function useWordGame({
             setOptions(null)
         }
 
-    }, [mode, stableFilter, effectiveDatasetLang, gameType, sessionId, baseConfigKey, configKey, reviewQuestions, setUserInput, onIncorrectCharsChange])
+    }, [mode, stableFilter, effectiveDatasetLang, gameType, sessionId, baseConfigKey, configKey, reviewQuestions, reviewSource, setUserInput, onIncorrectCharsChange])
 
     const loadNewWord = useCallback(async () => {
         if (disableNext) return
