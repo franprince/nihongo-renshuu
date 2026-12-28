@@ -58,7 +58,7 @@ describe("settings sections", () => {
     const { onFilterChange, changes } = captureFilterUpdates()
     const ref = { current: null }
     render(wrap(<FilterSection mode="custom" gameType="characters" filter={initialFilter} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
-    fireEvent.click(screen.getByRole("button", { name: "Hiragana · Ka (か)" }))
+    fireEvent.click(screen.getByRole("button", { name: "か Ka" }))
     const toggled = changes[0]!
     expect(toggled.selectedGroups).toEqual(["a", "ka"])
     expect(toggled).not.toBe(initialFilter)
@@ -104,20 +104,20 @@ describe("settings sections", () => {
     const headings = screen.getAllByRole("heading", { level: 4 }).map(heading => heading.textContent)
     expect(headings.slice(-2)).toEqual(["Hiragana", "Katakana"])
 
-    const katakanaButton = screen.getByRole("button", { name: "Katakana · A (ア)" })
+    const katakanaButton = screen.getByRole("button", { name: "ア A" })
     expect(katakanaButton).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(katakanaButton)
     expect(changes[0]!.selectedGroups).toEqual(["a", "a-k"])
 
     rerender(wrap(<FilterSection mode="custom" gameType="words" filter={changes[0]!} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
-    expect(screen.getByRole("button", { name: "Katakana · A (ア)" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "ア A" })).toHaveAttribute("aria-pressed", "true")
 
-    fireEvent.click(screen.getByRole("button", { name: "Katakana · A (ア)" }))
+    fireEvent.click(screen.getByRole("button", { name: "ア A" }))
     expect(changes[1]!.selectedGroups).toEqual(["a"])
 
     rerender(wrap(<FilterSection mode="custom" gameType="words" filter={changes[1]!} characterGroups={groups} onFilterChange={onFilterChange} sectionRef={ref} />))
-    expect(screen.getByRole("button", { name: "Katakana · A (ア)" })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "ア A" })).toHaveAttribute("aria-pressed", "false")
   })
 
   it("hides the Any reset button when length is unlimited and reveals it for finite ranges", () => {
@@ -145,7 +145,7 @@ describe("settings sections", () => {
     expect(charactersHeading.className).not.toContain("tracking-[0.2em]")
     expect(screen.queryByRole("heading", { level: 3 })).toBeNull()
 
-    const selectedKana = screen.getByRole("button", { name: "Hiragana · A (あ)" })
+    const selectedKana = screen.getByRole("button", { name: "あ A" })
     expect(selectedKana).toHaveAttribute("aria-pressed", "true")
     expect(selectedKana.className).not.toContain("z-10")
   })
@@ -186,7 +186,7 @@ describe("settings sections", () => {
     }
   })
 
-  it("gives all 59 group buttons localized aria-label, title, aria-pressed, and separates kana lang='ja' from romaji/count cues", () => {
+  it("gives all 59 group buttons native visible text names, unique sr-only aria-describedby, title, aria-pressed, and separates kana lang='ja' from romaji/count cues", () => {
     const { container } = render(
       wrap(
         <FilterSection
@@ -202,13 +202,24 @@ describe("settings sections", () => {
 
     const tileButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"))
     expect(tileButtons).toHaveLength(59)
+    const describedByIds = new Set<string>()
 
     for (const button of tileButtons) {
-      const ariaLabel = button.getAttribute("aria-label")
+      expect(button.getAttribute("aria-label")).toBeNull()
       const title = button.getAttribute("title")
-      expect(ariaLabel?.trim().length).toBeGreaterThan(0)
-      expect(title).toBe(ariaLabel)
+      expect(title?.trim().length).toBeGreaterThan(0)
       expect(["true", "false"]).toContain(button.getAttribute("aria-pressed") ?? "")
+
+      const describedById = button.getAttribute("aria-describedby")
+      expect(describedById?.trim().length).toBeGreaterThan(0)
+      describedByIds.add(describedById!)
+      const descriptionEl = document.getElementById(describedById!)
+      expect(descriptionEl).not.toBeNull()
+      expect(descriptionEl).toHaveClass("sr-only")
+      expect(descriptionEl?.parentElement).toHaveClass("relative")
+      expect(descriptionEl?.parentElement?.contains(button)).toBe(true)
+      expect(button.contains(descriptionEl)).toBe(false)
+      expect(descriptionEl?.textContent).toBe(title!)
 
       const jaSpan = button.querySelector('span[lang="ja"]')
       expect(jaSpan?.textContent?.trim().length).toBeGreaterThan(0)
@@ -217,34 +228,36 @@ describe("settings sections", () => {
       expect(cueSpan?.textContent?.trim().length).toBeGreaterThan(0)
       expect(cueSpan?.getAttribute("lang")).toBeNull()
       expect(jaSpan?.contains(cueSpan)).toBe(false)
+      expect(button.textContent).toBe(`${jaSpan!.textContent} ${cueSpan!.textContent}`)
     }
+    expect(describedByIds.size).toBe(59)
 
     // Look-alike sets render in their own Katakana subgroup with multi-character previews and counts.
     const lookAlikesSection = container.querySelector<HTMLElement>('[data-kana-subgroup="katakana-lookAlikes"]')!
     expect(lookAlikesSection).toBeTruthy()
     const k11Button = within(lookAlikesSection).getByRole("button", {
-      name: "Katakana · Look-alike set (シ / ツ / ソ / ン / ノ)",
+      name: "シ・ツ… 5 chars",
     })
     expect(k11Button).toHaveAttribute("aria-pressed", "true")
-    expect(k11Button.textContent).toContain("シ・ツ…")
-    expect(k11Button.textContent).toContain("5 chars")
+    expect(k11Button).toHaveAttribute("title", "Katakana · Look-alike set (シ / ツ / ソ / ン / ノ)")
+    expect(k11Button).toHaveAccessibleDescription("Katakana · Look-alike set (シ / ツ / ソ / ン / ノ)")
 
     const k12Button = within(lookAlikesSection).getByRole("button", {
-      name: "Katakana · Look-alike set (ウ / フ / ワ / ラ / ス / ヌ / ヲ)",
+      name: "ウ・フ… 7 chars",
     })
     expect(k12Button).toHaveAttribute("aria-pressed", "false")
-    expect(k12Button.textContent).toContain("ウ・フ…")
-    expect(k12Button.textContent).toContain("7 chars")
+    expect(k12Button).toHaveAttribute("title", "Katakana · Look-alike set (ウ / フ / ワ / ラ / ス / ヌ / ヲ)")
+    expect(k12Button).toHaveAccessibleDescription("Katakana · Look-alike set (ウ / フ / ワ / ラ / ス / ヌ / ヲ)")
 
     // Extended digraph sets render in their own Katakana subgroup with member counts and full tooltips.
     const extendedSection = container.querySelector<HTMLElement>('[data-kana-subgroup="katakana-extended"]')!
     expect(extendedSection).toBeTruthy()
     const k30Button = within(extendedSection).getByRole("button", {
-      name: "Katakana · wi (ウィ / ウェ / ウォ / ヴァ / ヴィ / ヴェ / ヴォ)",
+      name: "ウィ wi · 7",
     })
     expect(k30Button).toHaveAttribute("aria-pressed", "true")
-    expect(k30Button.textContent).toContain("ウィ")
-    expect(k30Button.textContent).toContain("wi · 7")
+    expect(k30Button).toHaveAttribute("title", "Katakana · wi (ウィ / ウェ / ウォ / ヴァ / ヴィ / ヴェ / ヴォ)")
+    expect(k30Button).toHaveAccessibleDescription("Katakana · wi (ウィ / ウェ / ウォ / ヴァ / ヴィ / ヴェ / ヴォ)")
 
     // Toggling preserves exact kanaDictionary group IDs.
     const { onFilterChange, changes } = captureFilterUpdates()
@@ -260,9 +273,50 @@ describe("settings sections", () => {
         />,
       ),
     )
-    fireEvent.click(within(toggleContainer).getByRole("button", { name: "Hiragana · ga (が / ぎ / ぐ / げ / ご)" }))
-    fireEvent.click(within(toggleContainer).getByRole("button", { name: "Katakana · Look-alike set (シ / ツ / ソ / ン / ノ)" }))
+    fireEvent.click(within(toggleContainer).getByRole("button", { name: "が ga" }))
+    fireEvent.click(within(toggleContainer).getByRole("button", { name: "シ・ツ… 5 chars" }))
     expect(changes[0]?.selectedGroups).toEqual(["a", "h11_a"])
     expect(changes[1]?.selectedGroups).toEqual(["a", "h11_a", "k11_s"])
+  })
+
+  it("exposes visible text as accessible name for all 59 kana tiles across en, es, and ja", () => {
+    const locales = [
+      { lang: "en" as const, dict: en },
+      { lang: "es" as const, dict: es },
+      { lang: "ja" as const, dict: ja },
+    ]
+
+    for (const { lang, dict } of locales) {
+      const { container, unmount } = render(
+        <I18nProvider initialLang={lang}>
+          <FilterSection
+            mode="custom"
+            gameType="guess"
+            filter={{ selectedGroups: ["h1"], minLength: 1, maxLength: 100 }}
+            characterGroups={allKanaGroups}
+            onFilterChange={mock()}
+            sectionRef={{ current: null }}
+          />
+        </I18nProvider>,
+      )
+
+      const tileButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"))
+      expect(tileButtons).toHaveLength(59)
+      for (const button of tileButtons) {
+        expect(button).not.toHaveAttribute("aria-label")
+        const visibleText = button.textContent?.replace(/\s+/g, " ").trim() ?? ""
+        expect(visibleText.length).toBeGreaterThan(0)
+        expect(button).toHaveAccessibleName(visibleText)
+
+        const describedById = button.getAttribute("aria-describedby")!
+        const descText = document.getElementById(describedById)?.textContent ?? ""
+        expect(button).toHaveAccessibleDescription(descText)
+        expect(
+          descText.startsWith(dict.hiraganaLabel) || descText.startsWith(dict.katakanaLabel),
+        ).toBe(true)
+      }
+
+      unmount()
+    }
   })
 })
