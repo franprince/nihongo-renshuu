@@ -25,7 +25,7 @@ interface NumberGameCardProps extends GameSessionProps, PracticeReviewProps<numb
   focusOnMount?: boolean
 }
 
-export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed }: NumberGameCardProps) {
+export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, isFinalQuestion = false, awaitingSummary = false, onViewSummary, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed }: NumberGameCardProps) {
   const { t, lang } = useI18n()
   const announce = useAnnounce()
   const nextButtonRef = useRef<HTMLButtonElement>(null)
@@ -47,7 +47,7 @@ export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, di
     handleSubmit,
     handleNext,
     handleSkip,
-  } = useNumberGame({ difficulty, mode, lang, sessionId, onSessionEvent, disableNext, reviewQuestions, onQuestionMissed })
+  } = useNumberGame({ difficulty, mode, lang, sessionId, onSessionEvent, isFinalQuestion, awaitingSummary, onViewSummary, disableNext, reviewQuestions, onQuestionMissed })
 
   const previousStateRef = useRef({
     initialized: false,
@@ -140,7 +140,7 @@ export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, di
               className="ink-button w-full min-h-11 h-12 text-base font-medium bg-primary text-primary-foreground hover:bg-primary/90 sm:h-14 sm:text-lg"
               disabled={disableNext}
             >
-              {t("nextNumber")}
+              {awaitingSummary ? t("viewSummary") : t("nextNumber")}
               <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
           </div>

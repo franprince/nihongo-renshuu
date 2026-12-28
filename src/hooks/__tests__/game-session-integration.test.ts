@@ -344,3 +344,131 @@ describe("Kanji asynchronous initialization", () => {
     })
 
 })
+
+describe("final-question feedback before session summary", () => {
+    it("Numbers advances immediately on mid-session skip, reveals feedback on final skip, and opens summary on handleNext", () => {
+        const { result } = renderHook(() => {
+            const session = useSessionProgress({ defaultTargetCount: 2 })
+            const game = useNumberGame({
+                difficulty: "easy",
+                mode: "kanjiToArabic",
+                sessionId: session.sessionId,
+                onSessionEvent: session.handleSessionEvent,
+                isFinalQuestion: session.isFinalQuestion,
+                awaitingSummary: session.awaitingSummary,
+                onViewSummary: session.openSummary,
+                disableNext: session.summaryOpen,
+            })
+            return { session, game }
+        })
+
+        // Mid-session skip advances immediately without showing feedback
+        const firstNumber = result.current.game.currentNumber
+        act(() => result.current.game.handleSkip())
+        expect(result.current.session).toMatchObject({ answeredCount: 1, skippedCount: 1, isFinalQuestion: true, awaitingSummary: false, summaryOpen: false })
+        expect(result.current.game.showResult).toBe(false)
+
+        // Final skip reveals missed-answer feedback on the same card without loading a new number
+        const finalNumber = result.current.game.currentNumber
+        expect(finalNumber).toBeTypeOf("number")
+        act(() => {
+            result.current.game.handleSkip()
+            result.current.game.handleSkip()
+        })
+        expect(result.current.game.currentNumber).toBe(finalNumber)
+        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: false })
+        expect(result.current.session).toMatchObject({ answeredCount: 2, skippedCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+
+        // Raising target during final feedback keeps the card open so handleNext loads the next number
+        act(() => result.current.session.updatePacing("session", 3))
+        expect(result.current.session).toMatchObject({ sessionComplete: false, awaitingSummary: false, summaryOpen: false, isFinalQuestion: true })
+        act(() => result.current.game.handleNext())
+        expect(result.current.game.showResult).toBe(false)
+
+        // Completing the new final question via submit holds feedback until handleNext opens summary
+        act(() => result.current.game.handleKeyPress(String(result.current.game.currentNumber)))
+        act(() => result.current.game.handleSubmit())
+        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: true })
+        expect(result.current.session).toMatchObject({ answeredCount: 3, score: 10, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+        act(() => result.current.game.handleNext())
+        expect(result.current.session.summaryOpen).toBe(true)
+        expect(firstNumber).toBeTypeOf("number")
+    })
+
+    it("Dates advances immediately on mid-session skip, reveals feedback on final skip, and opens summary on generateNewQuestion", () => {
+        const { result } = renderHook(() => {
+            const session = useSessionProgress({ defaultTargetCount: 2 })
+            const game = useDateGame({
+                mode: "months",
+                t,
+                sessionId: session.sessionId,
+                onSessionEvent: session.handleSessionEvent,
+                isFinalQuestion: session.isFinalQuestion,
+                awaitingSummary: session.awaitingSummary,
+                onViewSummary: session.openSummary,
+                disableNext: session.summaryOpen,
+            })
+            return { session, game }
+        })
+
+        // Mid-session skip advances immediately without showing feedback
+        act(() => result.current.game.handleSkip())
+        expect(result.current.game.showResult).toBe(false)
+        expect(result.current.session).toMatchObject({ answeredCount: 1, isFinalQuestion: true, awaitingSummary: false })
+
+        // Final skip reveals missed-answer feedback on the same question
+        const finalQuestion = result.current.game.question
+        act(() => result.current.game.handleSkip())
+        expect(result.current.game.question).toBe(finalQuestion)
+        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: false })
+        expect(result.current.session).toMatchObject({ answeredCount: 2, skippedCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+
+        // Calling generateNewQuestion (View Summary) opens the summary
+        act(() => result.current.game.generateNewQuestion())
+        expect(result.current.session.summaryOpen).toBe(true)
+    })
+
+    it("Kanji advances immediately on mid-session skip, reveals feedback on final skip, and opens summary on handleNext", async () => {
+        const entries: KanjiEntry[] = [
+            { char: "一", reading: "いち" },
+            { char: "二", reading: "に" },
+            { char: "三", reading: "さん" },
+        ]
+        const load = spyOn(kanjiData, "loadKanjiByLevels").mockResolvedValue(entries)
+        try {
+            const { result, unmount } = renderHook(() => {
+                const session = useSessionProgress({ defaultTargetCount: 2 })
+                const game = useKanjiGame({
+                    difficulty: "easy",
+                    sessionId: session.sessionId,
+                    onSessionEvent: session.handleSessionEvent,
+                    isFinalQuestion: session.isFinalQuestion,
+                    awaitingSummary: session.awaitingSummary,
+                    onViewSummary: session.openSummary,
+                    disableNext: session.summaryOpen,
+                })
+                return { session, game }
+            })
+            await waitFor(() => expect(result.current.game.currentKanji).not.toBeNull())
+
+            // Mid-session skip advances immediately without revealing feedback
+            const firstKanji = result.current.game.currentKanji
+            act(() => result.current.game.handleSkip())
+            expect(result.current.game.isRevealed).toBe(false)
+            expect(result.current.game.currentKanji).not.toBe(firstKanji)
+            expect(result.current.session).toMatchObject({ answeredCount: 1, isFinalQuestion: true })
+
+            // Final skip reveals missed-answer feedback on the same kanji without loading a new one
+            const finalKanji = result.current.game.currentKanji
+            act(() => result.current.game.handleSkip())
+            expect(result.current.game.currentKanji).toBe(finalKanji)
+            expect(result.current.game).toMatchObject({ isRevealed: true, isCorrect: false, selectedOption: null })
+            expect(result.current.session).toMatchObject({ answeredCount: 2, skippedCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
+
+            // handleNext opens summary
+            act(() => result.current.game.handleNext())
+            expect(result.current.session.summaryOpen).toBe(true)
+            unmount()
+        } finally { load.mockRestore() }
+    })
+})
