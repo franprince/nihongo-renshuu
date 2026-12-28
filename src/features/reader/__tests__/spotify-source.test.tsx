@@ -6,6 +6,7 @@ import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider, useI18n } from '@/lib/i18n'
 import ReaderApp, { SpotifySource, type LyricsState, type SpotifyState } from '../reader-app'
 import * as dictionary from '../lib/dictionary'
+import { romajiToKana } from '../lib/japanese'
 import * as languages from '../lib/languages'
 import * as spotify from '../lib/spotify'
 import * as tokenizer from '../lib/tokenizer'
@@ -720,5 +721,280 @@ describe('ReaderApp persistent Spotify track banner', () => {
     // Typing unrelated text afterwards does not bring back the old track card.
     fireEvent.change(textarea, { target: { value: '新しい日本語' } })
     expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+  })
+})
+
+describe('ReaderApp Spotify input mode reset', () => {
+  let restoreMocks: () => void
+  let fetchSpotifyInfoSpy: ReturnType<typeof spyOn>
+  let fetchSpotifyLyricsSpy: ReturnType<typeof spyOn>
+  let tokenizeSpy: ReturnType<typeof spyOn>
+  let searchEnglishSpy: ReturnType<typeof spyOn>
+  let replaceStateSpy: ReturnType<typeof spyOn>
+
+  beforeEach(() => {
+    const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
+    win.happyDOM?.setURL('http://localhost/analyzer')
+    replaceStateSpy = spyOn(window.history, 'replaceState').mockImplementation((_state, _title, url) => {
+      if (typeof url === 'string') {
+        win.happyDOM?.setURL(`http://localhost${url}`)
+      }
+    })
+    const core = spyOn(dictionary, 'loadCore').mockResolvedValue({ words: 'test', kanji: 'test' } as never)
+    const rest = spyOn(dictionary, 'loadRest').mockResolvedValue(0 as never)
+    const warm = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    tokenizeSpy = spyOn(tokenizer, 'tokenize').mockResolvedValue([])
+    searchEnglishSpy = spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([])
+    const langs = spyOn(languages, 'detectLanguages').mockResolvedValue({
+      languages: [],
+      translationConfigured: false,
+      detected: 'en',
+    })
+    fetchSpotifyInfoSpy = spyOn(spotify, 'fetchSpotifyInfo')
+    fetchSpotifyLyricsSpy = spyOn(spotify, 'fetchSpotifyLyrics')
+
+    restoreMocks = () => {
+      replaceStateSpy.mockRestore()
+      core.mockRestore()
+      rest.mockRestore()
+      warm.mockRestore()
+      tokenizeSpy.mockRestore()
+      searchEnglishSpy.mockRestore()
+      langs.mockRestore()
+      fetchSpotifyInfoSpy.mockRestore()
+      fetchSpotifyLyricsSpy.mockRestore()
+    }
+  })
+
+  afterEach(() => {
+    restoreMocks()
+  })
+
+  function renderReader() {
+    return render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+  }
+
+  for (const startMode of ['English', 'Romaji', 'Japanese'] as const) {
+    it(`resets ${startMode} mode to Auto on valid Spotify link entry, drops ?m= from URL, and analyzes Japanese title`, async () => {
+      fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+      const user = userEvent.setup()
+      renderReader()
+
+      const startRadio = screen.getByRole('radio', { name: startMode })
+      const autoRadio = screen.getByRole('radio', { name: 'Auto' })
+      await user.click(startRadio)
+      expect(startRadio).toHaveAttribute('aria-checked', 'true')
+
+      // Wait for URL sync to write ?m=<mode> before pasting the Spotify link.
+      await waitFor(() => {
+        expect(window.location.search).toContain(`m=${startMode.toLowerCase()}`)
+      })
+
+      const textarea = screen.getByLabelText('Text to read')
+      fireEvent.paste(textarea)
+      fireEvent.change(textarea, { target: { value: link.url } })
+
+      // Mode resets to Auto immediately upon entering a valid Spotify link.
+      expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+      expect(startRadio).toHaveAttribute('aria-checked', 'false')
+
+      await waitFor(() => {
+        expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+        expect(textarea).toHaveValue('花鬘')
+      })
+
+      // Auto detection routes the Japanese title to the Japanese tokenizer, never English lookup.
+      await waitFor(() => {
+        expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
+      })
+      expect(searchEnglishSpy).not.toHaveBeenCalled()
+      expect(screen.queryByText('No matches in the English dictionary')).toBeNull()
+
+      // URL sync drops the prior manual ?m= parameter.
+      await waitFor(() => {
+        expect(window.location.search).not.toContain('m=')
+        expect(window.location.search).toContain(`q=${encodeURIComponent('花鬘')}`)
+      })
+    })
+
+    it(`resets ${startMode} mode to Auto when clicking "Try example song" on the invalid-Spotify banner`, async () => {
+      fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+      const user = userEvent.setup()
+      renderReader()
+
+      const startRadio = screen.getByRole('radio', { name: startMode })
+      const autoRadio = screen.getByRole('radio', { name: 'Auto' })
+      await user.click(startRadio)
+      expect(startRadio).toHaveAttribute('aria-checked', 'true')
+
+      await waitFor(() => {
+        expect(window.location.search).toContain(`m=${startMode.toLowerCase()}`)
+      })
+
+      const textarea = screen.getByLabelText('Text to read')
+      fireEvent.change(textarea, { target: { value: 'https://spotify.link/abc123XYZ' } })
+
+      // Entering an invalid Spotify link preserves the active manual mode.
+      expect(startRadio).toHaveAttribute('aria-checked', 'true')
+      expect(autoRadio).toHaveAttribute('aria-checked', 'false')
+
+      await user.click(screen.getByRole('button', { name: 'Try example song' }))
+
+      // Clicking "Try example song" switches back to Auto and analyzes the Japanese example track.
+      expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+      expect(startRadio).toHaveAttribute('aria-checked', 'false')
+
+      await waitFor(() => {
+        expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+        expect(textarea).toHaveValue('花鬘')
+        expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
+      })
+      expect(searchEnglishSpy).not.toHaveBeenCalled()
+      expect(screen.queryByText('No matches in the English dictionary')).toBeNull()
+
+      await waitFor(() => {
+        expect(window.location.search).not.toContain('m=')
+        expect(window.location.search).toContain(`q=${encodeURIComponent('花鬘')}`)
+      })
+    })
+  }
+
+  it('routes English and Romaji Spotify track titles via Auto detection when pasted from Japanese mode', async () => {
+    const englishLink = 'https://open.spotify.com/track/1111111111111111111111'
+    const romajiLink = 'https://open.spotify.com/track/2222222222222222222222'
+    fetchSpotifyInfoSpy.mockImplementation((requested: { url: string }) =>
+      requested.url === englishLink
+        ? Promise.resolve({ title: 'to remember', artist: 'English Artist' })
+        : Promise.resolve({ title: 'watashi wa sushi ga tabetai desu', artist: 'Romaji Artist' }),
+    )
+
+    const user = userEvent.setup()
+    renderReader()
+
+    const japaneseRadio = screen.getByRole('radio', { name: 'Japanese' })
+    const autoRadio = screen.getByRole('radio', { name: 'Auto' })
+    const textarea = screen.getByLabelText('Text to read')
+
+    // Paste an English-titled track while in Japanese mode.
+    await user.click(japaneseRadio)
+    fireEvent.change(textarea, { target: { value: englishLink } })
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+
+    await waitFor(() => {
+      expect(searchEnglishSpy).toHaveBeenCalledWith('to remember')
+      expect(screen.getByRole('radio', { name: /English/ })).toHaveAttribute('data-detected', 'true')
+    })
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+
+    // Switch back to Japanese mode, then paste a Romaji-titled track.
+    await user.click(japaneseRadio)
+    fireEvent.change(textarea, { target: { value: romajiLink } })
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith(romajiToKana('watashi wa sushi ga tabetai desu'))
+      expect(screen.getByRole('radio', { name: /Romaji/ })).toHaveAttribute('data-detected', 'true')
+    })
+  })
+
+  it('keeps Auto active when entering a valid Spotify link while already in Auto mode', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+    renderReader()
+
+    const autoRadio = screen.getByRole('radio', { name: 'Auto' })
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+      expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
+    })
+  })
+
+  it('preserves manual mode for plain text, invalid Spotify links, and clicking Clear on the recovery banner', async () => {
+    const user = userEvent.setup()
+    renderReader()
+
+    const englishRadio = screen.getByRole('radio', { name: 'English' })
+    await user.click(englishRadio)
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+
+    const textarea = screen.getByLabelText('Text to read')
+
+    // Plain text preserves manual mode.
+    fireEvent.change(textarea, { target: { value: 'hello world' } })
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+
+    // Malformed Spotify link preserves manual mode.
+    fireEvent.change(textarea, { target: { value: 'https://open.spotify.com/track/not-valid' } })
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText("This doesn't look like a valid Spotify link")).toBeInTheDocument()
+
+    // Clicking Clear on the invalid-link banner preserves manual mode.
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear' })
+    await user.click(clearButtons[clearButtons.length - 1]!)
+    expect(textarea).toHaveValue('')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('keeps manual mode chosen after a Spotify track loads until the user changes mode or enters another Spotify link', async () => {
+    const otherLink = 'https://open.spotify.com/track/0123456789abcdefghijkl'
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+    fetchSpotifyLyricsSpy.mockResolvedValue('手放した 花びらが\n音も無く 流れてく')
+
+    const user = userEvent.setup()
+    renderReader()
+
+    const autoRadio = screen.getByRole('radio', { name: 'Auto' })
+    const englishRadio = screen.getByRole('radio', { name: 'English' })
+    const textarea = screen.getByLabelText('Text to read')
+
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+
+    // User manually overrides mode after track loads.
+    await user.click(englishRadio)
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+
+    // Loading lyrics and toggling Title/Lyrics preserves the manual mode override.
+    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show song title' })).toBeInTheDocument()
+    })
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Show song title' }))
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+
+    // Entering another valid Spotify link resets mode back to Auto.
+    fireEvent.change(textarea, { target: { value: otherLink } })
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('respects explicit ?m= mode parameter provided on initial page load', async () => {
+    const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
+    win.happyDOM?.setURL(`http://localhost/analyzer?q=${encodeURIComponent(link.url)}&m=english`)
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+
+    renderReader()
+
+    const englishRadio = screen.getByRole('radio', { name: 'English' })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
   })
 })
