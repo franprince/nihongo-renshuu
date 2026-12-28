@@ -22,6 +22,7 @@ import {
   READER_STORAGE_KEYS,
   readImePicks,
   readReaderHistory,
+  sanitizeReaderHistory,
 } from '../lib/storage'
 import * as tokenizer from '../lib/tokenizer'
 import {
@@ -55,6 +56,7 @@ afterEach(() => {
 function mockReaderDependencies() {
   const core = spyOn(dictionary, 'loadCore').mockResolvedValue({ words: 'test', kanji: 'test' } as never)
   const rest = spyOn(dictionary, 'loadRest').mockResolvedValue(0 as never)
+  const searchEnglish = spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([])
   const warm = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
   const langs = spyOn(languages, 'detectLanguages').mockResolvedValue({
     languages: [],
@@ -64,9 +66,11 @@ function mockReaderDependencies() {
   restoreReaderMocks = () => {
     core.mockRestore()
     rest.mockRestore()
+    searchEnglish.mockRestore()
     warm.mockRestore()
     langs.mockRestore()
   }
+  return { core, rest, searchEnglish, warm, langs }
 }
 
 describe('reader storage validation', () => {
@@ -125,10 +129,40 @@ describe('reader storage validation', () => {
 
 describe('list-like reader keys', () => {
   it('drops only invalid reader-history entries and keeps the rest', () => {
-    localStorage.setItem(READER_STORAGE_KEYS.history, JSON.stringify(['日本語', 1, null, '猫', { a: 1 }]))
+    localStorage.setItem(
+      READER_STORAGE_KEYS.history,
+      JSON.stringify(['日本語', 1, null, '猫', { a: 1 }, { text: 'home', mode: 'english' }, { text: 'bad', mode: 'invalid' }]),
+    )
 
-    expect(readReaderHistory()).toEqual(['日本語', '猫'])
-    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual(['日本語', '猫'])
+    expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }, { text: 'home', mode: 'english' }])
+    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual([
+      { text: '日本語' },
+      { text: '猫' },
+      { text: 'home', mode: 'english' },
+    ])
+  })
+
+  it('migrates legacy string[] history on read without rewriting localStorage and accepts valid structured entries', () => {
+    const legacy = JSON.stringify(['日本語', '猫'])
+    localStorage.setItem(READER_STORAGE_KEYS.history, legacy)
+
+    expect(isReaderHistory(['日本語', { text: 'home', mode: 'english' }, { text: 'time', mode: 'auto' }])).toBe(true)
+    expect(isReaderHistory([{ text: 'home', mode: 'bogus' }])).toBe(false)
+    expect(sanitizeReaderHistory(['日本語', { text: 'time', mode: 'auto' }, { text: 'home', mode: 'english' }])).toEqual([
+      { text: '日本語' },
+      { text: 'time' },
+      { text: 'home', mode: 'english' },
+    ])
+
+    expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }])
+    // Valid legacy payload is left intact on read (no unnecessary write on mount).
+    expect(localStorage.getItem(READER_STORAGE_KEYS.history)).toBe(legacy)
+
+    const structured = JSON.stringify([{ text: 'home', mode: 'english' }, { text: '猫' }])
+    localStorage.setItem(READER_STORAGE_KEYS.history, structured)
+    clearInvalidReaderStorage()
+    expect(localStorage.getItem(READER_STORAGE_KEYS.history)).toBe(structured)
+    expect(readReaderHistory()).toEqual([{ text: 'home', mode: 'english' }, { text: '猫' }])
   })
 
   it('drops only invalid reader-ime-picks entries and keeps the rest', () => {
@@ -154,7 +188,7 @@ describe('list-like reader keys', () => {
 
     clearInvalidReaderStorage()
 
-    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual(['図書館'])
+    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual([{ text: '図書館' }])
     expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.imePicks) ?? 'null')).toEqual({ ほん: '本' })
   })
 })
@@ -407,7 +441,7 @@ describe('recent history pills and persistence guards', () => {
         expect(textarea).toHaveValue('花鬘')
       })
       await waitFor(() => {
-        expect(readReaderHistory()).toEqual(['花鬘'])
+        expect(readReaderHistory()).toEqual([{ text: '花鬘' }])
       })
 
       const loadLyricsButton = screen.getByRole('button', { name: 'Load lyrics' })
@@ -416,11 +450,117 @@ describe('recent history pills and persistence guards', () => {
         expect(textarea).toHaveValue(rawLyrics)
       })
       await new Promise((resolve) => originalSetTimeout(resolve, 40))
-      expect(readReaderHistory()).toEqual(['花鬘'])
+      expect(readReaderHistory()).toEqual([{ text: '花鬘' }])
     } finally {
       globalThis.setTimeout = originalSetTimeout
       infoSpy.mockRestore()
       lyricsSpy.mockRestore()
+    }
+  })
+
+  it('persists explicit mode in recent history, renders a localized mode badge and tooltip suffix, restores mode, disables Kana IME, and syncs URL on click', async () => {
+    const deps = mockReaderDependencies()
+    deps.searchEnglish.mockResolvedValue([
+      {
+        id: 1,
+        kanji: ['家'],
+        kana: ['いえ'],
+        senses: [{ pos: ['noun'], glosses: ['home', 'house'], notes: [] }],
+        common: true,
+        jlpt: 'N5',
+      },
+    ])
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 || delay === 400 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+      const englishRadio = screen.getByRole('radio', { name: /^English$/i })
+      const autoRadio = screen.getByRole('radio', { name: /^Auto$/i })
+      const imeButton = screen.getByRole('button', { name: 'Kana IME' })
+
+      fireEvent.click(englishRadio)
+      fireEvent.change(textarea, { target: { value: 'home' } })
+
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: 'home', mode: 'english' }])
+      })
+
+      // Clear input, turn Kana IME on (which switches back to Auto), and inspect the Recent chip.
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+      fireEvent.click(imeButton)
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+      expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+
+      const homeChip = await screen.findByRole('button', { name: /home\s+English/i })
+      expect(homeChip).toHaveClass('max-w-[14rem]', 'sm:max-w-[16rem]')
+      expect(homeChip).toHaveAttribute('title', 'home (English)')
+
+      deps.searchEnglish.mockClear()
+      fireEvent.click(homeChip)
+
+      expect(textarea).toHaveValue('home')
+      expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+      expect(imeButton).toHaveAttribute('aria-pressed', 'false')
+      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(false)
+
+      await waitFor(() => {
+        expect(deps.searchEnglish).toHaveBeenCalledWith('home')
+      })
+      await waitFor(() => {
+        expect(screen.getByText('home; house')).toBeInTheDocument()
+      })
+      await waitFor(() => {
+        expect(window.location.search).toBe('?q=home&m=english')
+      })
+
+      // Clicking a curated Example chip resets mode back to Auto.
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Examples' }))
+      fireEvent.click(screen.getByRole('button', { name: 'to remember' }))
+      expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+    }
+  })
+
+  it('updates an existing recent history entry in place without duplicates when mode changes after debounce', async () => {
+    mockReaderDependencies()
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+      fireEvent.change(textarea, { target: { value: 'time' } })
+
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: 'time' }])
+      })
+
+      fireEvent.click(screen.getByRole('radio', { name: /^English$/i }))
+
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: 'time', mode: 'english' }])
+      })
+      expect(readReaderHistory()).toHaveLength(1)
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
     }
   })
 })
