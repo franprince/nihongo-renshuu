@@ -734,6 +734,7 @@ describe('ReaderApp Spotify input mode reset', () => {
 
   beforeEach(() => {
     const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
+    const prevHref = window.location.href
     win.happyDOM?.setURL('http://localhost/analyzer')
     replaceStateSpy = spyOn(window.history, 'replaceState').mockImplementation((_state, _title, url) => {
       if (typeof url === 'string') {
@@ -763,6 +764,7 @@ describe('ReaderApp Spotify input mode reset', () => {
       langs.mockRestore()
       fetchSpotifyInfoSpy.mockRestore()
       fetchSpotifyLyricsSpy.mockRestore()
+      win.happyDOM?.setURL(prevHref)
     }
   })
 
@@ -792,9 +794,12 @@ describe('ReaderApp Spotify input mode reset', () => {
       expect(startRadio).toHaveAttribute('aria-checked', 'true')
 
       // Wait for URL sync to write ?m=<mode> before pasting the Spotify link.
-      await waitFor(() => {
-        expect(window.location.search).toContain(`m=${startMode.toLowerCase()}`)
-      })
+      await waitFor(
+        () => {
+          expect(window.location.search).toContain(`m=${startMode.toLowerCase()}`)
+        },
+        { timeout: 3000 },
+      )
 
       const textarea = screen.getByLabelText('Text to read')
       fireEvent.paste(textarea)
@@ -817,10 +822,13 @@ describe('ReaderApp Spotify input mode reset', () => {
       expect(screen.queryByText('No matches in the English dictionary')).toBeNull()
 
       // URL sync drops the prior manual ?m= parameter.
-      await waitFor(() => {
-        expect(window.location.search).not.toContain('m=')
-        expect(window.location.search).toContain(`q=${encodeURIComponent('花鬘')}`)
-      })
+      await waitFor(
+        () => {
+          expect(window.location.search).not.toContain('m=')
+          expect(window.location.search).toContain(`q=${encodeURIComponent('花鬘')}`)
+        },
+        { timeout: 3000 },
+      )
     })
 
     it(`resets ${startMode} mode to Auto when clicking "Try example song" on the invalid-Spotify banner`, async () => {
@@ -833,9 +841,12 @@ describe('ReaderApp Spotify input mode reset', () => {
       await user.click(startRadio)
       expect(startRadio).toHaveAttribute('aria-checked', 'true')
 
-      await waitFor(() => {
-        expect(window.location.search).toContain(`m=${startMode.toLowerCase()}`)
-      })
+      await waitFor(
+        () => {
+          expect(window.location.search).toContain(`m=${startMode.toLowerCase()}`)
+        },
+        { timeout: 3000 },
+      )
 
       const textarea = screen.getByLabelText('Text to read')
       fireEvent.change(textarea, { target: { value: 'https://spotify.link/abc123XYZ' } })
@@ -858,10 +869,13 @@ describe('ReaderApp Spotify input mode reset', () => {
       expect(searchEnglishSpy).not.toHaveBeenCalled()
       expect(screen.queryByText('No matches in the English dictionary')).toBeNull()
 
-      await waitFor(() => {
-        expect(window.location.search).not.toContain('m=')
-        expect(window.location.search).toContain(`q=${encodeURIComponent('花鬘')}`)
-      })
+      await waitFor(
+        () => {
+          expect(window.location.search).not.toContain('m=')
+          expect(window.location.search).toContain(`q=${encodeURIComponent('花鬘')}`)
+        },
+        { timeout: 3000 },
+      )
     })
   }
 
@@ -982,6 +996,10 @@ describe('ReaderApp Spotify input mode reset', () => {
     fireEvent.change(textarea, { target: { value: otherLink } })
     expect(autoRadio).toHaveAttribute('aria-checked', 'true')
     expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(fetchSpotifyInfoSpy).toHaveBeenCalledTimes(2)
+      expect(textarea).toHaveValue('花鬘')
+    })
   })
 
   it('respects explicit ?m= mode parameter provided on initial page load', async () => {

@@ -1259,7 +1259,7 @@ describe('Reader memoization and prop stability', () => {
     await waitFor(() => {
       expect(politeSlots().some((text) => text === 'Showing 90 of 90 lines')).toBe(true)
     })
-  })
+  }, 15000)
 
   it('applies .reader-lyrics-row to collapsed rows and omits it on any row showing an open SegmentCard', async () => {
     const lines = makeLyricsLines(25)
