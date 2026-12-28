@@ -410,7 +410,7 @@ describe('recent history pills and persistence guards', () => {
         expect(readReaderHistory()).toEqual(['花鬘'])
       })
 
-      const loadLyricsButton = screen.getByRole('button', { name: 'Load song lyrics' })
+      const loadLyricsButton = screen.getByRole('button', { name: 'Load lyrics' })
       fireEvent.click(loadLyricsButton)
       await waitFor(() => {
         expect(textarea).toHaveValue(rawLyrics)
