@@ -59,51 +59,68 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
   // A token shared once by chance ("THE" in a band name, "the" in an untranslated phrase) must not outvote
   // the anchors around it. Of two crossing anchors, drop the one that crosses more, then the one farther
   // from its own row; equally supported crossings are real reorders and still merge below.
-  const crosses = (a: Cut, b: Cut) => (a.source < b.source) !== (a.target < b.target)
-  const crossWeight = new Array<number>(points.length).fill(0)
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i]!
+  const pointCount = points.length
+  const sources = new Int32Array(pointCount)
+  const targets = new Int32Array(pointCount)
+  const distances = new Int32Array(pointCount)
+  const weights = new Int32Array(pointCount)
+  const crossWeight = new Int32Array(pointCount)
+  for (let i = 0; i < pointCount; i++) {
+    const point = points[i]!
+    sources[i] = point.source
+    targets[i] = point.target
+    distances[i] = Math.abs(point.source - point.target)
+    weights[i] = point.weight
+  }
+  for (let i = 0; i < pointCount; i++) {
+    const si = sources[i]!
+    const ti = targets[i]!
     let total = 0
-    for (let j = 0; j < points.length; j++) {
-      if (crosses(p, points[j]!)) total += points[j]!.weight
+    for (let j = 0; j < pointCount; j++) {
+      if ((si < sources[j]!) !== (ti < targets[j]!)) total += weights[j]!
     }
     crossWeight[i] = total
   }
   for (;;) {
     let outlier = -1
-    for (let i = 0; i < points.length && outlier === -1; i++) {
-      const p = points[i]!
-      const ac = crossWeight[i]!
-      if (ac === 0) continue
-      const ad = Math.abs(p.source - p.target)
-      for (let j = 0; j < points.length; j++) {
-        const q = points[j]!
-        if (!crosses(p, q)) continue
-        const bc = crossWeight[j]!
-        if (ac > bc || (ac === bc && ad > Math.abs(q.source - q.target))) {
-          outlier = i
-          break
+    for (let i = 0; i < pointCount; i++) {
+      if (!weights[i] || !crossWeight[i]) continue
+      const si = sources[i]!
+      const ti = targets[i]!
+      const ci = crossWeight[i]!
+      const di = distances[i]!
+      for (let j = 0; j < pointCount; j++) {
+        if (!weights[j]) continue
+        if ((si < sources[j]!) !== (ti < targets[j]!)) {
+          const cj = crossWeight[j]!
+          if (ci > cj || ci === cj && di > distances[j]!) {
+            outlier = i
+            break
+          }
         }
       }
+      if (outlier !== -1) break
     }
     if (outlier === -1) break
-    const removed = points[outlier]!
+    const so = sources[outlier]!
+    const to = targets[outlier]!
     const affected: number[] = []
-    for (let j = 0; j < points.length; j++) {
-      if (crosses(points[j]!, removed)) affected.push(j)
+    for (let j = 0; j < pointCount; j++) {
+      if (weights[j] && (sources[j]! < so) !== (targets[j]! < to)) affected.push(j)
     }
-    let step = removed.weight
+    let step = weights[outlier]!
     if (step > 1 && outlier > 0 && affected.length > 0) {
       for (let k = 0; k < outlier && step > 1; k++) {
-        const pk = points[k]!
+        if (!weights[k]) continue
         const kc = crossWeight[k]!
-        if (kc === 0 || crosses(pk, removed)) continue
-        const kd = Math.abs(pk.source - pk.target)
+        const sk = sources[k]!
+        const tk = targets[k]!
+        if (!kc || (sk < so) !== (tk < to)) continue
+        const kd = distances[k]!
         for (let a = 0; a < affected.length; a++) {
           const j = affected[a]!
-          const pj = points[j]!
-          if (!crosses(pk, pj)) continue
-          const need = crossWeight[j]! - kc + (kd > Math.abs(pj.source - pj.target) ? 0 : 1)
+          if ((sk < sources[j]!) === (tk < targets[j]!)) continue
+          const need = crossWeight[j]! - kc + (kd > distances[j]! ? 0 : 1)
           if (need < step) {
             step = need
             if (step <= 1) break
@@ -115,14 +132,11 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
       const j = affected[a]!
       crossWeight[j] = crossWeight[j]! - step
     }
-    removed.weight -= step
-    if (removed.weight === 0) {
-      points.splice(outlier, 1)
-      crossWeight.splice(outlier, 1)
-    }
+    weights[outlier] = weights[outlier]! - step
   }
+  const keptPoints = points.filter((_, i) => weights[i]! > 0)
   const blocks: Block[] = []
-  for (const point of points) {
+  for (const point of keptPoints) {
     const block = { start: point.source, end: point.source, from: point.target, to: point.target }
     // Overlapping or reordered evidence belongs to one contiguous span in both languages.
     while (blocks.length && (blocks.at(-1)!.end >= block.start || blocks.at(-1)!.to >= block.from)) {
@@ -194,18 +208,47 @@ export function alignSpans(lines: string[], text: string): TranslationSpan[] {
   section(s, source.length, t, target.length)
 
   // Local hints must not override a complete sentence that visibly crosses the proposed boundary.
-  const sourceEnds = source.map(row => endings(row.text))
-  const targetEnds = target.map(row => endings(row.text))
-  const sourceTotal = sourceEnds.reduce((sum, count) => sum + count, 0)
-  const targetTotal = targetEnds.reduce((sum, count) => sum + count, 0)
+  const sourcePrefix = new Int32Array(source.length + 1)
+  for (let i = 0; i < source.length; i++) {
+    sourcePrefix[i + 1] = sourcePrefix[i]! + endings(source[i]!.text)
+  }
+  const targetPrefix = new Int32Array(target.length + 1)
+  for (let i = 0; i < target.length; i++) {
+    targetPrefix[i + 1] = targetPrefix[i]! + endings(target[i]!.text)
+  }
+  const sourceTotal = sourcePrefix[source.length]!
+  const targetTotal = targetPrefix[target.length]!
+  const keptCount = keptPoints.length
+  const maxTargetPrefix = new Int32Array(keptCount)
+  const minTargetSuffix = new Int32Array(keptCount)
+  if (keptCount) {
+    maxTargetPrefix[0] = keptPoints[0]!.target
+    for (let i = 1; i < keptCount; i++) {
+      maxTargetPrefix[i] = Math.max(maxTargetPrefix[i - 1]!, keptPoints[i]!.target)
+    }
+    minTargetSuffix[keptCount - 1] = keptPoints[keptCount - 1]!.target
+    for (let i = keptCount - 2; i >= 0; i--) {
+      minTargetSuffix[i] = Math.min(minTargetSuffix[i + 1]!, keptPoints[i]!.target)
+    }
+  }
   const compatible = (cut: Cut) => {
     if (!cut.source && !cut.target || cut.source === source.length && cut.target === target.length) return true
-    if (points.some(point => (point.source < cut.source) !== (point.target < cut.target))) return false
+    if (keptCount) {
+      let lo = 0
+      let hi = keptCount
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (keptPoints[mid]!.source < cut.source) lo = mid + 1
+        else hi = mid
+      }
+      if (lo > 0 && maxTargetPrefix[lo - 1]! >= cut.target || lo < keptCount && minTargetSuffix[lo]! < cut.target) {
+        return false
+      }
+    }
     if (sourceTotal && targetTotal && sourceTotal === targetTotal) {
       // An unpunctuated line is no evidence of a crossing sentence; unequal counts before the cut are.
       return cut.source > 0 && cut.target > 0 && !continues(source[cut.source - 1]!, target[cut.target - 1]!) &&
-        sourceEnds.slice(0, cut.source).reduce((sum, count) => sum + count, 0) ===
-        targetEnds.slice(0, cut.target).reduce((sum, count) => sum + count, 0)
+        sourcePrefix[cut.source] === targetPrefix[cut.target]
     }
     return true
   }

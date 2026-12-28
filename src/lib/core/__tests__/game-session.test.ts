@@ -144,4 +144,46 @@ describe("game session reducer", () => {
             expect(sessionReducer(state, { type: "pacing-updated", targetCount: invalid })).toBe(state)
         }
     })
+
+    it("keeps summaryOpen false on final answer or skip until summary-opened, and handles pacing updates", () => {
+        let state = createSession({ targetCount: 2 })
+        expect(state.summaryOpen).toBe(false)
+
+        // summary-opened is ignored before completion
+        expect(sessionReducer(state, { type: "summary-opened" })).toBe(state)
+
+        state = answer(state, 1, true)
+        expect(state).toMatchObject({ answeredCount: 1, sessionComplete: false, summaryOpen: false })
+
+        // Final skip completes the session and locks outcomes while keeping summaryOpen false for final feedback
+        state = sessionReducer(state, { type: "question-skipped", sessionId: state.sessionId, questionId: 2 })
+        expect(state).toMatchObject({ answeredCount: 2, skippedCount: 1, sessionComplete: true, summaryOpen: false })
+        expect(answer(state, 3, true)).toBe(state)
+
+        // Raising target during final-question feedback reopens the session with progress intact
+        state = sessionReducer(state, { type: "pacing-updated", targetCount: 3 })
+        expect(state).toMatchObject({ answeredCount: 2, targetCount: 3, sessionComplete: false, summaryOpen: false })
+
+        // Answering the new final question keeps summaryOpen false until summary-opened
+        state = answer(state, 3, true)
+        expect(state).toMatchObject({ answeredCount: 3, sessionComplete: true, summaryOpen: false })
+
+        // Switching to infinite during final-question feedback keeps the session open
+        state = sessionReducer(state, { type: "pacing-updated", playMode: "infinite" })
+        expect(state).toMatchObject({ answeredCount: 3, playMode: "infinite", sessionComplete: false, summaryOpen: false })
+
+        // Returning to session mode and finishing allows summary-opened to open summary once
+        state = sessionReducer(state, { type: "session-restarted", playMode: "session", targetCount: 1 })
+        state = answer(state, 1, true)
+        expect(state).toMatchObject({ sessionComplete: true, summaryOpen: false })
+        state = sessionReducer(state, { type: "summary-opened" })
+        expect(state).toMatchObject({ sessionComplete: true, summaryOpen: true })
+        expect(sessionReducer(state, { type: "summary-opened" })).toBe(state)
+
+        // Lowering target to or below answeredCount mid-session opens summary immediately
+        state = sessionReducer(state, { type: "session-restarted", playMode: "session", targetCount: 5 })
+        state = answer(answer(state, 1, true), 2, false)
+        state = sessionReducer(state, { type: "pacing-updated", targetCount: 2 })
+        expect(state).toMatchObject({ answeredCount: 2, targetCount: 2, sessionComplete: true, summaryOpen: true })
+    })
 })
