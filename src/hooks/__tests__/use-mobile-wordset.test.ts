@@ -586,4 +586,23 @@ describe("demand gating, prior-mode restoration, and deferred persistence", () =
         expect(result.current.gameType).toBe("words")
         expect(result.current.mobileConfirmOpen).toBe(false)
     })
+
+    test("invokes onWordsAcquired once when a failed auto download is retried through the shared service", async () => {
+        const h = harness(false)
+        h.fetcher.mockImplementationOnce(async () => new Response(null, { status: 503 }))
+        const onWordsAcquired = mock((_source: "auto" | "confirm") => {})
+
+        const { result } = renderHook(() =>
+            useMobileWordset("en", h.service, "guess", { onWordsAcquired }),
+        )
+        act(() => result.current.setGameType("words"))
+        await waitFor(() => expect(result.current.downloadError).toBe("words.downloadError.http"))
+        expect(onWordsAcquired).not.toHaveBeenCalled()
+
+        await act(async () => { await h.service.acquire("en") })
+        await waitFor(() => expect(onWordsAcquired).toHaveBeenCalledTimes(1))
+        expect(onWordsAcquired).toHaveBeenCalledWith("auto")
+        expect(result.current.downloadError).toBeNull()
+        expect(result.current.gameType).toBe("words")
+    })
 })

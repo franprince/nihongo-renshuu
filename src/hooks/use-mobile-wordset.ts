@@ -44,6 +44,7 @@ export const useMobileWordset = (
     const [checkedLang, setCheckedLang] = useState<string | null>(null)
     const active = useRef<AbortController | null>(null)
     const selected = useRef<WordsGameType | null>(null)
+    const autoFailedLang = useRef<string | null>(null)
     const onWordsAcquiredRef = useRef(onWordsAcquired)
     useEffect(() => {
         onWordsAcquiredRef.current = onWordsAcquired
@@ -78,6 +79,7 @@ export const useMobileWordset = (
         if (!enabled || mobile !== true || desiredType !== "words") return
         const controller = new AbortController()
         active.current = controller
+        autoFailedLang.current = null
         acquisition.acquire(datasetLang, { signal: controller.signal, verifyCache: true }).then(() => {
             if (!controller.signal.aborted) {
                 setCheckedLang(datasetLang)
@@ -90,11 +92,20 @@ export const useMobileWordset = (
             if (error instanceof ConsentRequired) {
                 setModal({ lang: datasetLang, open: true, dismissed: false })
             } else {
+                autoFailedLang.current = datasetLang
                 console.warn("Wordset acquisition failed", error)
             }
         })
         return () => { controller.abort(); active.current?.abort() }
     }, [acquisition, datasetLang, mobile, desiredType, enabled])
+
+    // The game card can retry a failed download through the shared service, outside this hook.
+    useEffect(() => {
+        if (!enabled || !isMobile || desiredType !== "words" || currentState.status !== "ready") return
+        if (autoFailedLang.current !== datasetLang) return
+        autoFailedLang.current = null
+        onWordsAcquiredRef.current?.("auto")
+    }, [enabled, isMobile, desiredType, currentState.status, datasetLang])
 
     useEffect(() => {
         if (!isMobile || !mobileConfirmOpen) return
@@ -114,6 +125,7 @@ export const useMobileWordset = (
         active.current?.abort()
         const controller = new AbortController()
         active.current = controller
+        autoFailedLang.current = null
         if (consent) setModal({ lang: datasetLang, open: true, dismissed: false })
         try {
             await acquisition.acquire(datasetLang, { consent, signal: controller.signal, verifyCache: true })
