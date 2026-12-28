@@ -126,5 +126,8 @@
   "reader.spotify.invalid.tryExample": "サンプル曲を試す",
   "reader.englishEmpty.title": "英語辞書で一致する項目がありません",
   "reader.englishEmpty.description": "辞書検索は英語の意味（JMdict）のみを対象としています。英語の単語やフレーズを試すか、DeepLでこのテキストを翻訳してください。",
-  "reader.englishEmpty.tryExample": "英語の例を試す"
+  "reader.englishEmpty.tryExample": "英語の例を試す",
+  "reader.englishEmpty.lockedTitle": "英語モードが選択されています",
+  "reader.englishEmpty.lockedDescription": "英語モードは英語の意味（JMdict）のみを検索します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。",
+  "reader.englishEmpty.switchToAuto": "自動モードに切り替え"
 }

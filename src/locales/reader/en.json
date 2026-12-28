@@ -126,5 +126,8 @@
   "reader.spotify.invalid.tryExample": "Try example song",
   "reader.englishEmpty.title": "No matches in the English dictionary",
   "reader.englishEmpty.description": "Dictionary lookup searches English meanings only (JMdict). Try an English word or phrase, or translate this text in DeepL.",
-  "reader.englishEmpty.tryExample": "Try English example"
+  "reader.englishEmpty.tryExample": "Try English example",
+  "reader.englishEmpty.lockedTitle": "English mode is active",
+  "reader.englishEmpty.lockedDescription": "English mode searches English meanings only (JMdict). Switch to Auto mode to analyze this text without losing what you entered.",
+  "reader.englishEmpty.switchToAuto": "Switch to Auto"
 }
