@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
+import * as spotify from '../lib/spotify'
 import {
   clearInvalidReaderStorage,
   DEFAULT_DISPLAY_OPTIONS,
@@ -30,7 +31,7 @@ import {
   parseMode,
   VALID_MODES,
 } from '../lib/url-sync'
-import ReaderApp from '../reader-app'
+import ReaderApp, { formatHistoryPreview, MAX_HISTORY_ENTRY_CHARS } from '../reader-app'
 
 function setUrl(url: string) {
   const win = window as unknown as { happyDOM?: { setURL: (next: string) => void } }
@@ -325,6 +326,101 @@ describe('ReaderApp resilience and ErrorBoundary retry recovery', () => {
       expect(localStorage.getItem(READER_STORAGE_KEYS.display)).toBeNull()
     } finally {
       errorSpy.mockRestore()
+    }
+  })
+})
+
+describe('recent history pills and persistence guards', () => {
+  it('normalizes multi-line and leading-blank-line history entries into bounded single-line previews', () => {
+    const multiLine = '\n\n   手放した\t\t花びらが  \n音も無く   流れてく\n'
+    expect(formatHistoryPreview(multiLine)).toEqual({
+      label: '手放した 花びらが',
+      title: '手放した 花びらが 音も無く 流れてく',
+    })
+
+    const longSingleLine = '図書館で日本語の本を読んでいました。'.repeat(20)
+    const longPreview = formatHistoryPreview(longSingleLine)
+    expect(Array.from(longPreview.label).length).toBeLessThanOrEqual(80)
+    expect(longPreview.label.endsWith('…')).toBe(true)
+    expect(Array.from(longPreview.title).length).toBeLessThanOrEqual(240)
+    expect(longPreview.title.endsWith('…')).toBe(true)
+  })
+
+  it('renders bounded recent pills with first-line labels, single-line titles, and restores full text on click', async () => {
+    mockReaderDependencies()
+    const multiLineEntry = '\n  手放した   花びらが\n音も無く 流れてく'
+    const longEntry = '私は昨日、図書館で日本語の本を読んでいました。とても面白かったです。'
+    localStorage.setItem(READER_STORAGE_KEYS.history, JSON.stringify([multiLineEntry, longEntry]))
+
+    render(
+      <I18nProvider initialLang="en">
+        <ReaderApp title="Text Analyzer" />
+      </I18nProvider>,
+    )
+
+    const multiLineChip = await screen.findByRole('button', { name: '手放した 花びらが' })
+    expect(multiLineChip).toHaveClass('max-w-[14rem]', 'sm:max-w-[16rem]')
+    expect(multiLineChip).not.toHaveClass('max-w-full')
+    expect(multiLineChip).toHaveAttribute('title', '手放した 花びらが 音も無く 流れてく')
+    expect(multiLineChip.querySelector('span.truncate')).toHaveTextContent('手放した 花びらが')
+
+    const longChip = screen.getByRole('button', { name: longEntry })
+    expect(longChip).toHaveClass('max-w-[14rem]', 'sm:max-w-[16rem]')
+    expect(longChip).toHaveAttribute('title', longEntry)
+
+    fireEvent.click(multiLineChip)
+    expect(screen.getByLabelText('Text to read')).toHaveValue(multiLineEntry)
+  })
+
+  it('skips persisting oversized inputs and raw loaded Spotify lyrics to reader-history', async () => {
+    mockReaderDependencies()
+    const trackUrl = 'https://open.spotify.com/track/2hoKhipu6bG2FpYDXLUk7v'
+    const rawLyrics = '手放した 花びらが\n音も無く 流れてく'
+    const infoSpy = spyOn(spotify, 'fetchSpotifyInfo').mockResolvedValue({
+      title: '花鬘',
+      artist: '植田真梨恵',
+    })
+    const lyricsSpy = spyOn(spotify, 'fetchSpotifyLyrics').mockResolvedValue(rawLyrics)
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+
+      // Oversized passage should not be persisted
+      const oversized = '花'.repeat(MAX_HISTORY_ENTRY_CHARS + 1)
+      fireEvent.change(textarea, { target: { value: oversized } })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([])
+
+      // Spotify track resolution persists the song title, then loading raw lyrics does not persist raw lyrics
+      fireEvent.change(textarea, { target: { value: trackUrl } })
+      await waitFor(() => {
+        expect(textarea).toHaveValue('花鬘')
+      })
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual(['花鬘'])
+      })
+
+      const loadLyricsButton = screen.getByRole('button', { name: 'Load song lyrics' })
+      fireEvent.click(loadLyricsButton)
+      await waitFor(() => {
+        expect(textarea).toHaveValue(rawLyrics)
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual(['花鬘'])
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+      infoSpy.mockRestore()
+      lyricsSpy.mockRestore()
     }
   })
 })

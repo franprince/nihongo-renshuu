@@ -12,7 +12,7 @@ import { ReviewDeckBanner } from "@/components/game/review-deck-banner"
 import { GamePageLayout } from "@/components/layouts/game-page-layout"
 import { PracticeSettingsTrigger } from "@/components/game/practice-settings-trigger"
 import { SessionProgress } from "@/components/game/session-progress"
-import { useAnnounce } from "@/components/ui/live-region"
+import { useAnnounce, useAnnounceStatus } from "@/components/ui/live-region"
 import { isBasicHiraganaSelection, resolvePracticeFilter, type WordQuestion, type WordFilter, type CharacterGroup } from "@/lib/japanese/words"
 import { getCharacterGroups, preloadKanaDictionary } from "@/lib/japanese/shared"
 import { beginnerSettings } from "@/lib/practice-preferences"
@@ -131,15 +131,13 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
   const [groupsReady, setGroupsReady] = useState(() => Boolean(initialCharacterGroups?.length))
   const [groupError, setGroupError] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const lastGroupStatusRef = useRef<"error" | "loading" | "ready" | null>(null)
-  const groupStatus: "error" | "loading" | "ready" = groupError ? "error" : !groupsReady ? "loading" : "ready"
-
-  useEffect(() => {
-    if (lastGroupStatusRef.current === groupStatus) return
-    lastGroupStatusRef.current = groupStatus
-    if (groupStatus === "error") announce(t("practice.loadingError"), "assertive")
-    else if (groupStatus === "loading") announce(t("loading"), "polite")
-  }, [announce, groupStatus, t])
+  useAnnounceStatus(
+    groupError
+      ? { key: "error", message: t("practice.loadingError"), politeness: "assertive" }
+      : !groupsReady
+        ? { key: "loading", message: t("loading"), politeness: "polite" }
+        : null,
+  )
   const [incorrectChars, setIncorrectChars] = useState<Map<string, { count: number; romaji: string }>>(new Map())
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
