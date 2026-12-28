@@ -163,14 +163,19 @@ test('Words records skips in session accuracy without a standalone Accuracy foot
     await expectStats(page, 1, 1, 1)
     await expect(page.getByText(/^Accuracy:/)).toBeHidden()
     const next = page.getByRole('button', { name: 'Next Word', exact: true })
+    await next.click()
+    await expect(page.getByRole('textbox')).toBeEditable()
     for (let remaining = 3; remaining >= 0; remaining--) {
-        await next.click()
-        await expect(page.getByRole('textbox')).toBeEditable()
+        const input = page.getByRole('textbox')
+        await input.fill('partial')
         await page.getByRole('button', { name: 'Skip', exact: true }).click()
         await expect(page.getByTestId('stats-display')).toContainText(`${remaining} rounds left`)
         if (remaining > 0) {
-            await expect(page.getByRole('textbox')).toHaveAttribute('readonly', '')
-            await expect(page.getByText('aiu', { exact: true })).toBeVisible()
+            await expect(next).toBeHidden()
+            await expect(page.locator('.result-sheet')).toBeHidden()
+            await expect(input).toBeEditable()
+            await expect(input).toHaveValue('')
+            await expect(input).toBeFocused()
         }
         await expect(page.getByText(/^Accuracy:/)).toBeHidden()
     }

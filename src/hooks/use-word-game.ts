@@ -23,6 +23,10 @@ export interface InitialWordQuestion {
 
 export const DESKTOP_FULL_TIER_ROUND_THRESHOLD = 10
 
+// Random kana prompts keep strict readings when their mistakes are reviewed.
+// Module scope survives the card unmounting between a session and its review.
+const missedCharacterPrompts = new WeakSet<JapaneseWord>()
+
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect
 
 export interface UseWordGameProps extends GameSessionProps, PracticeReviewProps<WordQuestion> {
@@ -303,7 +307,9 @@ export function useWordGame({
         if (validationRequestRef.current === requestId) return
         validationRequestRef.current = requestId
 
-        const evaluation = evaluateWordAnswer(currentWord, answerToTest, gameType)
+        const evaluationGameType: WordsGameType =
+            gameType === "characters" && isVocabularyWord && !missedCharacterPrompts.has(currentWord) ? "words" : gameType
+        const evaluation = evaluateWordAnswer(currentWord, answerToTest, evaluationGameType)
         const outcome = evaluation instanceof Promise ? await evaluation : evaluation
         const { isCorrect, errorDetails: detectionResult, diagnosticError } = outcome
         if ("diagnosticError" in outcome) console.error("Validation error:", diagnosticError)
@@ -312,6 +318,7 @@ export function useWordGame({
         if (requestId !== requestIdRef.current || !submitAnswer(isCorrect)) return
         recordPracticeDemand()
         if (gameType === "guess") setSelectedOption(answerToTest)
+        if (!isCorrect && gameType === "characters" && !isVocabularyWord) missedCharacterPrompts.add(currentWord)
         if (isCorrect) onQuestionCorrect?.({ word: currentWord, options })
         else onQuestionMissed?.({ word: currentWord, options })
         setDisplayRomaji(currentWord.romaji.toLowerCase().trim())
@@ -336,14 +343,16 @@ export function useWordGame({
                 setIncorrectChars(newMap)
             })
         }
-    }, [currentWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
+    }, [currentWord, isVocabularyWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
 
     const skipWord = useCallback(() => {
-        if (!currentWord || isLoading || !skipQuestion()) return
+        if (disableNext || !currentWord || isLoading || !skipQuestion()) return
         recordPracticeDemand()
+        if (gameType === "characters" && !isVocabularyWord) missedCharacterPrompts.add(currentWord)
         onQuestionMissed?.({ word: currentWord, options })
-        setDisplayRomaji(currentWord.romaji)
-    }, [currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options])
+        setUserInput("")
+        void loadNewWord()
+    }, [disableNext, currentWord, isVocabularyWord, gameType, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, loadNewWord])
 
     
     const handleClear = useCallback(() => {
@@ -412,7 +421,7 @@ export function useWordGame({
         isVocabularyWord,
         userInput: loaded?.sessionId === sessionId ? userInput : "",
         setUserInput,
-        feedback,
+        feedback: isLoading ? null : feedback,
         noWordsAvailable,
         loadError: isLoading ? false : loadError,
         isLoading,
