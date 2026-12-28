@@ -1263,4 +1263,62 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             localStorage.clear()
         }
     })
+
+    it("does not steal focus into #word-answer when initial search params resolve on mount", async () => {
+        localStorage.clear()
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: ["h1"] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        const rafCallbacks: FrameRequestCallback[] = []
+        const originalRaf = globalThis.requestAnimationFrame
+        const originalCancelRaf = globalThis.cancelAnimationFrame
+        globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+            rafCallbacks.push(cb)
+            return rafCallbacks.length
+        }) as typeof requestAnimationFrame
+        globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient
+                                        initialCharacterGroups={groups}
+                                        initialQuestion={{
+                                            mode: "hiragana",
+                                            gameType: "words",
+                                            filter: { selectedGroups: ["h1"], minLength: 3, maxLength: 6 },
+                                            question: {
+                                                word: { kana: "あいう", romaji: "aiu", type: "hiragana", groups: ["h1"] },
+                                                options: null,
+                                            },
+                                        }}
+                                    />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            const input = await screen.findByRole("textbox")
+            await act(async () => {
+                await new Promise(resolve => setTimeout(resolve, 0))
+                while (rafCallbacks.length > 0) {
+                    rafCallbacks.shift()?.(performance.now())
+                }
+            })
+
+            expect(document.activeElement).not.toBe(input)
+        } finally {
+            unmount?.()
+            globalThis.requestAnimationFrame = originalRaf
+            globalThis.cancelAnimationFrame = originalCancelRaf
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
 })

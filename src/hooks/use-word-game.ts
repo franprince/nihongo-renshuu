@@ -34,6 +34,7 @@ export interface UseWordGameProps extends GameSessionProps, PracticeReviewProps<
     filter: WordFilter
     gameType: WordsGameType
     disableNext: boolean
+    deferLoad?: boolean
     suppressFocus: boolean
     lang: Language
     initialQuestion?: InitialWordQuestion
@@ -73,6 +74,7 @@ export function useWordGame({
     filter,
     gameType,
     disableNext,
+    deferLoad = false,
     suppressFocus,
     lang,
     sessionId,
@@ -164,7 +166,7 @@ export function useWordGame({
         !pending &&
         !reviewQuestions?.length
     )
-    const isLoading = pending || !loaded || (!disableNext && !isDesktopUpgrade && loaded.configKey !== configKey)
+    const isLoading = pending || !loaded || (!disableNext && !deferLoad && !isDesktopUpgrade && loaded.configKey !== configKey)
     const generation = useRef<string | null>(configKey)
     useIsomorphicLayoutEffect(() => {
         generation.current = configKey
@@ -395,7 +397,7 @@ export function useWordGame({
 
     
     useEffect(() => {
-        if (disableNext) return
+        if (disableNext || deferLoad) return
         if (initialConfigKeyRef.current === configKey && requestIdRef.current === 1 && !reviewQuestions?.length) {
             void generateWord(true)
             return () => { requestIdRef.current += 1 }
@@ -412,17 +414,17 @@ export function useWordGame({
         initialConfigKeyRef.current = null
         void generateWord(upgradingFromInitial)
         return () => { requestIdRef.current += 1 }
-    }, [generateWord, disableNext, configKey, reviewQuestions, initialQuestion, gameType])
+    }, [generateWord, disableNext, deferLoad, configKey, reviewQuestions, initialQuestion, gameType])
 
     useEffect(() => {
-        if (!noWordsAvailable || disableNext) return
+        if (!noWordsAvailable || disableNext || deferLoad) return
         if (gameType !== "characters" && !reviewQuestions?.length) {
             void requestFullWordset(effectiveDatasetLang)
         }
         return subscribeWordsetUpdates(event => {
             if (event.type === "tier-upgraded" && event.lang === effectiveDatasetLang) void generateWord()
         })
-    }, [noWordsAvailable, disableNext, gameType, reviewQuestions, effectiveDatasetLang, generateWord])
+    }, [noWordsAvailable, disableNext, deferLoad, gameType, reviewQuestions, effectiveDatasetLang, generateWord])
 
     
     const visibleIncorrectChars = useMemo(() => loaded?.sessionId === sessionId ? incorrectChars : new Map<string, { count: number; romaji: string }>(), [loaded?.sessionId, sessionId, incorrectChars])
