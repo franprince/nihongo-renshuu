@@ -94,6 +94,8 @@ const MODES: { id: Mode; labelKey: ReaderTranslationKey }[] = [
   { id: 'english', labelKey: 'reader.mode.english' },
 ]
 
+const disablesIme = (mode: Mode) => mode === 'romaji' || mode === 'english'
+
 export type LyricsState =
   | { status: 'loading' }
   | { status: 'missing' }
@@ -337,7 +339,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setHistory(readReaderHistory())
     setChoice(readLanguageChoice())
     if (cachedLangs) setLangs(cachedLangs)
-    setIme(readIme())
+    setIme(disablesIme(initialMode) ? false : readIme())
     setHydratedSynced(true)
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [])
@@ -364,6 +366,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const handleModeChange = useCallback((next: Mode) => {
     changeSource.current = 'discrete'
     setMode(next)
+    if (disablesIme(next)) {
+      setIme(false)
+      writeJson(READER_STORAGE_KEYS.ime, false)
+    }
     if (hasInput) closeKanji()
   }, [closeKanji, hasInput])
 
@@ -390,7 +396,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const toggleIme = () => {
     const next = !ime
     // Kana typed with it on is Japanese, so a Romaji or English tab would read it wrongly.
-    if (next && (mode === 'romaji' || mode === 'english')) handleModeChange('auto')
+    if (next && disablesIme(mode)) handleModeChange('auto')
     setIme(next)
     writeJson(READER_STORAGE_KEYS.ime, next)
     textarea.current?.focus()
