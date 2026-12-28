@@ -23,6 +23,10 @@ export interface InitialWordQuestion {
 
 export const DESKTOP_FULL_TIER_ROUND_THRESHOLD = 10
 
+// Random kana prompts keep strict readings when their mistakes are reviewed.
+// Module scope survives the card unmounting between a session and its review.
+const missedCharacterPrompts = new WeakSet<JapaneseWord>()
+
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect
 
 export interface UseWordGameProps extends GameSessionProps, PracticeReviewProps<WordQuestion> {
@@ -304,7 +308,7 @@ export function useWordGame({
         validationRequestRef.current = requestId
 
         const evaluationGameType: WordsGameType =
-            gameType === "characters" && isVocabularyWord ? "words" : gameType
+            gameType === "characters" && isVocabularyWord && !missedCharacterPrompts.has(currentWord) ? "words" : gameType
         const evaluation = evaluateWordAnswer(currentWord, answerToTest, evaluationGameType)
         const outcome = evaluation instanceof Promise ? await evaluation : evaluation
         const { isCorrect, errorDetails: detectionResult, diagnosticError } = outcome
@@ -314,6 +318,7 @@ export function useWordGame({
         if (requestId !== requestIdRef.current || !submitAnswer(isCorrect)) return
         recordPracticeDemand()
         if (gameType === "guess") setSelectedOption(answerToTest)
+        if (!isCorrect && gameType === "characters" && !isVocabularyWord) missedCharacterPrompts.add(currentWord)
         if (isCorrect) onQuestionCorrect?.({ word: currentWord, options })
         else onQuestionMissed?.({ word: currentWord, options })
         setDisplayRomaji(currentWord.romaji.toLowerCase().trim())
@@ -343,10 +348,11 @@ export function useWordGame({
     const skipWord = useCallback(() => {
         if (disableNext || !currentWord || isLoading || !skipQuestion()) return
         recordPracticeDemand()
+        if (gameType === "characters" && !isVocabularyWord) missedCharacterPrompts.add(currentWord)
         onQuestionMissed?.({ word: currentWord, options })
         setUserInput("")
         void loadNewWord()
-    }, [disableNext, currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, loadNewWord])
+    }, [disableNext, currentWord, isVocabularyWord, gameType, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, loadNewWord])
 
     
     const handleClear = useCallback(() => {

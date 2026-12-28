@@ -1165,6 +1165,38 @@ describe("Review grading in characters mode", () => {
         expect(onQuestionMissed).toHaveBeenCalledWith({ word: haChar, options: null })
     })
 
+    it("keeps random kana strict when reviewing answered or skipped mistakes", async () => {
+        for (const missBy of ["answer", "skip"] as const) {
+            resolvers = []
+            const missed: words.WordQuestion[] = []
+            const practice = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "characters",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 1, onSessionEvent: () => {},
+                onQuestionMissed: question => { missed.push(question) },
+            }))
+            await act(async () => { resolvers[0]!({ kana: "は", romaji: "ha", type: "hiragana", groups: [] }) })
+            await act(async () => {
+                if (missBy === "answer") await practice.result.current.checkAnswer("wa")
+                else practice.result.current.skipWord()
+            })
+            expect(missed).toHaveLength(1)
+            practice.unmount()
+
+            for (const [answer, expected] of [["wa", "incorrect"], ["ha", "correct"]] as const) {
+                const review = renderHook(() => useWordGame({
+                    mode: "hiragana", filter, gameType: "characters",
+                    disableNext: false, suppressFocus: true, lang: "en",
+                    sessionId: 2, onSessionEvent: () => {}, reviewQuestions: missed,
+                }))
+                await waitFor(() => expect(review.result.current.currentWord?.kana).toBe("は"))
+                await act(async () => { await review.result.current.checkAnswer(answer) })
+                expect(review.result.current.feedback).toBe(expected)
+                review.unmount()
+            }
+        }
+    })
+
     it("keeps guess review mode synchronous and strict for saved particle cards", async () => {
         const detectSpy = spyOn(detection, "detectErrors")
         const particleWord: JapaneseWord = { kana: "は", romaji: "wa", type: "hiragana", groups: [] }
