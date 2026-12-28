@@ -49,6 +49,7 @@ import {
   readLanguageChoice,
   readReaderHistory,
   toHistoryEntry,
+  writeReaderHistory,
   type ReaderHistoryEntry,
 } from './lib/storage'
 import { tokenize, warmUp } from './lib/tokenizer'
@@ -304,7 +305,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const [chipTab, setChipTab] = useState<'examples' | 'recent'>('recent')
   const clearHistory = () => {
     setHistory([])
-    writeJson(READER_STORAGE_KEYS.history, [])
+    writeReaderHistory([])
   }
   const showingRecent = history.length > 0 && chipTab === 'recent'
   const [spotify, setSpotify] = useState<SpotifyState>()
@@ -853,7 +854,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       setHistory((h) => {
         const entry = toHistoryEntry(input, mode)
         const next = [entry, ...h.filter((x) => x.text !== input)].slice(0, 8)
-        writeJson(READER_STORAGE_KEYS.history, next)
+        writeReaderHistory(next)
         return next
       })
     }, 2500)

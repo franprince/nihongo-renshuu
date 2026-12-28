@@ -136,8 +136,8 @@ describe('list-like reader keys', () => {
 
     expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }, { text: 'home', mode: 'english' }])
     expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual([
-      { text: '日本語' },
-      { text: '猫' },
+      '日本語',
+      '猫',
       { text: 'home', mode: 'english' },
     ])
   })
@@ -188,7 +188,7 @@ describe('list-like reader keys', () => {
 
     clearInvalidReaderStorage()
 
-    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual([{ text: '図書館' }])
+    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual(['図書館'])
     expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.imePicks) ?? 'null')).toEqual({ ほん: '本' })
   })
 })
@@ -559,6 +559,55 @@ describe('recent history pills and persistence guards', () => {
         expect(readReaderHistory()).toEqual([{ text: 'time', mode: 'english' }])
       })
       expect(readReaderHistory()).toHaveLength(1)
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+    }
+  })
+
+  it('preserves existing legacy string entries in localStorage when saving a new query', async () => {
+    mockReaderDependencies()
+    localStorage.setItem(READER_STORAGE_KEYS.history, JSON.stringify(['日本語', '猫']))
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+      fireEvent.click(screen.getByRole('radio', { name: /^English$/i }))
+      fireEvent.change(textarea, { target: { value: 'home' } })
+
+      await waitFor(() => {
+        expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual([
+          { text: 'home', mode: 'english' },
+          '日本語',
+          '猫',
+        ])
+      })
+
+      fireEvent.click(screen.getByRole('radio', { name: /^Auto$/i }))
+      fireEvent.change(textarea, { target: { value: '学校' } })
+
+      await waitFor(() => {
+        expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.history) ?? 'null')).toEqual([
+          '学校',
+          { text: 'home', mode: 'english' },
+          '日本語',
+          '猫',
+        ])
+      })
+      expect(readReaderHistory()).toEqual([
+        { text: '学校' },
+        { text: 'home', mode: 'english' },
+        { text: '日本語' },
+        { text: '猫' },
+      ])
     } finally {
       globalThis.setTimeout = originalSetTimeout
     }

@@ -23,6 +23,14 @@ export function toHistoryEntry(text: string, mode: Mode = 'auto'): ReaderHistory
   return mode === 'auto' ? { text } : { text, mode }
 }
 
+export function serializeReaderHistoryItem(entry: ReaderHistoryEntry): StoredReaderHistoryItem {
+  return entry.mode ? { text: entry.text, mode: entry.mode } : entry.text
+}
+
+export function writeReaderHistory(entries: ReaderHistoryEntry[]): void {
+  writeJson(READER_STORAGE_KEYS.history, entries.map(serializeReaderHistoryItem))
+}
+
 export const READER_STORAGE_KEYS = {
   display: 'reader-display',
   history: 'reader-history',
@@ -115,14 +123,22 @@ export function readDisplayOptions(): DisplayOptions {
 export function readReaderHistory(): ReaderHistoryEntry[] {
   const parsed = readJson<unknown>(READER_STORAGE_KEYS.history, undefined, isAnyJson, { removeOnInvalid: true })
   if (parsed === undefined) return [...DEFAULT_HISTORY]
-  const clean = sanitizeReaderHistory(parsed)
-  if (clean === undefined) {
+  if (!Array.isArray(parsed)) {
     removeKey(READER_STORAGE_KEYS.history)
     return [...DEFAULT_HISTORY]
   }
-  // Only rewrite storage when invalid entries were stripped so valid legacy or structured lists incur 0 mount writes.
-  if (!Array.isArray(parsed) || clean.length !== parsed.length) {
-    writeJson(READER_STORAGE_KEYS.history, clean)
+  const validRaw: StoredReaderHistoryItem[] = []
+  const clean: ReaderHistoryEntry[] = []
+  for (const item of parsed) {
+    const normalized = normalizeReaderHistoryItem(item)
+    if (normalized !== undefined) {
+      validRaw.push(item as StoredReaderHistoryItem)
+      clean.push(normalized)
+    }
+  }
+  // Only rewrite storage when invalid entries were stripped, preserving existing string entries as strings.
+  if (validRaw.length !== parsed.length) {
+    writeJson(READER_STORAGE_KEYS.history, validRaw)
   }
   return clean
 }
