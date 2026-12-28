@@ -34,9 +34,11 @@ for (const game of ['words', 'numbers', 'dates', 'kanji'] as const) {
                 const expected = (n5Kanji.find(item => item.char === prompt) ?? kanji.find(item => item.char === prompt))!
                 await page.locator('#kanji-options button').filter({ hasNot: page.getByText(expected.reading, { exact: true }) }).first().click()
             }
+            await expect(page.getByText('Incorrect', { exact: true })).toBeVisible()
             if (index < 4) {
-                await expect(page.getByText('Incorrect', { exact: true })).toBeVisible()
                 await page.getByRole('button', { name: next, exact: true }).click()
+            } else {
+                await page.getByRole('button', { name: 'View Summary', exact: true }).click()
             }
         }
         await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
@@ -59,9 +61,14 @@ for (const game of ['words', 'numbers', 'dates', 'kanji'] as const) {
                 const answer = (n5Kanji.find(item => item.char === prompt) ?? kanji.find(item => item.char === prompt))!
                 await page.locator('#kanji-options button').filter({ has: page.getByText(answer.reading, { exact: true }) }).first().click()
             } else await page.getByRole('button', { name: 'Skip', exact: true }).click()
-            if (game !== 'dates' && index < missed.size - 1) {
-                await expect(page.getByText('Correct!', { exact: true })).toBeVisible()
-                await page.getByRole('button', { name: next, exact: true }).click()
+            if (index < missed.size - 1) {
+                if (game !== 'dates') {
+                    await expect(page.getByText('Correct!', { exact: true })).toBeVisible()
+                    await page.getByRole('button', { name: next, exact: true }).click()
+                }
+            } else {
+                await expect(page.getByText(game === 'dates' ? 'Incorrect' : 'Correct!', { exact: true })).toBeVisible()
+                await page.getByRole('button', { name: 'View Summary', exact: true }).click()
             }
         }
         await expect(page.getByRole('heading', { name: 'Session complete', exact: true })).toBeVisible()
