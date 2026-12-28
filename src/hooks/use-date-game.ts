@@ -41,6 +41,9 @@ export function useDateGame({
     mode,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     disableNext = false,
     reviewQuestions,
     onQuestionMissed,
@@ -101,14 +104,18 @@ export function useDateGame({
 
     const handleNext = useCallback(() => {
         if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
         generateNewQuestion()
-    }, [disableNext, generateNewQuestion])
+    }, [disableNext, awaitingSummary, onViewSummary, generateNewQuestion])
 
     const handleSkip = useCallback(() => {
         if (disableNext || !skipQuestion()) return
         if (question) onQuestionMissed?.(question)
-        generateNewQuestion()
-    }, [disableNext, skipQuestion, generateNewQuestion, question, onQuestionMissed])
+        if (!isFinalQuestion) generateNewQuestion()
+    }, [disableNext, skipQuestion, isFinalQuestion, generateNewQuestion, question, onQuestionMissed])
 
     const handleDelete = useCallback(() => {
         if (showResult || disableNext) return
