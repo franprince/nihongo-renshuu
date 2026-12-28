@@ -5,7 +5,16 @@ import type { AddressInfo } from 'node:net'
 import kuromoji from 'kuromoji'
 import { convert, type Entry, type Lexicon } from '../lib/convert'
 import type { RawWord } from '../lib/dictionary'
-import { commonWords, commonWordsFromTuples, commonWordTuples, kuromojiLexicon, kuromojiLexiconAsync } from '../lib/lexicon'
+import {
+  commonWords,
+  commonWordsFromTuples,
+  commonWordTuples,
+  isValidLexiconIndexBuffer,
+  kuromojiLexicon,
+  kuromojiLexiconAsync,
+  kuromojiLexiconFromIndex,
+  kuromojiLexiconWithIndexAsync,
+} from '../lib/lexicon'
 
 // A tiny hand-made lexicon: costs decide the path, connection ids model grammar.
 const NOUN = 1, PARTICLE = 2
@@ -346,6 +355,216 @@ describe('kuromojiLexicon', () => {
       expect(asyncLex.lookup(reading)).toEqual(syncLex.lookup(reading))
     }
   })
+
+  it('serializes and hydrates compact binary reading index with exact parity and validates corrupt buffers', async () => {
+    const emptyTokenizer = mockTokenizer([], new Uint8Array(0))
+    const { serializeIndex: serializeEmpty } = await kuromojiLexiconWithIndexAsync(emptyTokenizer, new Map(), { chunkSize: 1 })
+    const emptyBuf = serializeEmpty()
+    expect(isValidLexiconIndexBuffer(emptyBuf)).toBe(true)
+    const emptyFromIndex = kuromojiLexiconFromIndex(emptyTokenizer, emptyBuf)
+    expect(emptyFromIndex.lookup('ねこ')).toEqual([])
+
+    const { bytes, offsets } = encodePos([
+      '猫,名詞,一般,*,*,*,*,猫,ネコ,ネコ',
+      '箸,名詞,一般,*,*,*,*,箸,ハシ,ハシ',
+      '橋,名詞,一般,*,*,*,*,橋,ハシ,ハシ',
+      '日本,名詞,固有名詞,地域,一般,*,*,日本,ニホン,ニホン',
+      '記号,記号,一般,*,*,*,*,記号,*,*',
+    ])
+    const tokenizer = mockTokenizer(
+      [
+        { left: 1285, right: 1285, cost: 5000, offset: offsets[0]! },
+        { left: 1285, right: 1285, cost: 4000, offset: offsets[1]! },
+        { left: 1285, right: 1285, cost: 4500, offset: offsets[2]! },
+        { left: 1293, right: 1293, cost: 3000, offset: offsets[3]! },
+        { left: 4, right: 4, cost: 1000, offset: offsets[4]! },
+      ],
+      bytes,
+    )
+    const common = new Map([
+      ['猫\tねこ', { bonus: 4000, noun: true }],
+      ['日本\tにほん', { bonus: 4000, noun: true }],
+      ['新語\tしんご', { bonus: 1200, noun: true }],
+    ])
+
+    // Build index without common words, then hydrate with common words to prove index is common-independent.
+    const { serializeIndex } = await kuromojiLexiconWithIndexAsync(tokenizer, new Map(), { chunkSize: 2 })
+    const indexBuffer = serializeIndex()
+    expect(isValidLexiconIndexBuffer(indexBuffer)).toBe(true)
+
+    const asyncLex = await kuromojiLexiconAsync(tokenizer, common, { chunkSize: 2 })
+    const indexedLex = kuromojiLexiconFromIndex(tokenizer, indexBuffer, common)
+    for (const reading of ['ねこ', 'はし', 'にほん', 'しんご', 'なし', '*']) {
+      expect(indexedLex.lookup(reading)).toEqual(asyncLex.lookup(reading))
+    }
+
+    // Corrupt buffer validation
+    expect(isValidLexiconIndexBuffer(null)).toBe(false)
+    expect(isValidLexiconIndexBuffer(new ArrayBuffer(16))).toBe(false)
+
+    const badMagic = indexBuffer.slice(0)
+    new Uint8Array(badMagic)[0] = 0x00
+    expect(isValidLexiconIndexBuffer(badMagic)).toBe(false)
+
+    const badVersion = indexBuffer.slice(0)
+    new DataView(badVersion).setUint32(4, 99, true)
+    expect(isValidLexiconIndexBuffer(badVersion)).toBe(false)
+
+    const truncated = indexBuffer.slice(0, indexBuffer.byteLength - 1)
+    expect(isValidLexiconIndexBuffer(truncated)).toBe(false)
+
+    const badNounAlignment = indexBuffer.slice(0)
+    new DataView(badNounAlignment).setUint32(16, 3, true)
+    expect(isValidLexiconIndexBuffer(badNounAlignment)).toBe(false)
+
+    expect(() => kuromojiLexiconFromIndex(tokenizer, badMagic, common)).toThrow('Invalid lexicon index buffer')
+  })
+
+  it('rejects corrupt internal offset tables, unsorted readings, and invalid posting references before hydrating', async () => {
+    const { bytes, offsets } = encodePos([
+      '犬,名詞,一般,*,*,*,*,犬,イヌ,イヌ',
+      '猫,名詞,一般,*,*,*,*,猫,ネコ,ネコ',
+      '箸,名詞,一般,*,*,*,*,箸,ハシ,ハシ',
+      '橋,名詞,一般,*,*,*,*,橋,ハシ,ハシ',
+      '日本,名詞,固有名詞,地域,一般,*,*,日本,ニホン,ニホン',
+    ])
+    // Include trailing zero-padded slots so we can test references into zero-padded records.
+    const tokenizer = mockTokenizer(
+      [
+        { left: 1285, right: 1285, cost: 4000, offset: offsets[0]! },
+        { left: 1285, right: 1285, cost: 5000, offset: offsets[1]! },
+        { left: 1285, right: 1285, cost: 4000, offset: offsets[2]! },
+        { left: 1285, right: 1285, cost: 4500, offset: offsets[3]! },
+        { left: 1293, right: 1293, cost: 3000, offset: offsets[4]! },
+      ],
+      bytes,
+      10,
+    )
+    const common = new Map([
+      ['猫\tねこ', { bonus: 4000, noun: true }],
+      ['日本\tにほん', { bonus: 4000, noun: true }],
+    ])
+
+    const baselineLex = await kuromojiLexiconAsync(tokenizer, common, { chunkSize: 2 })
+    const { serializeIndex } = await kuromojiLexiconWithIndexAsync(tokenizer, common, { chunkSize: 2 })
+    const validBuf = serializeIndex()
+    expect(isValidLexiconIndexBuffer(validBuf)).toBe(true)
+
+    const header = new DataView(validBuf, 0, 32)
+    const readingCount = header.getUint32(8, true)
+    const postingCount = header.getUint32(12, true)
+    const readingsByteLength = header.getUint32(20, true)
+    expect(readingCount).toBe(4)
+    expect(postingCount).toBe(5)
+
+    const readingOffsetsStart = 32
+    const postingOffsetsStart = readingOffsetsStart + (readingCount + 1) * 4
+    const postingsStart = postingOffsetsStart + (readingCount + 1) * 4
+    const readingsStart = postingsStart + postingCount * 4
+
+    const cloneAndMutate = (mutate: (buf: ArrayBuffer) => void) => {
+      const copy = validBuf.slice(0)
+      mutate(copy)
+      return copy
+    }
+
+    // 1. Internal readingOffsets out of order (endpoints 0 and B intact)
+    const unorderedReadingOffsets = cloneAndMutate((buf) => {
+      const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+      const tmp = ro[1]!
+      ro[1] = ro[2]!
+      ro[2] = tmp
+    })
+    expect(isValidLexiconIndexBuffer(unorderedReadingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, unorderedReadingOffsets, common)).toThrow()
+
+    // 2. Internal readingOffsets out of bounds (endpoints 0 and B intact)
+    const oobReadingOffsets = cloneAndMutate((buf) => {
+      const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+      ro[1] = readingsByteLength + 10
+    })
+    expect(isValidLexiconIndexBuffer(oobReadingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, oobReadingOffsets, common)).toThrow()
+
+    // 3. Internal readingOffsets empty slice (readingOffsets[1] === readingOffsets[2])
+    const emptyReadingSlice = cloneAndMutate((buf) => {
+      const ro = new Uint32Array(buf, readingOffsetsStart, readingCount + 1)
+      ro[1] = ro[2]!
+    })
+    expect(isValidLexiconIndexBuffer(emptyReadingSlice)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, emptyReadingSlice, common)).toThrow()
+
+    // 4. Readings bytes out of UTF-8 sorted order (all readingOffsets remain strictly increasing)
+    const unsortedReadings = cloneAndMutate((buf) => {
+      const rb = new Uint8Array(buf, readingsStart, readingsByteLength)
+      // Raise the first byte of reading 0 so reading 0 > reading 1 in UTF-8 order.
+      rb[0] = 0xff
+    })
+    expect(isValidLexiconIndexBuffer(unsortedReadings)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, unsortedReadings, common)).toThrow()
+
+    // 5. Internal postingOffsets out of order (endpoints 0 and P intact)
+    const unorderedPostingOffsets = cloneAndMutate((buf) => {
+      const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+      const tmp = po[1]!
+      po[1] = po[2]!
+      po[2] = tmp
+    })
+    expect(isValidLexiconIndexBuffer(unorderedPostingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, unorderedPostingOffsets, common)).toThrow()
+
+    // 6. Internal postingOffsets out of bounds (endpoints 0 and P intact)
+    const oobPostingOffsets = cloneAndMutate((buf) => {
+      const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+      po[2] = postingCount + 5
+    })
+    expect(isValidLexiconIndexBuffer(oobPostingOffsets)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, oobPostingOffsets, common)).toThrow()
+
+    // 7. Internal postingOffsets empty slice (drops all postings for a reading)
+    const emptyPostingSlice = cloneAndMutate((buf) => {
+      const po = new Uint32Array(buf, postingOffsetsStart, readingCount + 1)
+      po[1] = po[2]!
+    })
+    expect(isValidLexiconIndexBuffer(emptyPostingSlice)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, emptyPostingSlice, common)).toThrow()
+
+    // 8. Misaligned posting record reference (not a multiple of RECORD = 10)
+    const misalignedPosting = cloneAndMutate((buf) => {
+      const p = new Uint32Array(buf, postingsStart, postingCount)
+      p[0] = 3
+    })
+    expect(isValidLexiconIndexBuffer(misalignedPosting)).toBe(false)
+    expect(() => kuromojiLexiconFromIndex(tokenizer, misalignedPosting, common)).toThrow()
+
+    // 9. Aligned posting record reference out of range of dictionary buffer
+    const oobPosting = cloneAndMutate((buf) => {
+      const p = new Uint32Array(buf, postingsStart, postingCount)
+      p[0] = (5 + 10) * 10 // === dictLen (out of bounds)
+    })
+    expect(() => kuromojiLexiconFromIndex(tokenizer, oobPosting, common)).toThrow()
+
+    // 10. Aligned posting pointing to a trailing zero-padded dictionary slot (id > 0, featureOffset === 0)
+    const zeroPaddedPosting = cloneAndMutate((buf) => {
+      const p = new Uint32Array(buf, postingsStart, postingCount)
+      p[1] = 5 * 10 // first trailing zero-padded slot
+    })
+    expect(() => kuromojiLexiconFromIndex(tokenizer, zeroPaddedPosting, common)).toThrow()
+
+    // 11. Aligned noun offset pointing to a trailing zero-padded dictionary slot
+    const zeroPaddedNoun = cloneAndMutate((buf) => {
+      new DataView(buf).setUint32(16, 5 * 10, true)
+    })
+    expect(() => kuromojiLexiconFromIndex(tokenizer, zeroPaddedNoun, common)).toThrow()
+
+    // Rebuilding after any rejected index yields identical lookup results.
+    const rebuilt = await kuromojiLexiconWithIndexAsync(tokenizer, common, { chunkSize: 2 })
+    const hydrated = kuromojiLexiconFromIndex(tokenizer, rebuilt.serializeIndex(), common)
+    for (const reading of ['いぬ', 'ねこ', 'はし', 'にほん', 'なし']) {
+      expect(hydrated.lookup(reading)).toEqual(baselineLex.lookup(reading))
+      expect(rebuilt.lexicon.lookup(reading)).toEqual(baselineLex.lookup(reading))
+    }
+  })
 })
 
 // The real dictionary is generated by `bun run reader:data`, which CI runs before the unit tests.
@@ -362,13 +581,16 @@ const COMMON = 'public/reader/data/words-common.json'
 describe.skipIf(!existsSync(`${DICT}base.dat.gz`) || !existsSync(COMMON))('convert with IPADIC', () => {
   let lexicon: Lexicon
   let asyncLexicon: Lexicon
+  let indexedLexicon: Lexicon
   beforeAll(async () => {
     const tokenizer = await new Promise<kuromoji.Tokenizer<kuromoji.IpadicFeatures>>((resolve, reject) =>
       kuromoji.builder({ dicPath: DICT }).build((err, t) => (err ? reject(err) : resolve(t))),
     )
     const common = commonWords(JSON.parse(readFileSync(COMMON, 'utf8')))
     lexicon = kuromojiLexicon(tokenizer, common)
-    asyncLexicon = await kuromojiLexiconAsync(tokenizer, common)
+    const built = await kuromojiLexiconWithIndexAsync(tokenizer, common)
+    asyncLexicon = built.lexicon
+    indexedLexicon = kuromojiLexiconFromIndex(tokenizer, built.serializeIndex(), common)
   }, 60_000)
 
   const best = (kana: string, lex = lexicon) => convert(kana, lex).map((p) => p.candidates[0]).join('|')
@@ -388,6 +610,17 @@ describe.skipIf(!existsSync(`${DICT}base.dat.gz`) || !existsSync(COMMON))('conve
   ])('%s → %s', (kana, expected) => {
     expect(best(kana)).toBe(expected)
     expect(best(kana, asyncLexicon)).toBe(expected)
+    expect(best(kana, indexedLexicon)).toBe(expected)
+    expect(convert(kana, indexedLexicon)).toEqual(convert(kana, asyncLexicon))
+  })
+
+  it('produces identical convert() and lookup() output between kuromojiLexiconFromIndex and kuromojiLexiconAsync', () => {
+    for (const kana of ['かんじを', 'にほん', 'とうきょう', 'ひきます', 'ひけます', 'たべました', 'よみました']) {
+      expect(convert(kana, indexedLexicon)).toEqual(convert(kana, asyncLexicon))
+    }
+    for (const reading of ['かんじ', 'にほん', 'ひき', 'ひけ', 'やぼったい', 'そんざいしないよみ']) {
+      expect(indexedLexicon.lookup(reading)).toEqual(asyncLexicon.lookup(reading))
+    }
   })
 
   it('lists the other spellings of a phrase', () => {

@@ -3,10 +3,17 @@ import {
   DEFAULT_DICTIONARY_BATCH_SIZE,
   type DictionaryDecodeWorkerRequest,
   type DictionaryDecodeWorkerResponse,
+  type GlossBoundarySample,
+  type PreNormalizedWordGlosses,
   type RawWord,
 } from './dictionary-protocol'
 
-export { DEFAULT_DICTIONARY_BATCH_SIZE, type RawWord }
+export {
+  DEFAULT_DICTIONARY_BATCH_SIZE,
+  type GlossBoundarySample,
+  type PreNormalizedWordGlosses,
+  type RawWord,
+}
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 10_000
 const DEFAULT_IDLE_TIMEOUT_MS = 15_000
@@ -53,6 +60,19 @@ export interface DictionaryStreamHandlers {
   signal?: AbortSignal
 }
 
+export interface GlossStreamHandlers {
+  /** Expected SHA-256 source digest from meta.json. */
+  expectedSource: string
+  /** Expected number of word gloss entries. */
+  expectedCount: number
+  /** Validates boundary samples before batches transfer; return false to cancel the stream. */
+  onMeta?: (meta: { total: number; samples: GlossBoundarySample[] }) => boolean | Promise<boolean>
+  /** Receives a streamed gloss slice at starting offset; return false to stop and cancel the stream. */
+  onBatch: (batch: PreNormalizedWordGlosses[], offset: number) => boolean | Promise<boolean>
+  /** Optional AbortSignal to cancel the in-flight stream cleanly. */
+  signal?: AbortSignal
+}
+
 export interface DictionaryStreamResult {
   usedWorker: boolean
   count: number
@@ -61,13 +81,13 @@ export interface DictionaryStreamResult {
 
 export interface DictionaryWordDecoder {
   streamWords(file: string, handlers: DictionaryStreamHandlers): Promise<DictionaryStreamResult>
+  streamGlosses(file: string, handlers: GlossStreamHandlers): Promise<DictionaryStreamResult>
   cancelAll(): void
   terminate(): void
 }
 
-type PendingStream = {
+type PendingStreamBase = {
   id: number
-  onBatch: (batch: RawWord[]) => Promise<boolean>
   resolve: (result: DictionaryStreamResult) => void
   reject: (reason: Error) => void
   cleanup: () => void
@@ -75,6 +95,17 @@ type PendingStream = {
   settled: boolean
   count: number
 }
+
+type PendingStream =
+  | (PendingStreamBase & {
+      kind: 'words'
+      onBatch: (batch: RawWord[]) => Promise<boolean>
+    })
+  | (PendingStreamBase & {
+      kind: 'glosses'
+      onMeta?: (meta: { total: number; samples: GlossBoundarySample[] }) => boolean | Promise<boolean>
+      onBatch: (batch: PreNormalizedWordGlosses[], offset: number) => boolean | Promise<boolean>
+    })
 
 export function createDictionaryWorkerDecoder(
   options: DictionaryWorkerDecoderOptions = {},
@@ -233,6 +264,7 @@ export function createDictionaryWorkerDecoder(
         if (!entry || entry.settled) return
 
         if (message.type === 'batch') {
+          if (entry.kind !== 'words') return
           const batch = message.words
           entry.queue = entry.queue
             .then(async () => {
@@ -246,6 +278,63 @@ export function createDictionaryWorkerDecoder(
               entry.count += batch.length
               if (!postToWorker(current, { type: 'ack', id: entry.id })) {
                 terminateWorker(new Error('Dictionary decode worker failed to acknowledge batch'))
+              }
+            })
+            .catch((err) => {
+              if (entry.settled) return
+              entry.settled = true
+              activeStreams.delete(entry.id)
+              entry.cleanup()
+              postToWorker(current, { type: 'cancel', id: entry.id })
+              entry.reject(err instanceof Error ? err : new Error(String(err)))
+              scheduleIdleTermination()
+            })
+          return
+        }
+
+        if (message.type === 'glossMeta') {
+          if (entry.kind !== 'glosses') return
+          const { total, samples } = message
+          entry.queue = entry.queue
+            .then(async () => {
+              if (entry.settled || current !== worker) return
+              const keepGoing = entry.onMeta ? await entry.onMeta({ total, samples }) : true
+              if (entry.settled) return
+              if (!keepGoing) {
+                settleCancel(entry, true)
+                return
+              }
+              if (!postToWorker(current, { type: 'ack', id: entry.id })) {
+                terminateWorker(new Error('Dictionary decode worker failed to acknowledge gloss metadata'))
+              }
+            })
+            .catch((err) => {
+              if (entry.settled) return
+              entry.settled = true
+              activeStreams.delete(entry.id)
+              entry.cleanup()
+              postToWorker(current, { type: 'cancel', id: entry.id })
+              entry.reject(err instanceof Error ? err : new Error(String(err)))
+              scheduleIdleTermination()
+            })
+          return
+        }
+
+        if (message.type === 'glossBatch') {
+          if (entry.kind !== 'glosses') return
+          const { glosses, offset } = message
+          entry.queue = entry.queue
+            .then(async () => {
+              if (entry.settled || current !== worker) return
+              const keepGoing = await entry.onBatch(glosses, offset)
+              if (entry.settled) return
+              if (!keepGoing) {
+                settleCancel(entry, true)
+                return
+              }
+              entry.count += glosses.length
+              if (!postToWorker(current, { type: 'ack', id: entry.id })) {
+                terminateWorker(new Error('Dictionary decode worker failed to acknowledge gloss batch'))
               }
             })
             .catch((err) => {
@@ -311,68 +400,95 @@ export function createDictionaryWorkerDecoder(
     return readyPromise ?? Promise.resolve(false)
   }
 
-  return {
-    async streamWords(file: string, handlers: DictionaryStreamHandlers): Promise<DictionaryStreamResult> {
-      if (handlers.signal?.aborted) {
-        return { usedWorker: true, count: 0, cancelled: true }
+  const startStream = async (
+    signal: AbortSignal | undefined,
+    buildStream: (
+      id: number,
+      base: PendingStreamBase,
+    ) => { entry: PendingStream; request: DictionaryDecodeWorkerRequest },
+  ): Promise<DictionaryStreamResult> => {
+    if (signal?.aborted) {
+      return { usedWorker: true, count: 0, cancelled: true }
+    }
+
+    const useWorker = await ensureWorkerReady()
+    if (signal?.aborted) {
+      return { usedWorker: true, count: 0, cancelled: true }
+    }
+    if (!useWorker) {
+      return { usedWorker: false, count: 0, cancelled: false }
+    }
+
+    const instance = worker
+    if (!instance) {
+      return { usedWorker: false, count: 0, cancelled: false }
+    }
+
+    const id = nextId++
+
+    return new Promise<DictionaryStreamResult>((resolve, reject) => {
+      const onAbort = () => {
+        const entry = activeStreams.get(id)
+        if (entry) settleCancel(entry, true)
+      }
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort)
       }
 
-      const useWorker = await ensureWorkerReady()
-      if (handlers.signal?.aborted) {
-        return { usedWorker: true, count: 0, cancelled: true }
-      }
-      if (!useWorker) {
-        return { usedWorker: false, count: 0, cancelled: false }
-      }
-
-      const instance = worker
-      if (!instance) {
-        return { usedWorker: false, count: 0, cancelled: false }
-      }
-
-      const id = nextId++
-      const url = resolveDictionaryUrl(file)
-
-      return new Promise<DictionaryStreamResult>((resolve, reject) => {
-        const onAbort = () => {
-          const entry = activeStreams.get(id)
-          if (entry) settleCancel(entry, true)
-        }
-        const cleanup = () => {
-          handlers.signal?.removeEventListener('abort', onAbort)
-        }
-
-        const entry: PendingStream = {
-          id,
-          onBatch: handlers.onBatch,
-          resolve,
-          reject,
-          cleanup,
-          queue: Promise.resolve(),
-          settled: false,
-          count: 0,
-        }
-        activeStreams.set(id, entry)
-        handlers.signal?.addEventListener('abort', onAbort, { once: true })
-
-        if (idleTimer !== undefined) {
-          clearTimeout(idleTimer)
-          idleTimer = undefined
-        }
-
-        try {
-          instance.postMessage({ type: 'load', id, url, batchSize } satisfies DictionaryDecodeWorkerRequest)
-        } catch (err) {
-          if (!entry.settled) {
-            entry.settled = true
-            activeStreams.delete(id)
-            cleanup()
-          }
-          const error = err instanceof Error ? err : new Error(String(err))
-          terminateWorker(error)
-          reject(error)
-        }
+      const { entry, request } = buildStream(id, {
+        id,
+        resolve,
+        reject,
+        cleanup,
+        queue: Promise.resolve(),
+        settled: false,
+        count: 0,
       })
+      activeStreams.set(id, entry)
+      signal?.addEventListener('abort', onAbort, { once: true })
+
+      if (idleTimer !== undefined) {
+        clearTimeout(idleTimer)
+        idleTimer = undefined
+      }
+
+      try {
+        instance.postMessage(request)
+      } catch (err) {
+        if (!entry.settled) {
+          entry.settled = true
+          activeStreams.delete(id)
+          cleanup()
+        }
+        const error = err instanceof Error ? err : new Error(String(err))
+        terminateWorker(error)
+        reject(error)
+      }
+    })
+  }
+
+  return {
+    streamWords(file: string, handlers: DictionaryStreamHandlers): Promise<DictionaryStreamResult> {
+      const url = resolveDictionaryUrl(file)
+      return startStream(handlers.signal, (id, base) => ({
+        entry: { ...base, kind: 'words', onBatch: handlers.onBatch },
+        request: { type: 'load', id, url, batchSize },
+      }))
+    },
+
+    streamGlosses(file: string, handlers: GlossStreamHandlers): Promise<DictionaryStreamResult> {
+      const url = resolveDictionaryUrl(file)
+      return startStream(handlers.signal, (id, base) => ({
+        entry: { ...base, kind: 'glosses', onMeta: handlers.onMeta, onBatch: handlers.onBatch },
+        request: {
+          type: 'loadGlosses',
+          id,
+          url,
+          expectedSource: handlers.expectedSource,
+          expectedCount: handlers.expectedCount,
+          batchSize,
+        },
+      }))
     },
 
     cancelAll() {

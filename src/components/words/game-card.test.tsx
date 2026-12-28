@@ -477,4 +477,96 @@ describe("Words GameCard", () => {
       setMock.restore()
     }
   })
+
+  it("renders revealed word kanji with font-hand and lang='ja'", async () => {
+    render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <GameCard
+            mode="hiragana"
+            gameType="words"
+            filter={defaultFilter}
+            sessionId={21}
+            onSessionEvent={mock()}
+            reviewQuestions={[reviewQuestion]}
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId("question-display")).toBeTruthy())
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check" }))
+    })
+
+    const kanjiEl = await screen.findByText("愛")
+    expect(kanjiEl).toHaveAttribute("lang", "ja")
+    expect(kanjiEl).toHaveClass("font-hand")
+  })
+
+  it("advances immediately on Skip without feedback, clears partial input, records the missed word, and returns focus to the input", async () => {
+    const firstWord: JapaneseWord = {
+      kana: "ねこ",
+      romaji: "neko",
+      type: "hiragana",
+      groups: ["vowels"],
+      meaning: "cat",
+      kanji: "猫",
+    }
+    const secondWord: JapaneseWord = {
+      kana: "いぬ",
+      romaji: "inu",
+      type: "hiragana",
+      groups: ["vowels"],
+      meaning: "dog",
+      kanji: "犬",
+    }
+    const getWord = spyOn(words, "getRandomWord")
+      .mockResolvedValueOnce(firstWord)
+      .mockResolvedValueOnce(secondWord)
+    const onSessionEvent = mock()
+    const onQuestionMissed = mock()
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              gameType="words"
+              filter={defaultFilter}
+              sessionId={22}
+              onSessionEvent={onSessionEvent}
+              onQuestionMissed={onQuestionMissed}
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("ねこ"))
+      const input = screen.getByRole("textbox") as HTMLInputElement
+      fireEvent.change(input, { target: { value: "ne" } })
+      expect(input.value).toBe("ne")
+
+      const skipBtn = screen.getByRole("button", { name: "Skip" })
+      skipBtn.focus()
+      fireEvent.click(skipBtn)
+
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("いぬ"))
+      expect(container.querySelector(".result-sheet")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Next Word" })).toBeNull()
+      const nextInput = screen.getByRole("textbox") as HTMLInputElement
+      expect(nextInput.value).toBe("")
+      expect(nextInput.readOnly).toBe(false)
+      expect(onSessionEvent).toHaveBeenCalledTimes(1)
+      expect(onSessionEvent.mock.calls[0]![0]).toMatchObject({ type: "question-skipped", sessionId: 22 })
+      expect(onQuestionMissed).toHaveBeenCalledTimes(1)
+      expect(onQuestionMissed.mock.calls[0]![0].word).toMatchObject({ kana: "ねこ", romaji: "neko" })
+
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(document.activeElement).toBe(nextInput)
+    } finally {
+      getWord.mockRestore()
+    }
+  })
 })

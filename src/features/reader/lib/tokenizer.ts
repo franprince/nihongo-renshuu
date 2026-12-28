@@ -39,6 +39,7 @@ export function setTokenizerTimeoutForTests(ms?: number) {
 
 /** Terminates and clears the cached worker (for tests). */
 export function resetTokenizerForTests() {
+  configuredDictHash = undefined
   failWorker(new Error('Text analyzer worker reset'))
 }
 
@@ -64,12 +65,27 @@ function getWorker(): Worker {
   return worker
 }
 
+const DICT_HASH_RE = /^[a-f0-9]{8,64}$/i
+let configuredDictHash: string | undefined
+
+/** Configures the pre-resolved Kuromoji dictionary hash for the worker. */
+export function setReaderDictHash(hash?: string) {
+  configuredDictHash = typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
+}
+
+function getReaderDictHash(): string | undefined {
+  if (configuredDictHash) return configuredDictHash
+  const hash = process.env.NEXT_PUBLIC_READER_DICT_HASH
+  return typeof hash === 'string' && DICT_HASH_RE.test(hash) ? hash : undefined
+}
+
 function send(
   message: { text?: string; convert?: string; lexicon?: boolean; imeCommonUrl?: string },
   target?: Worker,
 ): Promise<Reply> {
   const id = nextId++
-  const dicPath = new URL('/reader/dict/', location.href).href
+  const dictHash = getReaderDictHash()
+  const dicPath = new URL(dictHash ? `/reader/dict/${dictHash}/` : '/reader/dict/', location.href).href
   return new Promise((resolve, reject) => {
     let instance: Worker
     try {
@@ -83,7 +99,7 @@ function send(
     }, requestTimeoutMs)
     pending.set(id, { resolve, reject, timer })
     try {
-      instance.postMessage({ id, dicPath, ...message })
+      instance.postMessage({ id, dicPath, ...(dictHash ? { dictHash } : {}), ...message })
     } catch (err) {
       failWorker(err instanceof Error ? err : new Error(String(err)))
     }

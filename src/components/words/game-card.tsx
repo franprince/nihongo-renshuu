@@ -17,7 +17,7 @@ import { useGameFocusHandoff } from "@/hooks/use-game-focus-handoff"
 import { ReviewDeckSaveButton } from "@/components/game/review-deck-save-button"
 import { GameCardContainer, QuestionDisplay, AnswerSection, ResultDisplay, ActionBar, OptionStateIndicator } from "@/components/game/primitives"
 import { LangText } from "@/components/ui/lang-text"
-import { useAnnounce } from "@/components/ui/live-region"
+import { useAnnounceStatus } from "@/components/ui/live-region"
 import { useEffect, useRef } from "react"
 import { preloadKanaDictionary } from "@/lib/japanese/shared"
 import { normalizeLang } from "@/lib/japanese/wordsets"
@@ -57,6 +57,9 @@ export function GameCard({
   gameType,
   sessionId,
   onSessionEvent,
+  isFinalQuestion = false,
+  awaitingSummary = false,
+  onViewSummary,
   suppressFocus = false,
   onRequestOpenSettings,
   disableNext = false,
@@ -105,6 +108,9 @@ export function GameCard({
     lang,
     sessionId,
     onSessionEvent,
+    isFinalQuestion,
+    awaitingSummary,
+    onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
     onQuestionMissed,
@@ -131,24 +137,17 @@ export function GameCard({
   })
 
   
-  const announce = useAnnounce()
-  const lastStatusRef = useRef<"loading" | "loadError" | "noWords" | "optionsError" | "ready" | null>(null)
-  const status: "loading" | "loadError" | "noWords" | "optionsError" | "ready" = isLoading
-    ? "loading"
-    : loadError
-      ? "loadError"
-      : noWordsAvailable
-        ? "noWords"
-        : currentWord && gameType === "guess" && !options
-          ? "optionsError"
-          : "ready"
-  useEffect(() => {
-    if (lastStatusRef.current === status) return
-    lastStatusRef.current = status
-    if (status === "loading") announce(t("loading"), "polite")
-    else if (status === "loadError" || status === "optionsError") announce(t("practice.loadingError"), "assertive")
-    else if (status === "noWords") announce(t("noWordsTitle"), "polite")
-  }, [announce, status, t])
+  useAnnounceStatus(
+    isLoading
+      ? { key: "loading", message: t("loading"), politeness: "polite" }
+      : loadError
+        ? { key: "loadError", message: t("practice.loadingError"), politeness: "assertive" }
+        : noWordsAvailable
+          ? { key: "noWords", message: t("noWordsTitle"), politeness: "polite" }
+          : currentWord && gameType === "guess" && !options
+            ? { key: "optionsError", message: t("practice.loadingError"), politeness: "assertive" }
+            : null,
+  )
 
   if (isLoading) {
     return (
@@ -399,7 +398,7 @@ export function GameCard({
                       {currentWord.kanji && (
                         <div className={cn((hasErrors || currentWord.meaning) && "pt-2 border-t border-border/30")}>
                           <p className="text-xs text-muted-foreground mb-1">{t("word")}</p>
-                          <p lang="ja" className="text-lg font-medium text-foreground">{currentWord.kanji}</p>
+                          <p lang="ja" className="font-hand text-lg font-medium text-foreground">{currentWord.kanji}</p>
                         </div>
                       )}
                     </div>
@@ -422,7 +421,7 @@ export function GameCard({
             returnFocusTarget={gameType === "guess" ? firstGuessOptionRef : inputRef}
             nextButtonRef={nextButtonRef}
             manageFocus={false}
-            nextLabel={t("nextWord")}
+            nextLabel={awaitingSummary ? t("viewSummary") : t("nextWord")}
             t={t}
           />
         </AnswerSection>
