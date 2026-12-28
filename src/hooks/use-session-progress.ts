@@ -88,17 +88,22 @@ export function useSessionProgress<Question = never>({
         const resolvedTargetCount = nextTargetCount ?? currentState.targetCount
         const validTargetCount = Number.isSafeInteger(resolvedTargetCount) && resolvedTargetCount > 0
         const willBeComplete = resolvedPlayMode === "session" && currentState.answeredCount >= resolvedTargetCount
-        if (currentState.sessionComplete && validTargetCount && !willBeComplete) {
+        if (currentState.summaryOpen && validTargetCount && !willBeComplete) {
             questionIdOffsetRef.current = Math.max(0, currentState.lastQuestionId + 1)
         }
         dispatch({ type: "pacing-updated", playMode: nextPlayMode, targetCount: nextTargetCount })
     }, [resetSession])
+    const openSummary = useCallback(() => {
+        dispatch({ type: "summary-opened" })
+    }, [])
     const setPlayMode = useCallback((playMode: PlayMode) => updatePacing(playMode), [updatePacing])
     const setTargetCount = useCallback((targetCount: number) => updatePacing(undefined, targetCount), [updatePacing])
     const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0
     const submittedCount = answeredCount - skippedCount
     const answerAccuracy = submittedCount > 0 ? Math.round((correctCount / submittedCount) * 100) : 100
     const remainingQuestions = playMode === "session" ? Math.max(targetCount - answeredCount, 0) : undefined
+    const isFinalQuestion = playMode === "session" && remainingQuestions === 1
+    const awaitingSummary = state.sessionComplete && !state.summaryOpen
     const translate = (key: TranslationKey) => t ? t(key) : key
     const remainingLabel = playMode === "session"
         ? translate("roundsLeft").replace("{count}", String(remainingQuestions))
@@ -167,8 +172,8 @@ export function useSessionProgress<Question = never>({
         reviewSource: review.review?.source,
         reviewItemSource: review.review?.itemSource,
         settingsTargetCount: review.review?.originalTarget ?? targetCount,
-        accuracy, submittedCount, answerAccuracy, remainingQuestions,
+        accuracy, submittedCount, answerAccuracy, remainingQuestions, isFinalQuestion, awaitingSummary,
         remainingLabel, sessionSummaryProps,
-        handleSessionEvent, resetSession, updatePacing, setTargetCount, setPlayMode, startReviewWith, syncDeckReview,
+        handleSessionEvent, openSummary, resetSession, updatePacing, setTargetCount, setPlayMode, startReviewWith, syncDeckReview,
     }
 }
