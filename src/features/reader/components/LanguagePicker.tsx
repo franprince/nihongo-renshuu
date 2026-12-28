@@ -1,5 +1,5 @@
 import { Languages } from 'lucide-react'
-import { memo, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Language as AppLanguage } from '@/lib/i18n'
 import { useReaderI18n as useI18n } from '../i18n'
 import { ENGLISH, filterIndexedLanguages, indexLanguages, nativeName, type Language } from '../lib/languages'
@@ -7,6 +7,8 @@ import { ENGLISH, filterIndexedLanguages, indexLanguages, nativeName, type Langu
 export type LanguageChoice = { mode: 'auto' } | { mode: 'en' } | { mode: 'custom'; lang: string }
 
 const isEnglish = (code?: string) => !!code?.startsWith('EN')
+const MAX_VISIBLE_LANGUAGES = 8
+const DROPDOWN_MIN_CLEARANCE_PX = 248
 
 /** Aligns the automatic translation target with the active app locale while keeping regional variants. */
 function defaultTargetForLocale(appLang?: AppLanguage, detected?: string): string | undefined {
@@ -25,13 +27,15 @@ export function targetOf(choice: LanguageChoice, detected?: string, appLang?: Ap
 const CHIP = 'inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition'
 const ON = 'bg-primary-soft text-primary-soft-foreground'
 const OFF = 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+const MENU_SURFACE =
+  'absolute top-full z-20 mt-1 max-h-72 w-60 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-popover)]'
 
 /** "*" after a non-English target: word meanings and kanji stay in English (see the card's footnote). */
 const Star = () => <sup className="ml-0.5 text-primary">*</sup>
 
 /**
  * [detected language] [English] [type to pick another]. The detected chip is
- * left out when it is English already; suggestions appear once typing starts.
+ * left out when it is English already; focusing opens default suggestions.
  */
 export const LanguagePicker = memo(function LanguagePicker({
   languages,
@@ -48,20 +52,45 @@ export const LanguagePicker = memo(function LanguagePicker({
   const [editing, setEditing] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
+  const [alignRight, setAlignRight] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const isComposingRef = useRef(false)
   const listId = useId()
   const indexedLanguages = useMemo(() => indexLanguages(languages), [languages])
-  const results = useMemo(
-    () => (editing ? filterIndexedLanguages(query, indexedLanguages) : []),
-    [editing, query, indexedLanguages],
-  )
+  const trimmedQuery = query.trim()
+  const results = useMemo(() => {
+    if (!editing) return []
+    if (!trimmedQuery) return languages.slice(0, MAX_VISIBLE_LANGUAGES)
+    return filterIndexedLanguages(trimmedQuery, indexedLanguages, MAX_VISIBLE_LANGUAGES)
+  }, [editing, trimmedQuery, languages, indexedLanguages])
+  const hasResults = results.length > 0
+  const showEmpty = editing && !hasResults && trimmedQuery.length > 0
+  const isOpen = hasResults || showEmpty
+  const activeIndex = hasResults ? Math.min(active, results.length - 1) : -1
   const autoTarget = defaultTargetForLocale(lang, detected)
   const englishOn = choice.mode === 'en' || (choice.mode === 'auto' && isEnglish(autoTarget))
+
+  useEffect(() => {
+    if (!isOpen) return
+    const updateAlignment = () => {
+      const el = containerRef.current
+      if (!el || typeof window === 'undefined') return
+      const rect = el.getBoundingClientRect()
+      const spaceRight = window.innerWidth - rect.left
+      setAlignRight(spaceRight < DROPDOWN_MIN_CLEARANCE_PX && rect.right > spaceRight)
+    }
+    updateAlignment()
+    window.addEventListener('resize', updateAlignment)
+    return () => window.removeEventListener('resize', updateAlignment)
+  }, [isOpen])
 
   const pick = (l: Language) => {
     onChoice({ mode: 'custom', lang: l.code })
     setEditing(false)
     setQuery('')
   }
+
+  const menuPosition = `${MENU_SURFACE} ${alignRight ? 'right-0' : 'left-0'}`
 
   return (
     <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('reader.language.groupLabel')}>
@@ -79,15 +108,15 @@ export const LanguagePicker = memo(function LanguagePicker({
       <button type="button" aria-pressed={englishOn} onClick={() => onChoice({ mode: 'en' })} className={`${CHIP} ${englishOn ? ON : OFF}`}>
         {t('reader.language.english')}
       </button>
-      <div className="relative">
+      <div ref={containerRef} className="relative">
         <Languages className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           role="combobox"
           aria-label={t('reader.language.other')}
           aria-autocomplete="list"
-          aria-expanded={results.length > 0}
-          aria-controls={results.length > 0 ? listId : undefined}
-          aria-activedescendant={results.length ? `${listId}-${active}` : undefined}
+          aria-expanded={hasResults}
+          aria-controls={hasResults ? listId : undefined}
+          aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           autoComplete="off"
           spellCheck={false}
           placeholder={t("reader.otherPlaceholder")}
@@ -97,19 +126,45 @@ export const LanguagePicker = memo(function LanguagePicker({
             setQuery('')
             setActive(0)
           }}
-          onBlur={() => setEditing(false)}
+          onClick={() => {
+            if (!editing) {
+              setEditing(true)
+              setQuery('')
+              setActive(0)
+            }
+          }}
+          onBlur={() => {
+            isComposingRef.current = false
+            setEditing(false)
+          }}
+          onCompositionStart={() => {
+            isComposingRef.current = true
+          }}
+          onCompositionEnd={() => {
+            isComposingRef.current = false
+          }}
           onChange={(e) => {
+            const prevDisplay = choice.mode === 'custom' ? nativeName(choice.lang) : ''
+            const raw = e.target.value
+            const nextQuery = !editing && prevDisplay && raw.startsWith(prevDisplay) ? raw.slice(prevDisplay.length) : raw
             setEditing(true)
-            setQuery(e.target.value)
+            setQuery(nextQuery)
             setActive(0)
           }}
           onKeyDown={(e) => {
+            if (isComposingRef.current || e.nativeEvent.isComposing || e.key === 'Process' || e.keyCode === 229) return
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              if (results.length) setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length)
-            } else if (e.key === 'Enter' && results[active]) {
+              if (!editing) {
+                setEditing(true)
+                setQuery('')
+                setActive(0)
+              } else if (hasResults) {
+                setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length)
+              }
+            } else if (e.key === 'Enter' && activeIndex >= 0 && results[activeIndex]) {
               e.preventDefault()
-              pick(results[active])
+              pick(results[activeIndex])
             } else if (e.key === 'Escape') {
               setEditing(false)
               setQuery('')
@@ -126,12 +181,12 @@ export const LanguagePicker = memo(function LanguagePicker({
             <Star />
           </span>
         )}
-        {results.length > 0 && (
+        {hasResults && (
           <ul
             id={listId}
             role="listbox"
             aria-label={t('reader.language.options')}
-            className="absolute top-full left-0 z-20 mt-1 max-h-72 w-60 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg"
+            className={menuPosition}
           >
             {results.map((l, i) => {
               const own = nativeName(l.code)
@@ -140,21 +195,29 @@ export const LanguagePicker = memo(function LanguagePicker({
                   key={l.code}
                   id={`${listId}-${i}`}
                   role="option"
-                  aria-selected={i === active}
+                  aria-selected={i === activeIndex}
                   // Keep blur prevention on mousedown so the combobox stays open, but commit on click for pointer cancellation.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(l)}
                   onMouseEnter={() => setActive(i)}
                   className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm ${
-                    i === active ? 'bg-primary-soft text-primary-soft-foreground' : ''
+                    i === activeIndex ? 'bg-primary-soft text-primary-soft-foreground' : ''
                   }`}
                 >
-                  <span>{own}</span>
-                  {own.toLowerCase() !== l.name.toLowerCase() && <span className="truncate text-xs text-muted-foreground">{l.name}</span>}
+                  <span className="min-w-0 truncate">{own}</span>
+                  {own.toLowerCase() !== l.name.toLowerCase() && <span className="min-w-0 truncate text-xs text-muted-foreground">{l.name}</span>}
                 </li>
               )
             })}
           </ul>
+        )}
+        {showEmpty && (
+          <div
+            onMouseDown={(e) => e.preventDefault()}
+            className={menuPosition}
+          >
+            <p className="px-2.5 py-2 text-sm text-muted-foreground">{t('reader.language.noMatches')}</p>
+          </div>
         )}
       </div>
     </div>
