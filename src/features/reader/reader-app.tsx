@@ -1,7 +1,7 @@
 'use client'
 // Nihongo Rubi's reader, ported from github.com/franprince/nihongo-traductor and restyled for the notebook themes.
 import dynamic from 'next/dynamic'
-import { LiveRegion, useAnnounce } from "@/components/ui/live-region"
+import { LiveRegion, useAnnounce, useAnnounceStatus } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
 import { focusFirstAvailableTarget } from "@/lib/a11y/focus"
@@ -24,7 +24,7 @@ import {
   SentenceViewSkeleton,
   TranscriptionsSkeleton,
 } from './components/ResultSkeletons'
-import { Card, IconButton, Skeleton, ToggleChip, useAnnounceStatus } from './components/ui'
+import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
@@ -972,35 +972,26 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
     }
   }, [announce, noMatches, t])
-  const prevInvalidSpotify = useRef<typeof invalidSpotify>(undefined)
-  useEffect(() => {
-    if (invalidSpotify && invalidSpotify !== prevInvalidSpotify.current) {
-      const titleKey =
-        invalidSpotify === 'shortened'
-          ? 'reader.spotify.invalid.shortenedTitle'
-          : 'reader.spotify.invalid.malformedTitle'
-      const descKey =
-        invalidSpotify === 'shortened'
-          ? 'reader.spotify.invalid.shortenedDescription'
-          : 'reader.spotify.invalid.malformedDescription'
-      announce(`${t(titleKey)}. ${t(descKey)}`)
-    }
-    prevInvalidSpotify.current = invalidSpotify
-  }, [announce, invalidSpotify, t])
-  const prevLoadError = useRef<ReaderTranslationKey | undefined>(undefined)
-  useEffect(() => {
-    if (loadError && loadError !== prevLoadError.current) {
-      announce(t(loadError), 'assertive')
-    }
-    prevLoadError.current = loadError
-  }, [announce, loadError, t])
-  const prevAnalysisError = useRef<ReaderTranslationKey | undefined>(undefined)
-  useEffect(() => {
-    if (visibleAnalysisError && visibleAnalysisError !== prevAnalysisError.current) {
-      announce(t(visibleAnalysisError), 'assertive')
-    }
-    prevAnalysisError.current = visibleAnalysisError
-  }, [announce, visibleAnalysisError, t])
+  useAnnounceStatus(
+    invalidSpotify
+      ? {
+          key: invalidSpotify,
+          message:
+            invalidSpotify === 'shortened'
+              ? `${t('reader.spotify.invalid.shortenedTitle')}. ${t('reader.spotify.invalid.shortenedDescription')}`
+              : `${t('reader.spotify.invalid.malformedTitle')}. ${t('reader.spotify.invalid.malformedDescription')}`,
+          politeness: 'polite',
+        }
+      : null,
+  )
+  useAnnounceStatus(
+    loadError ? { key: loadError, message: t(loadError), politeness: 'assertive' } : null,
+  )
+  useAnnounceStatus(
+    visibleAnalysisError
+      ? { key: visibleAnalysisError, message: t(visibleAnalysisError), politeness: 'assertive' }
+      : null,
+  )
 
   const language = useMemo(
     () => ({ languages: langs?.languages ?? [], detected: langs?.detected, choice, onChoice: updateChoice, target }),

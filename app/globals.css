@@ -287,7 +287,7 @@
 [data-theme^="notebook"] .practice-settings button[aria-pressed="true"] .kana-tile-check { color: var(--primary); }
 
 /* Header controls: bordered theme menu + segmented language switch (canvas design) */
-[data-theme^="notebook"] .theme-trigger { border: 1px solid var(--border); border-radius: 9999px; background: var(--card); padding: 0 10px; font-weight: 700; }
+[data-theme^="notebook"] .theme-trigger { border: 1px solid var(--border); border-radius: 9999px; background: var(--card); padding: 0; font-weight: 700; }
 [data-theme^="notebook"] .theme-trigger:hover, [data-theme^="notebook"] .theme-trigger[data-state="open"] { background: var(--secondary); color: var(--foreground); }
 [data-theme^="notebook"] .lang-switch { gap: 0; padding: 0; border: 1px solid var(--border); border-radius: 9999px; background: var(--card); overflow: visible; }
 [data-theme^="notebook"] .lang-switch > * { min-height: 44px; min-width: 36px; border-radius: 0; font-size: 12px; font-weight: 700; box-shadow: none; display: flex; align-items: center; justify-content: center; }
