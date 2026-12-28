@@ -39,6 +39,7 @@ function renderShell() {
               <span data-testid="session-id">{sessionProps.sessionId}</span>
               <span data-testid="card-mode">{settings.mode}</span>
               <span data-testid="disable-next">{String(sessionProps.disableNext)}</span>
+              <span data-testid="awaiting-summary">{String(Boolean(sessionProps.awaitingSummary))}</span>
               <button
                 type="button"
                 onClick={() => sessionProps.onSessionEvent({
@@ -50,6 +51,11 @@ function renderShell() {
               >
                 Answer once
               </button>
+              {sessionProps.awaitingSummary && (
+                <button type="button" onClick={sessionProps.onViewSummary}>
+                  {en.viewSummary}
+                </button>
+              )}
             </div>
           )}
         />
@@ -73,8 +79,13 @@ describe("PracticePageShell", () => {
     expect(screen.getByTestId("card-mode").textContent).toBe("week_days")
     const initialSessionId = Number(screen.getByTestId("session-id").textContent)
 
-    // Complete the 1-question session to replace the game card with SessionSummaryCard
+    // Complete the 1-question session: card stays mounted for final-question feedback until View Summary is clicked
     act(() => screen.getByText("Answer once").click())
+    expect(screen.getByTestId("card")).toBeTruthy()
+    expect(screen.getByTestId("awaiting-summary").textContent).toBe("true")
+    expect(screen.getByTestId("disable-next").textContent).toBe("false")
+    expect(screen.queryByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeNull()
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
     expect(screen.queryByTestId("card")).toBeNull()
     expect(screen.getByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
     expect(screen.getByText(en.sessionSwitchToInfinite)).toBeTruthy()
@@ -86,8 +97,10 @@ describe("PracticePageShell", () => {
     expect(Number(screen.getByTestId("session-id").textContent)).toBe(initialSessionId + 1)
     expect(screen.getByTestId("disable-next").textContent).toBe("false")
 
-    // Complete again and switch to infinite: saves playMode: "infinite", remounts card, and resets session
+    // Complete again, click View Summary, and switch to infinite: saves playMode: "infinite", remounts card, and resets session
     act(() => screen.getByText("Answer once").click())
+    expect(screen.getByTestId("card")).toBeTruthy()
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
     expect(screen.queryByTestId("card")).toBeNull()
     act(() => screen.getByText(en.sessionSwitchToInfinite).click())
     const savedAfterSwitch = JSON.parse(localStorage.getItem(practiceKey("dates"))!)
@@ -263,6 +276,11 @@ describe("PracticePageShell", () => {
                 >
                   Miss one
                 </button>
+                {sessionProps.awaitingSummary && (
+                  <button type="button" onClick={sessionProps.onViewSummary}>
+                    {en.viewSummary}
+                  </button>
+                )}
               </div>
             )}
           />
@@ -271,6 +289,7 @@ describe("PracticePageShell", () => {
     )
 
     for (let index = 0; index < 5; index++) act(() => screen.getByText("Miss one").click())
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
     act(() => screen.getByRole("button", { name: en["practice.review"] }).click())
     expect(screen.getByTestId("review-questions").textContent).toBe("missed-1,missed-2,missed-3,missed-4,missed-5")
     const reviewSessionId = Number(screen.getByTestId("session-id").textContent)

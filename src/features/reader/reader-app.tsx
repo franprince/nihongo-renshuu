@@ -170,6 +170,8 @@ const MODES: { id: Mode; labelKey: ReaderTranslationKey }[] = [
   { id: 'english', labelKey: 'reader.mode.english' },
 ]
 
+const disablesIme = (mode: Mode) => mode === 'romaji' || mode === 'english'
+
 export type LyricsState =
   | { status: 'loading' }
   | { status: 'missing' }
@@ -416,7 +418,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setHistory(readReaderHistory())
     setChoice(readLanguageChoice())
     if (cachedLangs) setLangs(cachedLangs)
-    setIme(readIme())
+    setIme(disablesIme(initialMode) ? false : readIme())
     setHydratedSynced(true)
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [])
@@ -443,6 +445,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const handleModeChange = useCallback((next: Mode) => {
     changeSource.current = 'discrete'
     setMode(next)
+    if (disablesIme(next)) {
+      setIme(false)
+      writeJson(READER_STORAGE_KEYS.ime, false)
+    }
     if (hasInput) closeKanji()
   }, [closeKanji, hasInput])
 
@@ -469,7 +475,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const toggleIme = () => {
     const next = !ime
     // Kana typed with it on is Japanese, so a Romaji or English tab would read it wrongly.
-    if (next && (mode === 'romaji' || mode === 'english')) handleModeChange('auto')
+    if (next && disablesIme(mode)) handleModeChange('auto')
     setIme(next)
     writeJson(READER_STORAGE_KEYS.ime, next)
     textarea.current?.focus()
@@ -1104,6 +1110,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
   }, [wide, shouldPreloadKanji])
   const folded = lyrics && !kanjiOpen
+  const showKanjiSidebar = Boolean(wide && panelKanji && !folded && !noMatches)
   useEffect(() => () => clearTimeout(pasteTimer.current), [])
   const showPasteFeedback = (message: string) => {
     clearTimeout(pasteTimer.current)
@@ -1451,7 +1458,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
 
       {hasResults && (
         <ActiveKanji value={wide ? panelKanji : undefined}>
-          <div className={`mt-8 grid items-start gap-6 ${folded || noMatches ? '' : 'lg:grid-cols-[minmax(0,1fr)_340px]'}`}>
+          <div className={`mt-8 grid items-start gap-6 ${showKanjiSidebar ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
             <div className="min-w-0">
               {result?.kind === 'analysis' && lyrics && (
                 <LyricsView
@@ -1475,7 +1482,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-border pb-2.5">
                     <h2 id="reader-words" className="font-hand text-2xl font-semibold">{t('reader.words')}</h2>
                     {lang !== 'ja' && <span lang="ja" aria-hidden="true" className="font-hand text-[17px] text-primary">単語</span>}
-                    <KanjiHint wide={wide} />
+                    <KanjiHint wide={wide} panelOpen={showKanjiSidebar} />
                   </div>
                   <div className="grid gap-4 md:grid-cols-2">
                     {visibleWords.map(({ segment: s, key }) => (
@@ -1548,7 +1555,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               )}
             </div>
 
-            {wide && panelKanji && !folded && !noMatches && (
+            {showKanjiSidebar && panelKanji && (
               <aside aria-label={t('reader.kanji')} className="ink-card sticky top-6 flex max-h-[calc(100dvh-3rem)] flex-col overflow-hidden">
                 <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-5 pb-4">
                   <div className="flex items-baseline gap-2">
@@ -1685,6 +1692,9 @@ export function SpotifySource({
   onDismiss?: () => void
 }) {
   const { t } = useReaderI18n()
+  const baseId = useId()
+  const linkErrorId = `${baseId}-link-error`
+  const lyricsErrorId = `${baseId}-lyrics-error`
   const lyrics = state.status === 'done' && state.link.kind === 'track' ? (state.lyrics ?? { status: 'idle' as const }) : undefined
 
   useAnnounceStatus(
@@ -1768,7 +1778,10 @@ export function SpotifySource({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className={`truncate ${state.status === 'error' ? 'text-destructive' : 'font-hand font-medium text-foreground'}`}>
+          <p
+            id={state.status === 'error' ? linkErrorId : undefined}
+            className={`truncate ${state.status === 'error' ? 'text-destructive' : 'font-hand font-medium text-foreground'}`}
+          >
             {label}
           </p>
           {showTitleHint && (
@@ -1784,7 +1797,7 @@ export function SpotifySource({
           <button
             type="button"
             onClick={onRetry}
-            aria-label={t("reader.retryLink")}
+            aria-describedby={linkErrorId}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -1797,7 +1810,7 @@ export function SpotifySource({
           </span>
         )}
         {lyrics?.status === 'error' && (
-          <span className="min-w-0 truncate text-destructive">
+          <span id={lyricsErrorId} className="min-w-0 truncate text-destructive">
             {t(SPOTIFY_ERROR_KEYS[lyrics.code])}
           </span>
         )}
@@ -1806,7 +1819,7 @@ export function SpotifySource({
             type="button"
             onClick={onRequestLyrics}
             disabled={lyrics.status === 'loading'}
-            aria-label={lyrics.status === 'loading' ? undefined : lyrics.status === 'error' ? t('reader.spotify.retryLyricsAria') : t('reader.spotify.loadLyricsAria')}
+            aria-describedby={lyrics.status === 'error' ? lyricsErrorId : undefined}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:border-primary hover:bg-primary/15 disabled:opacity-60"
           >
             {lyrics.status === 'loading' ? (
