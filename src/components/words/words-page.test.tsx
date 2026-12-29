@@ -20,7 +20,7 @@ import { saveReviewItem } from "@/lib/review-deck"
 import { practiceKey } from "@/lib/practice-preferences"
 import * as shared from "@/lib/japanese/shared"
 import * as words from "@/lib/japanese/words"
-import { ConsentRequired, wordsetAcquisition } from "@/lib/japanese/wordsets"
+import { ConsentRequired, normalizeLang, wordsetAcquisition } from "@/lib/japanese/wordsets"
 import type { CharacterGroup } from "@/types/japanese"
 import { fixtureManifest } from "@/test/wordset-fixture"
 
@@ -946,6 +946,11 @@ describe("Words review deck source filtering", () => {
 })
 
 describe("Mobile Save-Data demand gating and mode preservation", () => {
+    const idleWordsetStates = {
+        en: { lang: "en", status: "idle" },
+        es: { lang: "es", status: "idle" },
+    } as const
+
     function mockMobileViewport() {
         const originalMatchMedia = window.matchMedia
         window.matchMedia = (query: string) => ({
@@ -954,7 +959,13 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             addEventListener() {},
             removeEventListener() {},
         }) as unknown as MediaQueryList
-        return () => { window.matchMedia = originalMatchMedia }
+        const stateSpy = spyOn(wordsetAcquisition, "state").mockImplementation(
+            lang => idleWordsetStates[normalizeLang(lang)],
+        )
+        return () => {
+            stateSpy.mockRestore()
+            window.matchMedia = originalMatchMedia
+        }
     }
 
     it("renders /words?review=1 directly on mobile Save-Data without opening MobileWordsetModal and resumes prompt on exit", async () => {
