@@ -230,7 +230,81 @@ it('keeps an English-only final chunk aligned without submitting it for translat
   const { translateLines } = await service()
   const result = await translateLines(['猫'.repeat(800), 'Hello'], 'ES')
   expect(result.lines).toEqual(['Cat', 'Hello'])
+  expect(result.provider).toBe('DeepL')
+  expect(result.skipped).toBeUndefined()
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+describe('DeepL provenance and skipped low-Japanese inputs', () => {
+  it('skips prose below 15% Japanese with zero requests, no provider, and no cache entry', async () => {
+    const fetch = vi.fn(async () => Response.json({ text: 'Should not be called' }))
+    vi.stubGlobal('fetch', fetch)
+
+    const firstMod = await service()
+    const mixed = await firstMod.translate('My favorite city is 東京', 'EN-US')
+    expect(mixed).toEqual({ text: 'My favorite city is 東京', skipped: true })
+    expect(mixed.provider).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(0)
+    expect(sessionStorage.getItem('reader-cache-translations')).toBeNull()
+
+    const latin = await firstMod.translate('Hello world', 'EN-US')
+    expect(latin).toEqual({ text: 'Hello world', skipped: true })
+    expect(latin.provider).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(0)
+    expect(sessionStorage.getItem('reader-cache-translations')).toBeNull()
+
+    // Reloading the module and repeating the same input never serves a cached DeepL record.
+    const reloadedMod = await service()
+    const reloaded = await reloadedMod.translate('My favorite city is 東京', 'EN-US')
+    expect(reloaded).toEqual({ text: 'My favorite city is 東京', skipped: true })
+    expect(reloaded.provider).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(0)
+  })
+
+  it('ignores stale cached DeepL entries for low-Japanese inputs while preserving valid DeepL cache entries', async () => {
+    const fetch = vi.fn(async () => Response.json({ text: 'Should not be called' }))
+    vi.stubGlobal('fetch', fetch)
+
+    sessionStorage.setItem(
+      'reader-cache-translations',
+      JSON.stringify([
+        ['text\nEN-US\nMy favorite city is 東京', { text: 'My favorite city is 東京', provider: 'DeepL' }],
+        ['lines\nEN-US\nHello world\nGoodbye world', { text: 'Hello world\nGoodbye world', provider: 'DeepL' }],
+        ['text\nEN-US\n花鬘', { text: 'Flower garland', provider: 'DeepL' }],
+      ]),
+    )
+
+    const { translate, translateLines } = await service()
+
+    const skippedProse = await translate('My favorite city is 東京', 'EN-US')
+    expect(skippedProse).toEqual({ text: 'My favorite city is 東京', skipped: true })
+    expect(skippedProse.provider).toBeUndefined()
+
+    const skippedLyrics = await translateLines(['Hello world', 'Goodbye world'], 'EN-US')
+    expect(skippedLyrics).toEqual({ text: 'Hello world\nGoodbye world', skipped: true })
+    expect(skippedLyrics.provider).toBeUndefined()
+
+    const validCached = await translate('花鬘', 'EN-US')
+    expect(validCached).toEqual({ text: 'Flower garland', provider: 'DeepL' })
+    expect(fetch).toHaveBeenCalledTimes(0)
+  })
+
+  it('skips multi-line lyrics and oversized Latin lines when zero chunks meet the 15% threshold', async () => {
+    const fetch = vi.fn(async () => Response.json({ text: 'Should not be called' }))
+    vi.stubGlobal('fetch', fetch)
+
+    const { translateLines } = await service()
+    const multiLine = await translateLines(['Hello world', 'Goodbye world'], 'EN-US')
+    expect(multiLine).toEqual({ text: 'Hello world\nGoodbye world', skipped: true })
+    expect(multiLine.provider).toBeUndefined()
+
+    const oversizedLatin = await translateLines(['a'.repeat(1500), 'b'.repeat(1200)], 'EN-US')
+    expect(oversizedLatin).toEqual({ text: `${'a'.repeat(1500)}\n${'b'.repeat(1200)}`, skipped: true })
+    expect(oversizedLatin.provider).toBeUndefined()
+
+    expect(fetch).toHaveBeenCalledTimes(0)
+    expect(sessionStorage.getItem('reader-cache-translations')).toBeNull()
+  })
 })
 
 describe('bounded chunk concurrency', () => {

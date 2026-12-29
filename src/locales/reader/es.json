@@ -68,6 +68,7 @@
   "reader.kanjiHint.wide": "Haz clic en un kanji para verlo en el panel",
   "reader.kanjiHint.narrow": "Toca un kanji para ver sus detalles",
   "reader.kanji.label": "Kanji {char}",
+  "reader.kanji.backTo": "Volver a {char}",
   "reader.kanji.showInPanel": "Mostrar {char} en el panel de kanji",
   "reader.kanji.strokeOrderOf": "Orden de trazos de {char}",
   "reader.kanji.replayStrokeOrder": "Repetir orden de trazos",
@@ -90,6 +91,7 @@
   "reader.ime.instructions": "Escribe en rōmaji para introducir kana y pulsa Espacio o ↓ para convertir a kanji",
   "reader.otherPlaceholder": "Otro...",
   "reader.translation.unavailable": "La traducción automática no está disponible aquí.",
+  "reader.translation.untranslated": "La traducción automática necesita más texto en japonés.",
   "reader.copyFailed": "No se pudo copiar",
   "reader.copyBlocked": "Copia bloqueada",
   "reader.pasteUnavailable": "No se puede pegar. Usa Ctrl/Cmd+V",
@@ -126,5 +128,8 @@
   "reader.spotify.invalid.tryExample": "Probar canción de ejemplo",
   "reader.englishEmpty.title": "Sin resultados en el diccionario en inglés",
   "reader.englishEmpty.description": "La búsqueda del diccionario solo busca significados en inglés (JMdict). Prueba con una palabra o frase en inglés, o traduce este texto en DeepL.",
-  "reader.englishEmpty.tryExample": "Probar ejemplo en inglés"
+  "reader.englishEmpty.tryExample": "Probar ejemplo en inglés",
+  "reader.englishEmpty.lockedTitle": "El modo Inglés está activo",
+  "reader.englishEmpty.lockedDescription": "El modo Inglés solo busca significados en inglés (JMdict). Cambia al modo Automático para analizar este texto sin perder lo que escribiste.",
+  "reader.englishEmpty.switchToAuto": "Cambiar a Automático"
 }
