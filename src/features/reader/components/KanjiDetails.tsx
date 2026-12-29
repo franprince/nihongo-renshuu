@@ -1,8 +1,10 @@
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, RotateCcw, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
+import { useAnnounce } from '@/components/ui/live-region'
+import { focusFirstAvailableTarget } from '@/lib/a11y/focus'
 import { useI18n as useCoreI18n } from '@/lib/i18n'
 import { useReviewDeck } from '@/hooks/use-review-deck'
 import { createKanjiReviewEntry } from '@/lib/review-deck-analyzer'
@@ -110,6 +112,10 @@ export const KanjiDetails = memo(function KanjiDetails({
 }) {
   const { t } = useI18n()
   const { t: tCore } = useCoreI18n()
+  const announce = useAnnounce()
+  const detailsRootRef = useRef<HTMLDivElement | null>(null)
+  const backButtonRef = useRef<HTMLButtonElement | null>(null)
+  const pendingNavigationFocusRef = useRef(false)
   const kanjiDeck = useReviewDeck('kanji')
   const k = useMemo(() => {
     void dictVersion
@@ -143,16 +149,37 @@ export const KanjiDetails = memo(function KanjiDetails({
         : null,
     [char, k],
   )
+  const handleBack = useCallback(() => {
+    if (!onBack) return
+    pendingNavigationFocusRef.current = true
+    onBack()
+  }, [onBack])
+  const handleExampleKanji = useCallback((nextChar: string) => {
+    if (nextChar === char) return
+    pendingNavigationFocusRef.current = true
+    onKanji(nextChar)
+  }, [char, onKanji])
+  useEffect(() => {
+    if (!pendingNavigationFocusRef.current) return
+    pendingNavigationFocusRef.current = false
+    focusFirstAvailableTarget([backButtonRef, detailsRootRef], { includeMainFallback: true })
+    announce(t('reader.kanji.label', { char }))
+  }, [announce, char, t])
   return (
-    <div className="space-y-5">
+    <div
+      ref={detailsRootRef}
+      tabIndex={-1}
+      className="space-y-5 rounded-lg focus-visible:outline-none! focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
       <div className="flex items-start gap-4">
         <StrokeOrder key={char} char={char} />
         <div className="min-w-0 flex-1 space-y-2 pt-1">
           <div className="flex items-center justify-end gap-1">
             {previousKanji && onBack && (
               <button
+                ref={backButtonRef}
                 type="button"
-                onClick={onBack}
+                onClick={handleBack}
                 aria-label={t('reader.kanji.backTo', { char: previousKanji })}
                 title={t('reader.kanji.backTo', { char: previousKanji })}
                 className="mr-auto inline-flex h-8 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-secondary"
@@ -218,7 +245,7 @@ export const KanjiDetails = memo(function KanjiDetails({
                       <button
                         key={i}
                         type="button"
-                        onClick={() => onKanji(c)}
+                        onClick={() => handleExampleKanji(c)}
                         className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-0.5 hover:text-primary"
                       >
                         {c}

@@ -597,4 +597,122 @@ describe('ReaderApp kanji history navigation', () => {
     expect(within(aside).getByRole('list', { name: 'Words with 本' })).toBeInTheDocument()
     expect(within(aside).queryByRole('button', { name: /Back to/ })?.getAttribute('aria-label') ?? null).toBeNull()
   })
+
+  it('preserves keyboard focus across desktop side-panel jumps and Back without stealing focus on initial load, external selection, or resize', async () => {
+    const viewport = stubWideMatchMedia(true)
+    window.history.replaceState(null, '', `/analyzer?q=${encodeURIComponent('一本')}`)
+
+    render(<ReaderApp title="Reader" />, { wrapper: ReaderWrapper })
+
+    const aside = await screen.findByRole('complementary', { name: 'Kanji' })
+    const detailsRoot = aside.querySelector('[tabindex="-1"]') as HTMLElement | null
+    expect(detailsRoot).not.toBeNull()
+    expect(aside.contains(document.activeElement)).toBe(false)
+
+    // Forward jump 一 -> 二: focus moves to Back to 一.
+    const secondButton = await within(aside).findByRole('button', { name: '二' })
+    secondButton.focus()
+    fireEvent.click(secondButton)
+    expect(document.activeElement === within(aside).getByRole('button', { name: 'Back to 一' })).toBe(true)
+
+    // Forward jump 二 -> 三: focus moves to Back to 二.
+    const thirdButton = await within(aside).findByRole('button', { name: '三' })
+    thirdButton.focus()
+    fireEvent.click(thirdButton)
+    const backToSecond = within(aside).getByRole('button', { name: 'Back to 二' })
+    expect(document.activeElement === backToSecond).toBe(true)
+
+    // Back jump 三 -> 二: focus stays on Back to 一 while history remains.
+    fireEvent.click(backToSecond)
+    const backToFirst = within(aside).getByRole('button', { name: 'Back to 一' })
+    expect(document.activeElement === backToFirst).toBe(true)
+
+    // Final Back jump 二 -> 一: history empties, focus falls back to KanjiDetails root (not BODY).
+    fireEvent.click(backToFirst)
+    expect(within(aside).queryByRole('button', { name: /Back to/ })).toBeNull()
+    expect(document.activeElement === detailsRoot).toBe(true)
+    expect(document.activeElement === document.body).toBe(false)
+
+    // External selectKanji from a word card must not steal focus into KanjiDetails.
+    const externalChip = screen.getByRole('button', { name: '本 book' })
+    externalChip.focus()
+    fireEvent.click(externalChip)
+    expect(within(aside).getByRole('list', { name: 'Words with 本' })).toBeInTheDocument()
+    expect(document.activeElement === externalChip).toBe(true)
+
+    // Viewport resize must not steal focus into KanjiDetails.
+    const textarea = screen.getByLabelText('Text to read')
+    textarea.focus()
+    await act(async () => {
+      viewport.setWide(false)
+    })
+    await act(async () => {
+      viewport.setWide(true)
+    })
+    await waitFor(() => {
+      expect(document.activeElement === textarea).toBe(true)
+    })
+  })
+
+  it('preserves keyboard focus inside mobile KanjiSheet without dropping to the outer dialog container', async () => {
+    stubWideMatchMedia(false)
+    window.history.replaceState(null, '', `/analyzer?q=${encodeURIComponent('一本')}`)
+
+    render(<ReaderApp title="Reader" />, { wrapper: ReaderWrapper })
+
+    const firstChip = await screen.findByRole('button', { name: '一 chain-0' })
+    fireEvent.click(firstChip)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Kanji 一' })
+    const detailsRoot = dialog.querySelector('.overflow-y-auto [tabindex="-1"]') as HTMLElement | null
+    expect(detailsRoot).not.toBeNull()
+
+    // Forward jump 一 -> 二 -> 三.
+    const secondButton = await within(dialog).findByRole('button', { name: '二' })
+    secondButton.focus()
+    fireEvent.click(secondButton)
+    expect(document.activeElement === within(dialog).getByRole('button', { name: 'Back to 一' })).toBe(true)
+
+    const thirdButton = await within(dialog).findByRole('button', { name: '三' })
+    thirdButton.focus()
+    fireEvent.click(thirdButton)
+    const backToSecond = within(dialog).getByRole('button', { name: 'Back to 二' })
+    expect(document.activeElement === backToSecond).toBe(true)
+
+    // Step back 三 -> 二 -> 一.
+    fireEvent.click(backToSecond)
+    const backToFirst = within(dialog).getByRole('button', { name: 'Back to 一' })
+    expect(document.activeElement === backToFirst).toBe(true)
+
+    fireEvent.click(backToFirst)
+    expect(within(dialog).queryByRole('button', { name: /Back to/ })).toBeNull()
+    expect(document.activeElement === detailsRoot).toBe(true)
+    expect(document.activeElement === dialog).toBe(false)
+    expect(document.activeElement === document.body).toBe(false)
+  })
+
+  it('preserves keyboard focus inside the standalone desktop kanji card across forward and Back navigation', async () => {
+    stubWideMatchMedia(true)
+    window.history.replaceState(null, '', `/analyzer?kanji=${encodeURIComponent('一')}`)
+
+    render(<ReaderApp title="Reader" />, { wrapper: ReaderWrapper })
+
+    const heading = await screen.findByRole('heading', { name: 'Kanji' })
+    const card = heading.closest('section') as HTMLElement | null
+    expect(card).not.toBeNull()
+    const detailsRoot = card!.querySelector('[tabindex="-1"]') as HTMLElement | null
+    expect(detailsRoot).not.toBeNull()
+
+    const secondButton = await within(card!).findByRole('button', { name: '二' })
+    secondButton.focus()
+    fireEvent.click(secondButton)
+
+    const backButton = within(card!).getByRole('button', { name: 'Back to 一' })
+    expect(document.activeElement === backButton).toBe(true)
+
+    fireEvent.click(backButton)
+    expect(within(card!).queryByRole('button', { name: /Back to/ })).toBeNull()
+    expect(document.activeElement === detailsRoot).toBe(true)
+    expect(document.activeElement === document.body).toBe(false)
+  })
 })
