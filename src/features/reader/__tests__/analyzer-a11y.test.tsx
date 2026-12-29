@@ -175,7 +175,7 @@ describe('LanguagePicker accessibility and focus', () => {
 
   it('avoids dangling aria-controls when closed, names the listbox, retains focus on selection and Escape, and reopens on typing', async () => {
     const user = userEvent.setup()
-    render(<LanguagePickerHarness languages={languages} />)
+    const { container } = render(<LanguagePickerHarness languages={languages} />)
 
     const input = screen.getByRole('combobox', { name: 'Other language' })
     expect(input).toHaveAttribute('aria-autocomplete', 'list')
@@ -184,9 +184,45 @@ describe('LanguagePicker accessibility and focus', () => {
     expect(input).not.toHaveAttribute('aria-activedescendant')
 
     await user.click(input)
-    expect(screen.queryByRole('listbox')).toBeNull()
-    expect(input).not.toHaveAttribute('aria-controls')
+    const defaultListbox = screen.getByRole('listbox', { name: 'Translation languages' })
+    expect(input).toHaveAttribute('aria-expanded', 'true')
+    expect(input).toHaveAttribute('aria-controls', defaultListbox.id)
+    expect(input).toHaveAttribute('aria-activedescendant', `${defaultListbox.id}-0`)
+    expect(screen.getAllByRole('option')).toHaveLength(3)
 
+    // Typing an unmatched query keeps the dropdown open with an empty-state message, announces politely, and clears listbox ARIA references.
+    await user.type(input, 'zzz')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    const emptyMessage = screen.getByText('No matching languages', { selector: 'p' })
+    expect(emptyMessage).toBeInTheDocument()
+    expect(emptyMessage).not.toHaveAttribute('role')
+    expect(emptyMessage).not.toHaveAttribute('aria-live')
+    const inlineStatuses = Array.from(container.querySelectorAll('[role="status"]')).filter(
+      (el) => !el.closest('[data-live-announcer]'),
+    )
+    expect(inlineStatuses).toHaveLength(0)
+    await waitFor(() => {
+      expect(politeSlots()).toEqual(['No matching languages', ''])
+    })
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+    expect(input).not.toHaveAttribute('aria-controls')
+    expect(input).not.toHaveAttribute('aria-activedescendant')
+
+    // Typing additional non-matching characters must not duplicate the announcement.
+    await user.type(input, 'z')
+    expect(politeSlots()).toEqual(['No matching languages', ''])
+
+    // Recovering matches and re-entering a non-matching query re-announces once via the alternate polite slot.
+    await user.clear(input)
+    await user.type(input, 'fr')
+    expect(screen.getByRole('listbox', { name: 'Translation languages' })).toBeInTheDocument()
+    await user.clear(input)
+    await user.type(input, 'qqq')
+    await waitFor(() => {
+      expect(politeSlots()).toEqual(['', 'No matching languages'])
+    })
+
+    await user.clear(input)
     await user.type(input, 'fr')
     const listbox = screen.getByRole('listbox', { name: 'Translation languages' })
     expect(input).toHaveAttribute('aria-expanded', 'true')

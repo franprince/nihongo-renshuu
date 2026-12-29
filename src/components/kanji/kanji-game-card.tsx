@@ -9,12 +9,11 @@ import { getKanaRomajiMap } from "@/lib/japanese/shared"
 import type { GameSessionProps } from "@/lib/core/game-session"
 
 import { KanjiOptionCard } from "./kanji-option-card"
-import { Button } from "@/components/ui/button"
 import { BookOpen, Info } from "lucide-react"
 import { useI18n } from "@/lib/i18n"
 import { useKanjiGame, type InitialKanjiQuestion } from "@/hooks/use-kanji-game"
 import { ReviewDeckSaveButton } from "@/components/game/review-deck-save-button"
-import { ActionBar, GameCardContainer, QuestionDisplay, ResultDisplay } from "@/components/game/primitives"
+import { ActionBar, GameCardContainer, PracticeStatusCard, QuestionDisplay, ResultDisplay } from "@/components/game/primitives"
 
 interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<KanjiEntry> {
   difficulty: KanjiDifficulty
@@ -23,7 +22,7 @@ interface KanjiGameCardProps extends GameSessionProps, PracticeReviewProps<Kanji
   initialEasyQuestion?: InitialKanjiQuestion
 }
 
-export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
+export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQuestion = false, awaitingSummary = false, onViewSummary, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion }: KanjiGameCardProps) {
   const { t, lang } = useI18n()
   const firstOptionRef = useRef<HTMLButtonElement>(null)
   const {
@@ -35,7 +34,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
     handleOptionClick,
     handleNext,
     handleSkip,
-  } = useKanjiGame({ difficulty, sessionId, onSessionEvent, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
+  } = useKanjiGame({ difficulty, sessionId, onSessionEvent, isFinalQuestion, awaitingSummary, onViewSummary, disableNext, reviewQuestions, onQuestionMissed, onQuestionCorrect, initialEasyQuestion })
 
   useEffect(() => {
     if (difficulty !== "easy") return
@@ -50,8 +49,19 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
         : null,
   )
 
-  if (error) return <div className="space-y-3 rounded-xl border bg-card p-5"><p>{t("practice.loadingError")}</p><Button onClick={retry} className="min-h-11">{t("practice.retry")}</Button></div>
-  if (!currentKanji) return <p className="rounded-xl border bg-card p-8 text-center">{t("loading")}</p>
+  if (error) {
+    return (
+      <PracticeStatusCard
+        status="error"
+        message={t("practice.loadingError")}
+        actionLabel={t("practice.retry")}
+        onAction={retry}
+      />
+    )
+  }
+  if (!currentKanji) {
+    return <PracticeStatusCard status="loading" message={t("loading")} />
+  }
 
   const expectedMeaning = resolveKanjiMeaning(currentKanji, lang)
   const selectedMeaning = selectedOption ? resolveKanjiMeaning(selectedOption, lang) : undefined
@@ -147,7 +157,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, disableNe
           returnFocusTarget={firstOptionRef}
           isReady={Boolean(currentKanji && options.length > 0)}
           focusOnMount={focusOnMount}
-          nextLabel={t("nextKanji")}
+          nextLabel={awaitingSummary ? t("viewSummary") : t("nextKanji")}
           t={t}
         />
       </div>
