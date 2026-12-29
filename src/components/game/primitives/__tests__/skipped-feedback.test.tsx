@@ -13,6 +13,7 @@ import { useSessionProgress } from "@/hooks/use-session-progress"
 import type { GameSessionProps } from "@/lib/core/game-session"
 import * as kanjiData from "@/lib/japanese/kanji/data"
 import type { KanjiEntry } from "@/lib/japanese/kanji"
+import type { DateQuestion } from "@/lib/japanese/dates"
 
 afterEach(() => {
   cleanup()
@@ -143,11 +144,21 @@ describe("ResultDisplay & GameCardContainer neutral skipped state", () => {
 
 describe("Final-question skip across Dates, Numbers, and Kanji cards", () => {
   it("Dates: clears partial text, avoids aria-invalid, shows neutral skipped feedback, and focuses View Summary", async () => {
+    const aprilMonth: DateQuestion = {
+      display: "April",
+      displayName: "April",
+      displayNumber: "4",
+      answer: "しがつ",
+      romaji: "shigatsu",
+      kanji: "四月",
+    }
+
     const { container } = render(
       <SingleQuestionSession>
         {(sessionProps) => (
           <DateGameCard
             mode="months"
+            reviewQuestions={[aprilMonth]}
             sessionId={sessionProps.sessionId}
             onSessionEvent={sessionProps.onSessionEvent}
             isFinalQuestion={sessionProps.isFinalQuestion}
@@ -175,9 +186,12 @@ describe("Final-question skip across Dates, Numbers, and Kanji cards", () => {
     expect(container.querySelector(".result-user")).toBeNull()
     expect(within(sheet).getByText("Skipped")).toBeInTheDocument()
     expect(within(sheet).queryByText("Incorrect")).toBeNull()
+    expect(within(sheet).getByText("しがつ")).toBeInTheDocument()
     expect(within(sheet).queryByText("part")).toBeNull()
-    expect(getPoliteAnnouncement(container)).toContain("Skipped")
-    expect(getPoliteAnnouncement(container)).not.toContain("Incorrect")
+    const announcement = getPoliteAnnouncement(container)
+    expect(announcement).toContain("Skipped")
+    expect(announcement).toContain("しがつ")
+    expect(announcement).not.toContain("Incorrect")
 
     const summaryBtn = screen.getByRole("button", { name: "View Summary" })
     await nextAnimationFrame()
