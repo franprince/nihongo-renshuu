@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it } from "bun:test"
 import {
   isBoolean,
   isPlainObject,
-  isStringArray,
-  isStringRecord,
   readJson,
   removeKey,
   writeJson,
@@ -32,7 +30,7 @@ describe("safe-storage", () => {
   describe("readJson", () => {
     it("returns parsed value when valid", () => {
       localStorage.setItem("test-obj", JSON.stringify({ a: "1", b: "2" }))
-      expect(readJson("test-obj", {}, isStringRecord)).toEqual({ a: "1", b: "2" })
+      expect(readJson("test-obj", {}, isPlainObject)).toEqual({ a: "1", b: "2" })
     })
 
     it("returns fallback when key is missing", () => {
@@ -80,7 +78,7 @@ describe("safe-storage", () => {
           },
         },
         () => {
-          expect(readJson("blocked-key", ["a"], isStringArray)).toEqual(["a"])
+          expect(readJson("blocked-key", true, isBoolean)).toBe(true)
         },
       )
       expect(called).toBe(true)
