@@ -1004,7 +1004,7 @@ describe("server-rendered first kana question", () => {
         expect(result.current.isVocabularyWord).toBe(false)
     })
 
-    it("marks reviewQuestions as vocabulary words even in characters and guess modes", async () => {
+    it("marks deck reviewQuestions as vocabulary words even in characters and guess modes", async () => {
         const singleKanaFallbacks = new Set(["a", "i", "u", "e", "o", "ka", "ki", "ku", "ke", "ko", "sa", "shi", "su", "ta", "na", "ha", "ma", "ya", "ra", "wa"])
         const wordCandidates: JapaneseWord[] = [
             { kana: "いぬ", romaji: "inu", type: "hiragana", groups: [] },
@@ -1019,7 +1019,7 @@ describe("server-rendered first kana question", () => {
             for (const gameType of ["characters", "guess"] as const) {
                 const { result } = renderHook(() => useWordGame({
                     mode: "hiragana", filter, gameType, disableNext: false, suppressFocus: true, lang: "en",
-                    sessionId: 1, onSessionEvent: () => {}, reviewQuestions: reviewed,
+                    sessionId: 1, onSessionEvent: () => {}, reviewQuestions: reviewed, reviewSource: "deck",
                 }))
                 await waitFor(() => expect(result.current.currentWord?.kana).toBe("ねこ"))
                 expect(result.current.isVocabularyWord).toBe(true)
@@ -1036,6 +1036,41 @@ describe("server-rendered first kana question", () => {
             wordSpy.mockRestore()
             charSpy.mockRestore()
         }
+    })
+
+    it("keeps isVocabularyWord false during mistake reviews in characters and guess modes, and true for dictionary words in words mode", async () => {
+        const kanaPrompt: JapaneseWord = { kana: "こりぴょ", romaji: "koripyo", type: "hiragana", groups: [] }
+        const vocabWord: JapaneseWord = { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" }
+
+        const charMistake = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "characters", disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 1, onSessionEvent: () => {},
+            reviewQuestions: [{ word: kanaPrompt, options: null }],
+            reviewSource: "mistakes",
+        }))
+        await waitFor(() => expect(charMistake.result.current.currentWord?.kana).toBe("こりぴょ"))
+        expect(charMistake.result.current.isVocabularyWord).toBe(false)
+        charMistake.unmount()
+
+        const guessMistake = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "guess", disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 2, onSessionEvent: () => {},
+            reviewQuestions: [{ word: kanaPrompt, options: ["koripyo", "saku", "neko"] }],
+            reviewSource: "mistakes",
+        }))
+        await waitFor(() => expect(guessMistake.result.current.currentWord?.kana).toBe("こりぴょ"))
+        expect(guessMistake.result.current.isVocabularyWord).toBe(false)
+        guessMistake.unmount()
+
+        const wordsMistake = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "words", disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 3, onSessionEvent: () => {},
+            reviewQuestions: [{ word: vocabWord, options: null }],
+            reviewSource: "mistakes",
+        }))
+        await waitFor(() => expect(wordsMistake.result.current.currentWord?.kana).toBe("ねこ"))
+        expect(wordsMistake.result.current.isVocabularyWord).toBe(true)
+        wordsMistake.unmount()
     })
 
     it("builds length-matched multi-kana distractors for 2-word review decks and ignores single-kana review entries", async () => {
@@ -1167,6 +1202,7 @@ describe("Review grading in characters mode", () => {
                 disableNext: false, suppressFocus: true, lang: "en",
                 sessionId: 1, onSessionEvent: () => {},
                 reviewQuestions: [{ word: reviewWord, options: null }],
+                reviewSource: "deck",
                 onQuestionCorrect, onQuestionMissed,
             }))
             await waitFor(() => expect(result.current.currentWord?.kana).toBe(reviewWord.kana))
@@ -1227,14 +1263,93 @@ describe("Review grading in characters mode", () => {
                 const review = renderHook(() => useWordGame({
                     mode: "hiragana", filter, gameType: "characters",
                     disableNext: false, suppressFocus: true, lang: "en",
-                    sessionId: 2, onSessionEvent: () => {}, reviewQuestions: missed,
+                    sessionId: 2, onSessionEvent: () => {}, reviewQuestions: missed, reviewSource: "mistakes",
                 }))
                 await waitFor(() => expect(review.result.current.currentWord?.kana).toBe("は"))
+                expect(review.result.current.isVocabularyWord).toBe(false)
                 await act(async () => { await review.result.current.checkAnswer(answer) })
                 expect(review.result.current.feedback).toBe(expected)
                 review.unmount()
             }
+
+            // Even if switched to words mode, a prompt missed in characters mode is not a vocabulary word
+            const wordsReview = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "words",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 3, onSessionEvent: () => {}, reviewQuestions: missed, reviewSource: "mistakes",
+            }))
+            await waitFor(() => expect(wordsReview.result.current.currentWord?.kana).toBe("は"))
+            expect(wordsReview.result.current.isVocabularyWord).toBe(false)
+            wordsReview.unmount()
         }
+    })
+
+    it("preserves vocabulary provenance and grading when retrying missed deck cards in characters and guess modes", async () => {
+        for (const missBy of ["answer", "skip"] as const) {
+            const greetingWord: JapaneseWord = { kana: "こんにちは", romaji: "konnichiha", type: "hiragana", groups: [], meaning: "hello" }
+            const missed: words.WordQuestion[] = []
+            const deckSession = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "characters",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 1, onSessionEvent: () => {},
+                reviewQuestions: [{ word: greetingWord, options: null }],
+                reviewSource: "deck",
+                onQuestionMissed: question => { missed.push(question) },
+            }))
+            await waitFor(() => expect(deckSession.result.current.currentWord?.kana).toBe("こんにちは"))
+            expect(deckSession.result.current.isVocabularyWord).toBe(true)
+
+            await act(async () => {
+                if (missBy === "answer") await deckSession.result.current.checkAnswer("wrong")
+                else deckSession.result.current.skipWord()
+            })
+            expect(missed).toHaveLength(1)
+            deckSession.unmount()
+
+            const onQuestionCorrect = mock()
+            const mistakeRetry = renderHook(() => useWordGame({
+                mode: "hiragana", filter, gameType: "characters",
+                disableNext: false, suppressFocus: true, lang: "en",
+                sessionId: 2, onSessionEvent: () => {},
+                reviewQuestions: missed,
+                reviewSource: "mistakes",
+                onQuestionCorrect,
+            }))
+            await waitFor(() => expect(mistakeRetry.result.current.currentWord?.kana).toBe("こんにちは"))
+            expect(mistakeRetry.result.current.isVocabularyWord).toBe(true)
+
+            act(() => { mistakeRetry.result.current.checkAnswer("konnichiwa") })
+            expect(mistakeRetry.result.current.feedback).toBe("correct")
+            expect(onQuestionCorrect).toHaveBeenCalledTimes(1)
+            mistakeRetry.unmount()
+        }
+
+        const vocabWord: JapaneseWord = { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" }
+        const missedGuess: words.WordQuestion[] = []
+        const guessDeck = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "guess",
+            disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 3, onSessionEvent: () => {},
+            reviewQuestions: [{ word: vocabWord, options: ["neko", "inu", "tori"] }],
+            reviewSource: "deck",
+            onQuestionMissed: question => { missedGuess.push(question) },
+        }))
+        await waitFor(() => expect(guessDeck.result.current.currentWord?.kana).toBe("ねこ"))
+        expect(guessDeck.result.current.isVocabularyWord).toBe(true)
+        act(() => { guessDeck.result.current.checkAnswer("inu") })
+        expect(missedGuess).toHaveLength(1)
+        guessDeck.unmount()
+
+        const guessRetry = renderHook(() => useWordGame({
+            mode: "hiragana", filter, gameType: "guess",
+            disableNext: false, suppressFocus: true, lang: "en",
+            sessionId: 4, onSessionEvent: () => {},
+            reviewQuestions: missedGuess,
+            reviewSource: "mistakes",
+        }))
+        await waitFor(() => expect(guessRetry.result.current.currentWord?.kana).toBe("ねこ"))
+        expect(guessRetry.result.current.isVocabularyWord).toBe(true)
+        guessRetry.unmount()
     })
 
     it("keeps guess review mode synchronous and strict for saved particle cards", async () => {
@@ -1249,6 +1364,7 @@ describe("Review grading in characters mode", () => {
                 disableNext: false, suppressFocus: true, lang: "en",
                 sessionId: 1, onSessionEvent: () => {},
                 reviewQuestions: [{ word: particleWord, options: particleOptions }],
+                reviewSource: "deck",
                 onQuestionCorrect: onMissedCorrect, onQuestionMissed: onMissed,
             }))
             await waitFor(() => expect(wrongSession.result.current.currentWord?.kana).toBe("は"))
@@ -1270,6 +1386,7 @@ describe("Review grading in characters mode", () => {
                 disableNext: false, suppressFocus: true, lang: "en",
                 sessionId: 2, onSessionEvent: () => {},
                 reviewQuestions: [{ word: particleWord, options: particleOptions }],
+                reviewSource: "deck",
                 onQuestionCorrect: onCorrect, onQuestionMissed: onCorrectMissed,
             }))
             await waitFor(() => expect(rightSession.result.current.currentWord?.kana).toBe("は"))
