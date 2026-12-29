@@ -53,14 +53,137 @@ function tagNameOf(tagName: ts.JsxTagNameExpression): string {
   return tagName.getText()
 }
 
-function hasDeterministicQuestionProp(attributes: ts.JsxAttributes): boolean {
-  for (const prop of attributes.properties) {
-    if (ts.isJsxSpreadAttribute(prop)) return true
-    if (ts.isJsxAttribute(prop) && ts.isIdentifier(prop.name) && prop.name.text === "reviewQuestions") {
-      return true
+type SpreadReviewQuestionsStatus = "deterministic" | "non-deterministic" | "absent"
+
+function propertyNameText(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name)) return name.text
+  if (ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text
+  if (ts.isComputedPropertyName(name)) {
+    const expr = unwrapExpression(name.expression)
+    if (ts.isStringLiteralLike(expr)) return expr.text
+  }
+  return undefined
+}
+
+function collectDirectConstBindings(
+  statements: ts.NodeArray<ts.Statement>,
+  target: Map<string, ts.Expression>,
+): void {
+  for (const stmt of statements) {
+    if (ts.isVariableStatement(stmt) && (stmt.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name) && decl.initializer) {
+          target.set(decl.name.text, decl.initializer)
+        }
+      }
     }
   }
+}
+
+function removeShadowedParamBindings(
+  params: ts.NodeArray<ts.ParameterDeclaration>,
+  target: Map<string, ts.Expression>,
+): void {
+  const removeBindingName = (name: ts.BindingName) => {
+    if (ts.isIdentifier(name)) {
+      target.delete(name.text)
+    } else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+      for (const el of name.elements) {
+        if (ts.isBindingElement(el)) {
+          removeBindingName(el.name)
+        }
+      }
+    }
+  }
+
+  for (const param of params) {
+    removeBindingName(param.name)
+  }
+}
+
+function isDeterministicQuestionListExpr(
+  expr: ts.Expression,
+  bindings: ReadonlyMap<string, ts.Expression>,
+  seen = new Set<string>(),
+): boolean {
+  const unwrapped = unwrapExpression(expr)
+  if (ts.isArrayLiteralExpression(unwrapped)) {
+    return unwrapped.elements.some((el) =>
+      ts.isSpreadElement(el)
+        ? isDeterministicQuestionListExpr(el.expression, bindings, seen)
+        : !ts.isOmittedExpression(el),
+    )
+  }
+  if (ts.isIdentifier(unwrapped)) {
+    if (seen.has(unwrapped.text)) return false
+    const bound = bindings.get(unwrapped.text)
+    if (!bound) return false
+    const nextSeen = new Set(seen)
+    nextSeen.add(unwrapped.text)
+    return isDeterministicQuestionListExpr(bound, bindings, nextSeen)
+  }
   return false
+}
+
+function getSpreadReviewQuestionsStatus(
+  expr: ts.Expression,
+  bindings: ReadonlyMap<string, ts.Expression>,
+  seen = new Set<string>(),
+): SpreadReviewQuestionsStatus {
+  const unwrapped = unwrapExpression(expr)
+  if (ts.isObjectLiteralExpression(unwrapped)) {
+    let status: SpreadReviewQuestionsStatus = "absent"
+    for (const prop of unwrapped.properties) {
+      if (ts.isPropertyAssignment(prop) && propertyNameText(prop.name) === "reviewQuestions") {
+        status = isDeterministicQuestionListExpr(prop.initializer, bindings, seen)
+          ? "deterministic"
+          : "non-deterministic"
+      } else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === "reviewQuestions") {
+        status = isDeterministicQuestionListExpr(prop.name, bindings, seen)
+          ? "deterministic"
+          : "non-deterministic"
+      } else if (ts.isSpreadAssignment(prop)) {
+        const nested = getSpreadReviewQuestionsStatus(prop.expression, bindings, seen)
+        if (nested !== "absent") {
+          status = nested
+        }
+      }
+    }
+    return status
+  }
+  if (ts.isIdentifier(unwrapped)) {
+    if (seen.has(unwrapped.text)) return "absent"
+    const bound = bindings.get(unwrapped.text)
+    if (!bound) return "absent"
+    const nextSeen = new Set(seen)
+    nextSeen.add(unwrapped.text)
+    return getSpreadReviewQuestionsStatus(bound, bindings, nextSeen)
+  }
+  return "absent"
+}
+
+function hasDeterministicQuestionProp(
+  attributes: ts.JsxAttributes,
+  bindings: ReadonlyMap<string, ts.Expression>,
+): boolean {
+  let deterministic = false
+  for (const prop of attributes.properties) {
+    if (ts.isJsxAttribute(prop) && ts.isIdentifier(prop.name) && prop.name.text === "reviewQuestions") {
+      if (prop.initializer && ts.isJsxExpression(prop.initializer) && prop.initializer.expression) {
+        deterministic = isDeterministicQuestionListExpr(prop.initializer.expression, bindings)
+      } else {
+        deterministic = false
+      }
+    } else if (ts.isJsxSpreadAttribute(prop)) {
+      const spreadStatus = getSpreadReviewQuestionsStatus(prop.expression, bindings)
+      if (spreadStatus === "deterministic") {
+        deterministic = true
+      } else if (spreadStatus === "non-deterministic") {
+        deterministic = false
+      }
+    }
+  }
+  return deterministic
 }
 
 function getTestCallback(call: ts.CallExpression): ts.FunctionLikeDeclarationBase | undefined {
@@ -264,14 +387,31 @@ export function analyzeDeterministicGameCardTests(
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind)
     const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
 
-    const analyzeTestBody = (fn: ts.FunctionLikeDeclarationBase) => {
+    const analyzeTestBody = (
+      fn: ts.FunctionLikeDeclarationBase,
+      outerBindings: ReadonlyMap<string, ts.Expression>,
+    ) => {
       const randomCards: Array<{ card: string; line: number }> = []
       const sheetVars = new Set<string>()
       const renderQueryVars = new Set<string>()
       const exclusionLines: number[] = []
 
-      const collectBindingsAndCards = (node: ts.Node) => {
+      const collectBindingsAndCards = (
+        node: ts.Node,
+        currentBindings: ReadonlyMap<string, ts.Expression>,
+      ) => {
         if (ts.isCallExpression(node) && getTestCallback(node)) return
+
+        let scopedBindings = currentBindings
+        if (ts.isBlock(node)) {
+          const nextBindings = new Map(currentBindings)
+          collectDirectConstBindings(node.statements, nextBindings)
+          scopedBindings = nextBindings
+        } else if (ts.isFunctionLike(node) && node !== fn) {
+          const nextBindings = new Map(currentBindings)
+          removeShadowedParamBindings(node.parameters, nextBindings)
+          scopedBindings = nextBindings
+        }
 
         if (ts.isVariableDeclaration(node) && node.initializer) {
           if (ts.isIdentifier(node.name) && isResultSheetQuery(node.initializer)) {
@@ -299,16 +439,18 @@ export function analyzeDeterministicGameCardTests(
 
         if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
           const card = tagNameOf(node.tagName)
-          if (RANDOM_QUESTION_CARDS.has(card) && !hasDeterministicQuestionProp(node.attributes)) {
+          if (RANDOM_QUESTION_CARDS.has(card) && !hasDeterministicQuestionProp(node.attributes, scopedBindings)) {
             randomCards.push({ card, line: lineOf(node) })
           }
         }
 
-        ts.forEachChild(node, collectBindingsAndCards)
+        ts.forEachChild(node, (child) => collectBindingsAndCards(child, scopedBindings))
       }
 
       if (fn.body) {
-        collectBindingsAndCards(fn.body)
+        const testBindings = new Map(outerBindings)
+        removeShadowedParamBindings(fn.parameters, testBindings)
+        collectBindingsAndCards(fn.body, testBindings)
       }
 
       if (randomCards.length === 0 || !fn.body) return
@@ -336,17 +478,28 @@ export function analyzeDeterministicGameCardTests(
       }
     }
 
-    const walk = (node: ts.Node) => {
+    const walk = (node: ts.Node, outerBindings: ReadonlyMap<string, ts.Expression>) => {
+      let scopedBindings = outerBindings
+      if (ts.isSourceFile(node) || ts.isBlock(node)) {
+        const nextBindings = new Map(outerBindings)
+        collectDirectConstBindings(node.statements, nextBindings)
+        scopedBindings = nextBindings
+      } else if (ts.isFunctionLike(node)) {
+        const nextBindings = new Map(outerBindings)
+        removeShadowedParamBindings(node.parameters, nextBindings)
+        scopedBindings = nextBindings
+      }
+
       if (ts.isCallExpression(node)) {
         const callback = getTestCallback(node)
         if (callback) {
-          analyzeTestBody(callback)
+          analyzeTestBody(callback, scopedBindings)
         }
       }
-      ts.forEachChild(node, walk)
+      ts.forEachChild(node, (child) => walk(child, scopedBindings))
     }
 
-    walk(source)
+    walk(source, new Map())
   }
 
   return diagnostics.sort(
@@ -438,6 +591,123 @@ describe("Deterministic game-card test static guard", () => {
     })
 
     expect(result).toEqual([])
+  })
+
+  test("fails when spreading session-only props without fixing the question, and passes once reviewQuestions is fixed", () => {
+    const withSpreadSessionPropsOnly = analyzeDeterministicGameCardTests({
+      "src/components/game/primitives/__tests__/skipped-feedback.test.tsx": `
+        it("Numbers: spread render-prop sessionProps without reviewQuestions", () => {
+          const { container } = render(
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                />
+              )}
+            </SingleQuestionSession>,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("78")).toBeNull()
+        })
+        it("Date: spread local session object without reviewQuestions", () => {
+          const sessionProps = { sessionId: 1, onSessionEvent: mock(), isFinalQuestion: true }
+          const { container } = render(
+            <DateGameCard
+              mode="months"
+              {...sessionProps}
+            />,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("part")).toBeNull()
+        })
+      `,
+    })
+
+    expect(withSpreadSessionPropsOnly).toHaveLength(2)
+    expect(withSpreadSessionPropsOnly).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "random-question-global-answer-exclusion",
+          card: "NumberGameCard",
+        }),
+        expect.objectContaining({
+          code: "random-question-global-answer-exclusion",
+          card: "DateGameCard",
+        }),
+      ]),
+    )
+
+    const withSpreadSessionPropsAndFixedQuestion = analyzeDeterministicGameCardTests({
+      "src/components/game/primitives/__tests__/skipped-feedback.test.tsx": `
+        it("Numbers: spread sessionProps with explicit reviewQuestions", () => {
+          const { container } = render(
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                  reviewQuestions={[7]}
+                />
+              )}
+            </SingleQuestionSession>,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("78")).toBeNull()
+        })
+        it("Date: spread object containing provably non-empty reviewQuestions", () => {
+          const deterministicProps = {
+            sessionId: 1,
+            onSessionEvent: mock(),
+            reviewQuestions: [aprilMonth],
+          }
+          const { container } = render(
+            <DateGameCard
+              mode="months"
+              {...deterministicProps}
+            />,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("part")).toBeNull()
+        })
+      `,
+    })
+
+    expect(withSpreadSessionPropsAndFixedQuestion).toEqual([])
+  })
+
+  test("fails when reviewQuestions is empty, undefined, or overridden to non-deterministic", () => {
+    const result = analyzeDeterministicGameCardTests({
+      "src/components/numbers/non-deterministic-review.test.tsx": `
+        it("empty reviewQuestions array", () => {
+          const { container } = render(
+            <NumberGameCard difficulty="easy" mode="kanjiToArabic" reviewQuestions={[]} sessionId={1} onSessionEvent={mock()} />,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("78")).toBeNull()
+        })
+        it("undefined reviewQuestions", () => {
+          const { container } = render(
+            <NumberGameCard difficulty="easy" mode="kanjiToArabic" reviewQuestions={undefined} sessionId={1} onSessionEvent={mock()} />,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("78")).toBeNull()
+        })
+        it("spread overrides reviewQuestions to empty", () => {
+          const override = { reviewQuestions: [] }
+          const { container } = render(
+            <NumberGameCard difficulty="easy" mode="kanjiToArabic" reviewQuestions={[7]} {...override} sessionId={1} onSessionEvent={mock()} />,
+          )
+          const sheet = container.querySelector(".result-sheet") as HTMLElement
+          expect(within(sheet).queryByText("78")).toBeNull()
+        })
+      `,
+    })
+
+    expect(result).toHaveLength(3)
+    expect(result.every((d) => d.code === "random-question-global-answer-exclusion")).toBe(true)
   })
 
   test("passes when random-question cards only check non-answer UI chrome or status labels", () => {
