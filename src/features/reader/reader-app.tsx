@@ -154,6 +154,7 @@ const EXAMPLES: { value: string; label?: string; labelKey?: ReaderTranslationKey
 
 const LOADING_TRANSLATION: Translation = { status: 'loading' }
 const UNAVAILABLE_TRANSLATION: Translation = { status: 'unavailable' }
+const UNTRANSLATED_TRANSLATION: Translation = { status: 'untranslated' }
 
 const WIDE_QUERY = '(min-width: 1024px)'
 function subscribeWide(notify: () => void) {
@@ -791,10 +792,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const sourceLines = source.split('\n')
           const isMultiLine = sourceLines.filter((line) => line.trim()).length > 1
           try {
-            const { text, provider, lines: translatedLines, groups } = await (isMultiLine
+            const translatedResult = await (isMultiLine
               ? translateLines(sourceLines, target, controller.signal)
               : translate(source, target, controller.signal))
-            publish({ status: 'done', value: text, provider, lines: translatedLines, groups }, source)
+            if (translatedResult.skipped) {
+              publish(UNTRANSLATED_TRANSLATION, source)
+            } else {
+              publish(
+                {
+                  status: 'done',
+                  value: translatedResult.text,
+                  provider: translatedResult.provider,
+                  lines: translatedResult.lines,
+                  groups: translatedResult.groups,
+                },
+                source,
+              )
+            }
           } catch (err) {
             if (controller.signal.aborted) return
             if (err instanceof TranslationError && err.code === 'unconfigured') {
