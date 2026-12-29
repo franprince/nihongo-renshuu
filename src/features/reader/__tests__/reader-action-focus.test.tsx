@@ -59,6 +59,24 @@ describe('scheduleFocusRestore', () => {
     await waitFor(() => {
       expect(document.activeElement === document.getElementById('main-content')).toBe(true)
     })
+
+    // allowActiveElement restores when focus stays on the original trigger, but does not steal if focus moved away.
+    other.focus()
+    scheduleFocusRestore(() => target, { allowActiveElement: other })
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+    expect(document.activeElement === target).toBe(true)
+
+    const another = document.createElement('button')
+    document.body.appendChild(another)
+    try {
+      other.focus()
+      scheduleFocusRestore(() => target, { allowActiveElement: other })
+      another.focus()
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+      expect(document.activeElement === another).toBe(true)
+    } finally {
+      another.remove()
+    }
   })
 })
 
@@ -321,5 +339,28 @@ describe('ReaderApp unmounting action focus restoration', () => {
       expect(textarea).toHaveValue('to remember')
       expect(document.activeElement === textarea).toBe(true)
     })
+  })
+
+  it('preserves focus on another control if focus moves before Try English example deferred restore runs', async () => {
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    const outsideButton = screen.getByRole('button', { name: 'Outside button' })
+
+    fireEvent.change(textarea, { target: { value: 'xyzzyq' } })
+    const tryExample = await screen.findByRole('button', { name: 'Try English example' })
+    tryExample.focus()
+    fireEvent.click(tryExample)
+
+    // User moves focus to another control before the scheduled restoration frame executes.
+    outsideButton.focus()
+    expect(document.activeElement === outsideButton).toBe(true)
+
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+    await waitFor(() => {
+      expect(textarea).toHaveValue('to remember')
+      expect(screen.queryByRole('button', { name: 'Try English example' }) === null).toBe(true)
+    })
+    expect(document.activeElement === outsideButton).toBe(true)
   })
 })

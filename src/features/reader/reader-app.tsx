@@ -318,11 +318,17 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const textarea = useRef<HTMLTextAreaElement>(null)
   const spotifyCardRef = useRef<HTMLDivElement>(null)
   const cancelFocusRestoreRef = useRef<(() => void) | null>(null)
-  const restoreFocusToTextarea = useCallback((shouldRestore: boolean, options?: { onlyIfFocusLost?: boolean }) => {
-    if (!shouldRestore) return
-    cancelFocusRestoreRef.current?.()
-    cancelFocusRestoreRef.current = scheduleFocusRestore(textarea, options)
-  }, [])
+  const restoreFocusToTextarea = useCallback(
+    (
+      shouldRestore: boolean,
+      options?: { onlyIfFocusLost?: boolean; allowActiveElement?: HTMLElement | null },
+    ) => {
+      if (!shouldRestore) return
+      cancelFocusRestoreRef.current?.()
+      cancelFocusRestoreRef.current = scheduleFocusRestore(textarea, options)
+    },
+    [],
+  )
   const clearHistory = (trigger?: EventTarget | null) => {
     const shouldRestore = hasActiveControlFocus(trigger)
     setHistory([])
@@ -1573,9 +1579,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                           <button
                             type="button"
                             onClick={(e) => {
-                              const shouldRestore = hasActiveControlFocus(e.currentTarget)
+                              const trigger = e.currentTarget
+                              const shouldRestore = hasActiveControlFocus(trigger)
                               handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')
-                              restoreFocusToTextarea(shouldRestore, { onlyIfFocusLost: false })
+                              restoreFocusToTextarea(shouldRestore, { allowActiveElement: trigger })
                             }}
                             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                           >

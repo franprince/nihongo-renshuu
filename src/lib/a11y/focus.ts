@@ -68,9 +68,21 @@ export function resolveFirstFocusableTarget(
 
 export function focusFirstAvailableTarget(
   targets?: FocusTargetInput,
-  options?: { includeMainFallback?: boolean; onlyIfFocusLost?: boolean },
+  options?: {
+    includeMainFallback?: boolean
+    onlyIfFocusLost?: boolean
+    allowActiveElement?: HTMLElement | null
+  },
 ): boolean {
-  if (options?.onlyIfFocusLost && !isFocusLost()) {
+  if (
+    options?.onlyIfFocusLost &&
+    !isFocusLost() &&
+    !(
+      options.allowActiveElement &&
+      typeof document !== "undefined" &&
+      document.activeElement === options.allowActiveElement
+    )
+  ) {
     return false
   }
 
@@ -85,11 +97,16 @@ export function focusFirstAvailableTarget(
 
 export function scheduleFocusRestore(
   targets?: FocusTargetInput,
-  options?: { includeMainFallback?: boolean; onlyIfFocusLost?: boolean },
+  options?: {
+    includeMainFallback?: boolean
+    onlyIfFocusLost?: boolean
+    allowActiveElement?: HTMLElement | null
+  },
 ): () => void {
   const resolvedOptions = {
     includeMainFallback: options?.includeMainFallback ?? true,
     onlyIfFocusLost: options?.onlyIfFocusLost ?? true,
+    allowActiveElement: options?.allowActiveElement,
   }
   const restore = () => {
     focusFirstAvailableTarget(targets, resolvedOptions)
