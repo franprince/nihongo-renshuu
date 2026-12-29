@@ -1969,13 +1969,85 @@ function hasIndexInRange(sorted: Uint32Array, start: number, endExclusive: numbe
   return lo < len && sorted[lo]! < endExclusive
 }
 
+function createReadOnlyWordListProxy(
+  count: number,
+  getAt?: (localIndex: number) => JapaneseWord,
+): JapaneseWord[] {
+  const target: JapaneseWord[] = []
+  return new Proxy(target, {
+    get(t, prop, receiver) {
+      if (prop === "length") return count
+      if (prop === Symbol.iterator) {
+        return function* () {
+          for (let i = 0; i < count; i += 1) {
+            yield getAt!(i)
+          }
+        }
+      }
+      const idx = parseLazyArrayIndex(prop, count)
+      if (idx !== -1) return getAt!(idx)
+      if (LAZY_WORD_LIST_MUTATORS.has(prop)) {
+        return throwLazyWordListReadOnly
+      }
+      return Reflect.get(t, prop, receiver)
+    },
+    has(t, prop) {
+      if (prop === "length") return true
+      if (parseLazyArrayIndex(prop, count) !== -1) return true
+      return Reflect.has(t, prop)
+    },
+    getOwnPropertyDescriptor(t, prop) {
+      if (prop === "length") {
+        return { value: count, writable: true, enumerable: false, configurable: false }
+      }
+      const idx = parseLazyArrayIndex(prop, count)
+      if (idx !== -1) {
+        return { value: getAt!(idx), writable: false, enumerable: true, configurable: true }
+      }
+      return Reflect.getOwnPropertyDescriptor(t, prop)
+    },
+    ownKeys(t) {
+      const keys: (string | symbol)[] = new Array(count + 1)
+      for (let i = 0; i < count; i += 1) {
+        keys[i] = String(i)
+      }
+      keys[count] = "length"
+      const symbols = Object.getOwnPropertySymbols(t)
+      for (let i = 0; i < symbols.length; i += 1) {
+        keys.push(symbols[i]!)
+      }
+      return keys
+    },
+    set() {
+      throwLazyWordListReadOnly()
+    },
+    defineProperty() {
+      throwLazyWordListReadOnly()
+    },
+    deleteProperty() {
+      throwLazyWordListReadOnly()
+    },
+    setPrototypeOf() {
+      throwLazyWordListReadOnly()
+    },
+    preventExtensions() {
+      throwLazyWordListReadOnly()
+    },
+  })
+}
+
 function createLazyWordList(
   views: ParsedBinaryWordsetViews,
   accessors: LazyColumnAccessors,
   baseIndex: number,
   count: number,
 ): JapaneseWord[] {
-  if (count === 0) return Object.freeze([] as JapaneseWord[]) as JapaneseWord[]
+  if (count === 0) {
+    const emptyList = createReadOnlyWordListProxy(0)
+    lazyBinaryWordLists.add(emptyList)
+    lazyDerivedGroupPools.add(emptyList)
+    return emptyList
+  }
   let sparseCache: Map<number, JapaneseWord> | null = new Map()
   let denseCache: (JapaneseWord | undefined)[] | null = null
   let bulkKana: string[] | null = null
@@ -2031,67 +2103,7 @@ function createLazyWordList(
     }
     return word
   }
-  const target: JapaneseWord[] = []
-  const list = new Proxy(target, {
-    get(t, prop, receiver) {
-      if (prop === "length") return count
-      if (prop === Symbol.iterator) {
-        return function* () {
-          for (let i = 0; i < count; i += 1) {
-            yield getAt(i)
-          }
-        }
-      }
-      const idx = parseLazyArrayIndex(prop, count)
-      if (idx !== -1) return getAt(idx)
-      if (LAZY_WORD_LIST_MUTATORS.has(prop)) {
-        return throwLazyWordListReadOnly
-      }
-      return Reflect.get(t, prop, receiver)
-    },
-    has(t, prop) {
-      if (prop === "length") return true
-      if (parseLazyArrayIndex(prop, count) !== -1) return true
-      return Reflect.has(t, prop)
-    },
-    getOwnPropertyDescriptor(t, prop) {
-      if (prop === "length") {
-        return { value: count, writable: true, enumerable: false, configurable: false }
-      }
-      const idx = parseLazyArrayIndex(prop, count)
-      if (idx !== -1) {
-        return { value: getAt(idx), writable: false, enumerable: true, configurable: true }
-      }
-      return Reflect.getOwnPropertyDescriptor(t, prop)
-    },
-    ownKeys(t) {
-      const keys: (string | symbol)[] = new Array(count + 1)
-      for (let i = 0; i < count; i += 1) {
-        keys[i] = String(i)
-      }
-      keys[count] = "length"
-      const symbols = Object.getOwnPropertySymbols(t)
-      for (let i = 0; i < symbols.length; i += 1) {
-        keys.push(symbols[i]!)
-      }
-      return keys
-    },
-    set() {
-      throwLazyWordListReadOnly()
-    },
-    defineProperty() {
-      throwLazyWordListReadOnly()
-    },
-    deleteProperty() {
-      throwLazyWordListReadOnly()
-    },
-    setPrototypeOf() {
-      throwLazyWordListReadOnly()
-    },
-    preventExtensions() {
-      throwLazyWordListReadOnly()
-    },
-  })
+  const list = createReadOnlyWordListProxy(count, getAt)
   lazyBinaryWordLists.add(list)
   if (!hasIndexInRange(views.groupsWordIndices, baseIndex, baseIndex + count)) {
     lazyDerivedGroupPools.add(list)

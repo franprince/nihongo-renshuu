@@ -12,6 +12,8 @@ import {
   encodeCompactWordset,
   hasLazyDerivedBothForms,
   hasLazyDerivedGroups,
+  isLazyBinaryWordList,
+  isLazyDerivedGroupPool,
 } from "../compact"
 import type { StoredWordsetEnvelope, WordsetEvent, WordsetFetch, WordsetStorage, WordSets } from "../contracts"
 import type { WorkerRequest, WorkerResponse } from "../decode.worker"
@@ -1646,22 +1648,53 @@ describe("binary columnar wordset codec and worker transfer", () => {
     expect(() => lazy.katakanaWords.pop()).toThrow(TypeError)
     expect(() => lazy.katakanaWords.push(replacement)).toThrow(TypeError)
 
-    const emptyLazy = decodeBinaryWordsetLazy(encodeBinaryWordset({
+    const emptySample: WordSets = {
       version: 1,
       hiraganaWords: [],
       katakanaWords: [],
+    }
+    const emptyBytes = encodeBinaryWordset(emptySample)
+    const emptyEager = decodeBinaryWordset(emptyBytes)
+    const emptyLazy = decodeBinaryWordsetLazy(emptyBytes)
+    const explicitEmptyBothFormsLazy = decodeBinaryWordsetLazy(encodeBinaryWordset({
+      version: 1,
+      hiraganaWords: [{ kana: "あ", romaji: "a", type: "hiragana", groups: ["h1"] }],
+      katakanaWords: [{ kana: "ア", romaji: "a", type: "katakana", groups: ["k1"] }],
+      bothForms: [],
     }))
-    expect(() => emptyLazy.hiraganaWords.push(replacement)).toThrow(TypeError)
-    expect(() => emptyLazy.hiraganaWords.unshift(replacement)).toThrow(TypeError)
-    expect(() => emptyLazy.hiraganaWords.pop()).toThrow(TypeError)
-    expect(() => emptyLazy.hiraganaWords.shift()).toThrow(TypeError)
-    expect(() => emptyLazy.hiraganaWords.splice(0, 0, replacement)).toThrow(TypeError)
-    expect(() => { emptyLazy.hiraganaWords[0] = replacement }).toThrow(TypeError)
-    expect(() => { emptyLazy.hiraganaWords.length = 1 }).toThrow(TypeError)
-    expect(() => Object.defineProperty(emptyLazy.hiraganaWords, "0", { value: replacement })).toThrow(TypeError)
-    expect(() => Object.defineProperty(emptyLazy.hiraganaWords, "length", { value: 1 })).toThrow(TypeError)
-    expect(emptyLazy.hiraganaWords).toHaveLength(0)
-    expect(emptyLazy.hiraganaWords).toEqual([])
+    for (const emptyList of [
+      emptyLazy.hiraganaWords,
+      emptyLazy.katakanaWords,
+      explicitEmptyBothFormsLazy.bothForms!,
+    ]) {
+      expect(() => emptyList.sort()).toThrow(new TypeError("Lazy binary wordset lists are read-only"))
+      expect(() => emptyList.sort((a, b) => a.kana.localeCompare(b.kana))).toThrow(
+        new TypeError("Lazy binary wordset lists are read-only"),
+      )
+      expect(() => emptyList.reverse()).toThrow(new TypeError("Lazy binary wordset lists are read-only"))
+      expect(() => emptyList.fill(replacement)).toThrow(new TypeError("Lazy binary wordset lists are read-only"))
+      expect(() => emptyList.copyWithin(0, 0)).toThrow(new TypeError("Lazy binary wordset lists are read-only"))
+      expect(() => emptyList.push(replacement)).toThrow(TypeError)
+      expect(() => emptyList.unshift(replacement)).toThrow(TypeError)
+      expect(() => emptyList.pop()).toThrow(TypeError)
+      expect(() => emptyList.shift()).toThrow(TypeError)
+      expect(() => emptyList.splice(0, 0, replacement)).toThrow(TypeError)
+      expect(() => { emptyList[0] = replacement }).toThrow(TypeError)
+      expect(() => { emptyList.length = 1 }).toThrow(TypeError)
+      expect(() => Object.defineProperty(emptyList, "0", { value: replacement })).toThrow(TypeError)
+      expect(() => Object.defineProperty(emptyList, "length", { value: 1 })).toThrow(TypeError)
+      expect(() => { delete (emptyList as unknown as Record<string, unknown>).extra }).toThrow(TypeError)
+      expect(() => Object.setPrototypeOf(emptyList, {})).toThrow(TypeError)
+      expect(() => Object.preventExtensions(emptyList)).toThrow(TypeError)
+      expect(Array.isArray(emptyList)).toBe(true)
+      expect(isLazyBinaryWordList(emptyList)).toBe(true)
+      expect(isLazyDerivedGroupPool(emptyList)).toBe(true)
+      expect(emptyList).toHaveLength(0)
+      expect(emptyList).toEqual([])
+      expect([...emptyList]).toEqual([])
+      expect(emptyList.slice()).toEqual([])
+    }
+    expect(emptyLazy).toEqual(emptyEager)
 
     // None of the failed mutations altered length, elements, or memoized object identity.
     expect(list).toHaveLength(3)
