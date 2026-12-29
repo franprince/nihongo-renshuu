@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import { act, renderHook } from "@testing-library/react"
+import ts from "typescript"
 import { useReviewDeck } from "../use-review-deck"
 import { MAX_REVIEW_DECK_ITEMS, parseReviewDeck, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey, type ReviewDeckChangeDetail } from "@/lib/review-deck"
 import type { WordQuestion } from "@/lib/japanese/words"
@@ -421,5 +424,83 @@ describe("useReviewDeck", () => {
     })
     expect(result.current.count).toBe(1)
     expect(result.current.items[0]?.key).toBe("hiragana:つき:")
+  })
+
+  it("keeps study-bridge.test.tsx free of static timeout and wordsetAcquisition analysis of unrelated test files", () => {
+    const studyBridgePath = path.resolve(import.meta.dir, "../../features/reader/__tests__/study-bridge.test.tsx")
+    const sourceText = readFileSync(studyBridgePath, "utf8")
+    const sourceFile = ts.createSourceFile(
+      studyBridgePath,
+      sourceText,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    )
+
+    const forbiddenModules = new Set([
+      "node:fs",
+      "fs",
+      "node:fs/promises",
+      "fs/promises",
+      "node:path",
+      "path",
+      "typescript",
+    ])
+    const unrelatedTestFilePattern = /(?:reader-memoization|word-card-chunks|words-page)\.test\.tsx?/
+    const forbiddenStaticIdentifiers = new Set([
+      "wordsetAcquisition",
+      "setDefaultTimeout",
+      "createSourceFile",
+      "collectExplicitTestTimeouts",
+      "collectWordsetAcquisitionStateOverrides",
+    ])
+
+    const violations: string[] = []
+    const record = (node: ts.Node, message: string) => {
+      const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+      violations.push(`line ${line + 1}: ${message}`)
+    }
+    const checkModuleSpecifier = (specifier: ts.Node | undefined) => {
+      if (specifier && ts.isStringLiteralLike(specifier) && forbiddenModules.has(specifier.text)) {
+        record(specifier, `forbidden module import "${specifier.text}"`)
+      }
+    }
+    const checkTextValue = (node: ts.Node, value: string) => {
+      if (unrelatedTestFilePattern.test(value)) {
+        record(node, `unrelated test file reference "${value}"`)
+      }
+      if (value.includes("wordsetAcquisition")) {
+        record(node, `wordsetAcquisition reference "${value}"`)
+      }
+      if (value === "setDefaultTimeout" || value === "createSourceFile") {
+        record(node, `timeout/AST analysis reference "${value}"`)
+      }
+    }
+
+    const visit = (node: ts.Node) => {
+      if (ts.isImportDeclaration(node)) {
+        checkModuleSpecifier(node.moduleSpecifier)
+      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+        checkModuleSpecifier(node.moduleSpecifier)
+      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+        checkModuleSpecifier(node.moduleReference.expression)
+      } else if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+      ) {
+        checkModuleSpecifier(node.arguments[0])
+      } else if (ts.isIdentifier(node) && forbiddenStaticIdentifiers.has(node.text)) {
+        record(node, `forbidden identifier "${node.text}"`)
+      } else if (ts.isStringLiteralLike(node)) {
+        checkTextValue(node, node.text)
+      } else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+        checkTextValue(node, node.text)
+      }
+      ts.forEachChild(node, visit)
+    }
+
+    visit(sourceFile)
+    expect(violations).toEqual([])
   })
 })
