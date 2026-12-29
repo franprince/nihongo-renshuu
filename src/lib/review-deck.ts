@@ -245,10 +245,27 @@ export function parseReviewDeck<Kind extends ReviewDeckKind>(
   }
 }
 
+const activeDeckChangeDispatches = new Map<Event, { kind: ReviewDeckKind; raw: string }>()
+
+export function isActiveReviewDeckEvent<Kind extends ReviewDeckKind>(
+  event: Event,
+  kind: Kind,
+  raw: string,
+): boolean {
+  const active = activeDeckChangeDispatches.get(event)
+  return active !== undefined && active.kind === kind && active.raw === raw
+}
+
 function notifyDeckChange<Kind extends ReviewDeckKind>(detail: ReviewDeckChangeDetail<Kind>) {
   if (typeof window === "undefined") return
   try {
-    window.dispatchEvent(new CustomEvent<ReviewDeckChangeDetail<Kind>>(REVIEW_DECK_EVENT, { detail }))
+    const event = new CustomEvent<ReviewDeckChangeDetail<Kind>>(REVIEW_DECK_EVENT, { detail })
+    activeDeckChangeDispatches.set(event, { kind: detail.kind, raw: detail.raw })
+    try {
+      window.dispatchEvent(event)
+    } finally {
+      activeDeckChangeDispatches.delete(event)
+    }
   } catch {
     /* ignore event dispatch failures */
   }

@@ -495,6 +495,64 @@ describe("useReviewDeck", () => {
     }
   })
 
+  it("keeps the current deck when an original REVIEW_DECK_EVENT is re-dispatched after direct replacement and simple-event sync", () => {
+    let originalEvent: Event | undefined
+    let originalDetail: ReviewDeckChangeDetail<"words"> | undefined
+    const onDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReviewDeckChangeDetail>).detail
+      if (!originalDetail && detail && typeof detail === "object" && detail.kind === "words") {
+        originalEvent = event
+        originalDetail = detail as ReviewDeckChangeDetail<"words">
+      }
+    }
+    window.addEventListener(REVIEW_DECK_EVENT, onDeckChange)
+
+    try {
+      const { result } = renderHook(() => useReviewDeck("words"))
+      const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
+      const q2 = wordQuestion("つき", "tsuki", "moon")
+
+      // 1. Save initial deck through the hook (populates module cache and dispatches enriched event)
+      act(() => {
+        expect(result.current.save(q1, "saved").persisted).toBe(true)
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
+      expect(originalEvent).toBeDefined()
+      expect(originalDetail?.raw).toBeString()
+
+      // 2. Replace the stored deck directly in localStorage (module cache still holds q1)
+      const replacementRaw = JSON.stringify({
+        version: 1,
+        items: [{ key: "hiragana:つき:", source: "saved", addedAt: 2, question: q2 }],
+      })
+      localStorage.setItem(reviewDeckKey("words"), replacementRaw)
+
+      // 3. Sync the hook using a simple kind-only event (updates snapshot to q2 without refreshing module cache)
+      act(() => {
+        window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: "words" }))
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:つき:"])
+
+      // 4. Re-dispatch the original event (both cloned detail and original Event instance)
+      act(() => {
+        window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: originalDetail }))
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:つき:"])
+
+      act(() => {
+        window.dispatchEvent(originalEvent!)
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:つき:"])
+      expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:つき:"])
+    } finally {
+      window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
+    }
+  })
+
   it("keeps study-bridge.test.tsx free of static timeout and wordsetAcquisition analysis of unrelated test files", () => {
     const studyBridgePath = path.resolve(import.meta.dir, "../../features/reader/__tests__/study-bridge.test.tsx")
     const sourceText = readFileSync(studyBridgePath, "utf8")

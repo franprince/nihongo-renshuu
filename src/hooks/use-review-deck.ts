@@ -4,6 +4,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react"
 import {
   clearReviewDeck,
   cloneReviewDeckItems,
+  isActiveReviewDeckEvent,
   parseReviewDeck,
   readCachedReviewDeck,
   removeReviewItem,
@@ -145,7 +146,11 @@ function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kin
         return
       }
       if (typeof detail === "object" && detail.kind === store.kind) {
-        if (typeof detail.raw === "string" && store.snapshot.raw !== detail.raw) {
+        if (
+          typeof detail.raw === "string" &&
+          store.snapshot.raw !== detail.raw &&
+          isActiveReviewDeckEvent(event, store.kind, detail.raw)
+        ) {
           const cachedItems = readCachedReviewDeck(store.kind, detail.raw)
           if (cachedItems !== null) {
             store.snapshot = buildStoreSnapshot(detail.raw, cachedItems)
