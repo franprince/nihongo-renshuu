@@ -271,10 +271,11 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           : "bothLabel",
   )
   const typeLabel = t(gameType === "words" ? "modeWords" : gameType === "characters" ? "modeCharacters" : "modeGuess")
-  const configuration = session.reviewing
+  const isDeckReview = session.reviewing && session.reviewSource === "deck"
+  const configuration = isDeckReview
     ? `${t("reviewDeck.homeTitle")} · ${t(gameType === "guess" ? "modeGuess" : "modeWords")}`
     : `${modeLabel} · ${typeLabel}`
-  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, session.reviewing))
+  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, session.reviewSource))
 
   return <GamePageLayout kicker="ローマ字の練習" title={t("wordsLabel")} subtitle={subtitle}
     configuration={configuration} progress={<SessionProgress {...session} />}
@@ -321,7 +322,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
       : !groupsReady ? (
         <PracticeStatusCard status="loading" message={t("loading")} />
       )
-      : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} isFinalQuestion={session.isFinalQuestion} awaitingSummary={session.awaitingSummary} onViewSummary={session.openSummary} onRequestOpenSettings={openSettings} disableNext={session.summaryOpen} deferLoad={!searchParamsReady} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
+      : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} isFinalQuestion={session.isFinalQuestion} awaitingSummary={session.awaitingSummary} onViewSummary={session.openSummary} onRequestOpenSettings={openSettings} disableNext={session.summaryOpen} deferLoad={!searchParamsReady} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} reviewSource={session.reviewSource} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
     {mobileConfirmOpen && (
       <MobileWordsetModal open={mobileConfirmOpen} title={t("words.downloadTitle")} message={t("words.downloadMessage", { size: wordsetSizeLabel })} progress={downloadProgress} busy={busy} error={downloadError ? t(downloadError) : null} statusMessage={t(persisting ? "words.downloadPersisting" : "words.downloading")} onCancel={() => { pendingWordsSettingsRef.current = null; cancelConfirm() }} onConfirm={confirmWordMode} confirmLabel={t(downloadError ? "words.downloadRetry" : "common.download")} cancelLabel={t("common.cancel")} confirmDisabled={busy} />
     )}

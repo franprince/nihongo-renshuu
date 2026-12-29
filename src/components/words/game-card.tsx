@@ -69,6 +69,7 @@ export function GameCard({
   initialIncorrectChars,
   onIncorrectCharsChange,
   reviewQuestions,
+  reviewSource,
   onQuestionMissed,
   onQuestionCorrect,
 }: GameCardProps) {
@@ -115,6 +116,7 @@ export function GameCard({
     onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
+    reviewSource,
     onQuestionMissed,
     onQuestionCorrect,
     initialQuestion,

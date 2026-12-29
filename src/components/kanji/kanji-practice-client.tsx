@@ -14,7 +14,7 @@ export function KanjiPracticeClient({ initialEasyQuestion }: { initialEasyQuesti
     subtitleKey="kanjiSubtitle"
     reviewSubtitleKey="kanjiReviewSubtitle"
     reviewDeck="kanji"
-    formatConfiguration={(settings, t, reviewing) => reviewing
+    formatConfiguration={(settings, t, reviewingDeck) => reviewingDeck
       ? `${t("reviewDeck.homeTitle")} · ${t("kanji")}`
       : `${t(settings.difficulty)} · ${settings.difficulty === "easy" ? "N5" : settings.difficulty === "medium" ? "N5–N3" : "N5–N1"}`}
     renderSubjectSettings={(draft, update) => <KanjiDifficultySelector difficulty={draft.difficulty} onDifficultyChange={difficulty => update({ difficulty })} />}
