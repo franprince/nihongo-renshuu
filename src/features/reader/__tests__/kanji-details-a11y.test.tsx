@@ -1,6 +1,7 @@
-import type { ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { act, cleanup, fireEvent, render as mount, screen } from '@testing-library/react'
+import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
 import { KanjiDetails } from '../components/KanjiDetails'
 import * as dictionary from '../lib/dictionary'
@@ -78,6 +79,148 @@ describe('KanjiDetails StrokeOrder accessibility', () => {
       expect(fallback).not.toBeNull()
       expect(fallback?.textContent).toBe('日')
     } finally {
+      strokesSpy.mockRestore()
+    }
+  })
+})
+
+function getPoliteAnnouncements(): string[] {
+  return Array.from(document.querySelectorAll('[data-live-announcer] [role="status"]'))
+    .map((el) => el.textContent?.trim() ?? '')
+    .filter(Boolean)
+}
+
+function KanjiDetailsNavigationHarness() {
+  const [char, setChar] = useState('日')
+  const [history, setHistory] = useState<string[]>([])
+  const previousKanji = history.at(-1)
+
+  return (
+    <I18nProvider initialLang="en">
+      <LiveAnnouncerProvider>
+        <main id="main-content" tabIndex={-1}>
+          <button
+            type="button"
+            onClick={() => {
+              setChar('語')
+              setHistory([])
+            }}
+          >
+            External select 語
+          </button>
+          <KanjiDetails
+            char={char}
+            dictVersion={1}
+            previousKanji={previousKanji}
+            onKanji={(next) => {
+              setHistory((prev) => [...prev, char])
+              setChar(next)
+            }}
+            onBack={
+              previousKanji
+                ? () => {
+                    setHistory((prev) => prev.slice(0, -1))
+                    setChar(previousKanji)
+                  }
+                : undefined
+            }
+          />
+        </main>
+      </LiveAnnouncerProvider>
+    </I18nProvider>
+  )
+}
+
+const SAMPLE_KANJI: Record<string, dictionary.Kanji> = {
+  日: { char: '日', meanings: ['day', 'sun'], onyomi: ['ニチ'], kunyomi: ['ひ'], strokeCount: 4, grade: 1, jlpt: 'N5' },
+  本: { char: '本', meanings: ['book', 'origin'], onyomi: ['ホン'], kunyomi: ['もと'], strokeCount: 5, grade: 1, jlpt: 'N5' },
+  語: { char: '語', meanings: ['word', 'language'], onyomi: ['ゴ'], kunyomi: ['かた.る'], strokeCount: 14, grade: 2, jlpt: 'N5' },
+}
+
+describe('KanjiDetails navigation focus handoff', () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    dictionary.resetDictionary()
+  })
+
+  it('moves focus to Back on forward navigation, keeps focus on Back while history remains, falls back to root when history empties, and announces each kanji', async () => {
+    dictionary.resetDictionary()
+    dictionary.addWords([
+      [['日本'], ['にほん'], [[['noun'], ['Japan'], []]], 1, 'N5'],
+      [['本語'], ['ほんご'], [[['noun'], ['sample compound'], []]], 1, 'N5'],
+    ])
+
+    const kanjiSpy = spyOn(dictionary, 'getKanji').mockImplementation((c) => SAMPLE_KANJI[c])
+    const strokesSpy = spyOn(dictionary, 'getStrokes').mockResolvedValue(undefined)
+    try {
+      const { container } = mount(<KanjiDetailsNavigationHarness />)
+
+      // Initial mount must not steal focus or announce.
+      const detailsRoot = container.querySelector('main > [tabindex="-1"]') as HTMLElement | null
+      expect(detailsRoot).not.toBeNull()
+      expect(document.activeElement === detailsRoot).toBe(false)
+      expect(getPoliteAnnouncements()).toEqual([])
+
+      // Forward jump 日 -> 本: focus moves to Back button and announces Kanji 本.
+      const honButton = await screen.findByRole('button', { name: '本' })
+      honButton.focus()
+      fireEvent.click(honButton)
+
+      const backToNichi = screen.getByRole('button', { name: 'Back to 日' })
+      expect(document.activeElement === backToNichi).toBe(true)
+      expect(getPoliteAnnouncements()).toContain('Kanji 本')
+
+      // Forward jump 本 -> 語: focus moves to Back button and announces Kanji 語.
+      const goButton = await screen.findByRole('button', { name: '語' })
+      goButton.focus()
+      fireEvent.click(goButton)
+
+      const backToHon = screen.getByRole('button', { name: 'Back to 本' })
+      expect(document.activeElement === backToHon).toBe(true)
+      expect(getPoliteAnnouncements()).toContain('Kanji 語')
+
+      // Back jump 語 -> 本 (history still remains): focus stays on Back button.
+      fireEvent.click(backToHon)
+
+      const remainingBack = screen.getByRole('button', { name: 'Back to 日' })
+      expect(document.activeElement === remainingBack).toBe(true)
+      expect(getPoliteAnnouncements()).toContain('Kanji 本')
+
+      // Final Back jump 本 -> 日 (history empties): focus falls back to KanjiDetails root.
+      fireEvent.click(remainingBack)
+
+      expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+      expect(document.activeElement === detailsRoot).toBe(true)
+      expect(document.activeElement === document.body).toBe(false)
+      expect(getPoliteAnnouncements()).toContain('Kanji 日')
+    } finally {
+      kanjiSpy.mockRestore()
+      strokesSpy.mockRestore()
+    }
+  })
+
+  it('does not steal focus or emit announcements on external char changes', async () => {
+    dictionary.resetDictionary()
+    dictionary.addWords([
+      [['日本'], ['にほん'], [[['noun'], ['Japan'], []]], 1, 'N5'],
+    ])
+
+    const kanjiSpy = spyOn(dictionary, 'getKanji').mockImplementation((c) => SAMPLE_KANJI[c])
+    const strokesSpy = spyOn(dictionary, 'getStrokes').mockResolvedValue(undefined)
+    try {
+      mount(<KanjiDetailsNavigationHarness />)
+      await screen.findByRole('button', { name: '本' })
+
+      const externalButton = screen.getByRole('button', { name: 'External select 語' })
+      externalButton.focus()
+      fireEvent.click(externalButton)
+
+      expect(await screen.findByText('word, language')).toBeInTheDocument()
+      expect(document.activeElement === externalButton).toBe(true)
+      expect(getPoliteAnnouncements()).toEqual([])
+    } finally {
+      kanjiSpy.mockRestore()
       strokesSpy.mockRestore()
     }
   })
