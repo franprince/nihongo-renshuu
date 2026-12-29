@@ -983,13 +983,16 @@ describe('ReaderApp Spotify input mode reset', () => {
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
 
     // Loading lyrics and toggling Title/Lyrics preserves the manual mode override.
-    await user.click(screen.getByRole('button', { name: 'Load song lyrics' }))
+    await user.click(screen.getByRole('button', { name: /^Load (?:song )?lyrics$/ }))
     await waitFor(() => {
+      expect(fetchSpotifyLyricsSpy).toHaveBeenCalledTimes(1)
+      expect(textarea).toHaveValue('手放した 花びらが\n音も無く 流れてく')
       expect(screen.getByRole('button', { name: 'Show song title' })).toBeInTheDocument()
     })
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
 
     await user.click(screen.getByRole('button', { name: 'Show song title' }))
+    expect(textarea).toHaveValue('花鬘')
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
 
     // Entering another valid Spotify link resets mode back to Auto.
