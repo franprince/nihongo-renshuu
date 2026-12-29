@@ -376,4 +376,50 @@ describe("useReviewDeck", () => {
       window.removeEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
     }
   })
+
+  it("short-circuits empty-key removeMissed when fresh and falls back to storage on uncached event payloads", () => {
+    const { result } = renderHook(() => useReviewDeck("words"))
+    const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
+    const q2 = wordQuestion("つき", "tsuki", "moon")
+
+    act(() => {
+      expect(result.current.save(q1, "saved").persisted).toBe(true)
+    })
+
+    const getMock = mockLocalStorageGetItem()
+    const parseSpy = spyOn(JSON, "parse")
+    try {
+      let emptyKeyRes: ReturnType<typeof result.current.removeMissed> | undefined
+      act(() => {
+        emptyKeyRes = result.current.removeMissed("")
+      })
+      expect(emptyKeyRes).toMatchObject({ persisted: false })
+      expect(emptyKeyRes?.items.map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
+      expect(getMock.calls).toHaveLength(1)
+      expect(parseSpy).toHaveBeenCalledTimes(0)
+
+      // Mutating the returned array item must not mutate mounted hook state
+      ;(emptyKeyRes!.items[0]!.question as WordQuestion).word!.meaning = "mutated-empty-key"
+      expect(result.current.items[0]?.question.word?.meaning).toBe("practice")
+    } finally {
+      getMock.restore()
+      parseSpy.mockRestore()
+    }
+
+    // Enriched event with an uncached raw string must fall back to syncing from localStorage
+    const externalRaw = JSON.stringify({
+      version: 1,
+      items: [{ key: "hiragana:つき:", source: "missed", addedAt: 2, question: q2 }],
+    })
+    localStorage.setItem(reviewDeckKey("words"), externalRaw)
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(REVIEW_DECK_EVENT, {
+          detail: { kind: "words", raw: "{\"version\":1,\"items\":[]}", items: [] },
+        }),
+      )
+    })
+    expect(result.current.count).toBe(1)
+    expect(result.current.items[0]?.key).toBe("hiragana:つき:")
+  })
 })

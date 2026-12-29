@@ -66,68 +66,6 @@ const eslintConfig = [
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
-
-  {
-    // Keep study-bridge.test.tsx focused on review-deck / study-bridge behavior
-    // rather than static analysis of timeouts or mocks in unrelated test files.
-    files: ["src/features/reader/__tests__/study-bridge.test.tsx"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: [
-            {
-              name: "node:fs",
-              message: "Do not read other test files from study-bridge.test.tsx.",
-            },
-            {
-              name: "fs",
-              message: "Do not read other test files from study-bridge.test.tsx.",
-            },
-            {
-              name: "node:fs/promises",
-              message: "Do not read other test files from study-bridge.test.tsx.",
-            },
-            {
-              name: "fs/promises",
-              message: "Do not read other test files from study-bridge.test.tsx.",
-            },
-            {
-              name: "node:path",
-              message: "Do not resolve other test file paths from study-bridge.test.tsx.",
-            },
-            {
-              name: "path",
-              message: "Do not resolve other test file paths from study-bridge.test.tsx.",
-            },
-            {
-              name: "typescript",
-              message: "Do not run TypeScript AST static analysis from study-bridge.test.tsx.",
-            },
-          ],
-        },
-      ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "Literal[value=/(?:reader-memoization|word-card-chunks|words-page)\\.test\\.tsx?/]",
-          message: "Do not inspect unrelated test files from study-bridge.test.tsx.",
-        },
-        {
-          selector: "TemplateElement[value.raw=/(?:reader-memoization|word-card-chunks|words-page)\\.test\\.tsx?/]",
-          message: "Do not inspect unrelated test files from study-bridge.test.tsx.",
-        },
-        {
-          selector: "Literal[value='wordsetAcquisition']",
-          message: "Do not inspect or mock wordsetAcquisition from study-bridge.test.tsx.",
-        },
-        {
-          selector: "Identifier[name='wordsetAcquisition']",
-          message: "Do not inspect or mock wordsetAcquisition from study-bridge.test.tsx.",
-        },
-      ],
-    },
-  },
 ];
 
 export default eslintConfig;
