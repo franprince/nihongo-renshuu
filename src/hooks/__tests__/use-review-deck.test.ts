@@ -625,4 +625,59 @@ describe("useReviewDeck", () => {
       window.removeEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
     }
   })
+
+  it("keeps a replacement synced by an earlier REVIEW_DECK_EVENT listener during the original dispatch", () => {
+    const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
+    const q2 = wordQuestion("つき", "tsuki", "moon")
+    const replacementRaw = JSON.stringify({
+      version: 1,
+      items: [{ key: "hiragana:つき:", source: "saved", addedAt: 2, question: q2 }],
+    })
+
+    let mode: "replace" | "clear" | "idle" = "replace"
+    const onEarlyDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReviewDeckChangeDetail | string>).detail
+      if (!detail || typeof detail !== "object" || detail.kind !== "words") return
+      if (mode === "replace") {
+        mode = "idle"
+        localStorage.setItem(reviewDeckKey("words"), replacementRaw)
+        window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: "words" }))
+      } else if (mode === "clear") {
+        mode = "idle"
+        localStorage.removeItem(reviewDeckKey("words"))
+        window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: "words" }))
+      }
+    }
+
+    // Register BEFORE mounting useReviewDeck so this listener runs before store.onCustom
+    window.addEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
+    try {
+      const { result } = renderHook(() => useReviewDeck("words"))
+
+      // 1. Earlier listener replaces storage with q2 and dispatches a simple event during save(q1)
+      act(() => {
+        expect(result.current.save(q1, "saved").persisted).toBe(true)
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:つき:"])
+      expect(readReviewDeck("words").map((item) => item.key)).toEqual(["hiragana:つき:"])
+
+      // 2. Reset to empty, then earlier listener removes storage (matching pre-save empty snapshot)
+      // and dispatches a simple event during save(q1)
+      act(() => {
+        expect(result.current.clear().persisted).toBe(true)
+      })
+      expect(result.current.count).toBe(0)
+
+      mode = "clear"
+      act(() => {
+        expect(result.current.save(q1, "saved").persisted).toBe(true)
+      })
+      expect(result.current.count).toBe(0)
+      expect(result.current.items).toEqual([])
+      expect(readReviewDeck("words")).toEqual([])
+    } finally {
+      window.removeEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
+    }
+  })
 })

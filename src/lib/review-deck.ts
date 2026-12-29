@@ -256,10 +256,19 @@ export function getActiveReviewDeckDispatch(event: Event): ActiveReviewDeckDispa
   return activeDeckChangeDispatches.get(event)
 }
 
+export function invalidateActiveReviewDeckDispatches(kind: ReviewDeckKind): void {
+  for (const [event, active] of activeDeckChangeDispatches) {
+    if (active.kind === kind) {
+      activeDeckChangeDispatches.delete(event)
+    }
+  }
+}
+
 function notifyDeckChange<Kind extends ReviewDeckKind>(detail: ReviewDeckChangeDetail<Kind>) {
   if (typeof window === "undefined") return
   try {
     const event = new CustomEvent<ReviewDeckChangeDetail<Kind>>(REVIEW_DECK_EVENT, { detail })
+    invalidateActiveReviewDeckDispatches(detail.kind)
     activeDeckChangeDispatches.set(event, Object.freeze({ kind: detail.kind, raw: detail.raw }))
     try {
       window.dispatchEvent(event)

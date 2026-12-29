@@ -5,6 +5,7 @@ import {
   clearReviewDeck,
   cloneReviewDeckItems,
   getActiveReviewDeckDispatch,
+  invalidateActiveReviewDeckDispatches,
   parseReviewDeck,
   readCachedReviewDeck,
   removeReviewItem,
@@ -98,6 +99,7 @@ function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>):
   if (typeof window === "undefined") {
     return emptyDeckSnapshot(store.kind)
   }
+  invalidateActiveReviewDeckDispatches(store.kind)
   let raw: string | null = null
   try {
     raw = window.localStorage.getItem(store.storageKey)
