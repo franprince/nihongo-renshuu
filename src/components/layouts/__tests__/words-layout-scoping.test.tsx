@@ -191,8 +191,10 @@ describe("RootLayout and WordsLayout scoping", () => {
 
     for (const file of [
       "src/components/game/home-review-deck-card.tsx",
+      "src/components/game/lazy-review-deck-manager.tsx",
       "src/components/game/practice-page-shell.tsx",
       "src/components/words/words-practice-client.tsx",
+      "src/features/reader/components/StudyBridgeBar.tsx",
     ]) {
       for (const specifier of parseStaticValueImports(file)) {
         expect(specifier).not.toContain("review-deck-manager-dialog")

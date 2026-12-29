@@ -184,9 +184,21 @@ describe('LanguagePicker accessibility and focus', () => {
     expect(input).not.toHaveAttribute('aria-activedescendant')
 
     await user.click(input)
-    expect(screen.queryByRole('listbox')).toBeNull()
-    expect(input).not.toHaveAttribute('aria-controls')
+    const defaultListbox = screen.getByRole('listbox', { name: 'Translation languages' })
+    expect(input).toHaveAttribute('aria-expanded', 'true')
+    expect(input).toHaveAttribute('aria-controls', defaultListbox.id)
+    expect(input).toHaveAttribute('aria-activedescendant', `${defaultListbox.id}-0`)
+    expect(screen.getAllByRole('option')).toHaveLength(3)
 
+    // Typing an unmatched query keeps the dropdown open with an empty-state message and clears listbox ARIA references.
+    await user.type(input, 'zzz')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByText('No matching languages')).toBeInTheDocument()
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+    expect(input).not.toHaveAttribute('aria-controls')
+    expect(input).not.toHaveAttribute('aria-activedescendant')
+
+    await user.clear(input)
     await user.type(input, 'fr')
     const listbox = screen.getByRole('listbox', { name: 'Translation languages' })
     expect(input).toHaveAttribute('aria-expanded', 'true')

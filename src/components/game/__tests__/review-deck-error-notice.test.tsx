@@ -211,6 +211,19 @@ describe("ReviewDeckErrorNotice focus restoration", () => {
       expect(document.activeElement === screen.getByRole("button", { name: "Close dialog" })).toBe(true)
     })
   })
+
+  it("renders Retry and Dismiss buttons with 44px minimum touch target classes", () => {
+    render(
+      <I18nProvider initialLang="en">
+        <ReviewDeckErrorNotice error="quota" onDismiss={() => {}} onRetry={() => {}} />
+      </I18nProvider>,
+    )
+
+    const retryBtn = screen.getByRole("button", { name: "Retry" })
+    const dismissBtn = screen.getByRole("button", { name: "Dismiss storage warning" })
+    expect(retryBtn).toHaveClass("min-h-11")
+    expect(dismissBtn).toHaveClass("size-11")
+  })
 })
 
 describe("ReviewDeckBanner error notice dismiss focus handoff", () => {

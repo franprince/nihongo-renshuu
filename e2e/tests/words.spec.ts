@@ -156,7 +156,7 @@ test('settings cancel and unchanged Apply preserve the question; Custom has load
     await dialog.getByRole('button', { name: 'Select all', exact: true }).click()
     await expect(dialog.getByRole('button', { name: 'Save Settings', exact: true })).toBeEnabled()
     // Center the scaled button away from the scroll panel's clipped edge.
-    const hiraganaAButton = dialog.getByRole('button', { name: 'Hiragana · a (あ / い / う / え / お)', exact: true })
+    const hiraganaAButton = dialog.getByRole('button', { name: 'あ a', exact: true })
     await hiraganaAButton.evaluate(button => {
         button.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
     })
@@ -166,4 +166,36 @@ test('settings cancel and unchanged Apply preserve the question; Custom has load
     await expect(input).toBeEditable()
     await expect(input).toHaveValue('')
     await expect(page.getByTestId('question-display')).not.toBeEmpty()
+})
+
+test('Custom mode kana descriptions do not overflow the dialog or hide its header when scrolling to the last tile', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await mockWordset(page)
+    await page.goto('/words')
+    await page.getByTestId('settings-trigger').filter({ visible: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Practice Settings', exact: true })
+    await dialog.getByRole('radio', { name: /Custom/ }).click()
+
+    const lastTile = dialog.locator('button[aria-pressed]').last()
+    await expect(lastTile).toBeVisible()
+
+    const initialMetrics = await dialog.evaluate(el => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+    }))
+    expect(initialMetrics.scrollHeight).toBeLessThanOrEqual(initialMetrics.clientHeight)
+
+    await lastTile.scrollIntoViewIfNeeded()
+    await expect(lastTile).toBeInViewport()
+
+    const afterScrollMetrics = await dialog.evaluate(el => ({
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+    }))
+    expect(afterScrollMetrics.scrollHeight).toBeLessThanOrEqual(afterScrollMetrics.clientHeight)
+    expect(afterScrollMetrics.scrollTop).toBe(0)
+
+    const header = dialog.locator('header').first()
+    await expect(header).toBeInViewport({ ratio: 0.99 })
 })
