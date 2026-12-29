@@ -474,6 +474,74 @@ describe("review-deck storage", () => {
       parseSpy.mockRestore()
     }
   })
+
+  it("aborts mutations and preserves the stored deck when storage reads fail while writes still work", () => {
+    const q1 = wordQuestion("としょかん", "toshokan", "図書館")
+    const q2 = wordQuestion("つき", "tsuki", "月")
+    const q3 = wordQuestion("みず", "mizu", "水")
+
+    expect(saveReviewItem("words", q1, "saved", 100).persisted).toBe(true)
+    expect(saveReviewItem("words", q2, "missed", 200).persisted).toBe(true)
+    const initialRaw = localStorage.getItem(reviewDeckKey("words"))
+    expect(initialRaw).not.toBeNull()
+
+    let events = 0
+    const onDeckChange = () => {
+      events++
+    }
+    window.addEventListener(REVIEW_DECK_EVENT, onDeckChange)
+
+    const setSpy = spyOn(Storage.prototype, "setItem")
+    const getMock = mockLocalStorageGetItem(() => {
+      const err = new Error("read blocked")
+      err.name = "SecurityError"
+      throw err
+    })
+    try {
+      const toggleExisting = toggleReviewItem("words", q1, "saved", 300)
+      expect(toggleExisting).toEqual({
+        saved: false,
+        items: [],
+        persisted: false,
+        error: "unavailable",
+      })
+
+      const toggleNew = toggleReviewItem("words", q3, "saved", 301)
+      expect(toggleNew).toEqual({
+        saved: false,
+        items: [],
+        persisted: false,
+        error: "unavailable",
+      })
+
+      const saveNew = saveReviewItem("words", q3, "saved", 302)
+      expect(saveNew).toEqual({
+        items: [],
+        persisted: false,
+        error: "unavailable",
+      })
+
+      const removeExisting = removeReviewItem("words", q1)
+      expect(removeExisting).toEqual({
+        items: [],
+        persisted: false,
+        error: "unavailable",
+      })
+
+      expect(setSpy).toHaveBeenCalledTimes(0)
+      expect(events).toBe(0)
+    } finally {
+      getMock.restore()
+      setSpy.mockRestore()
+      window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
+    }
+
+    expect(localStorage.getItem(reviewDeckKey("words"))).toBe(initialRaw)
+    expect(readReviewDeck("words").map((item) => item.key)).toEqual([
+      "hiragana:つき:月",
+      "hiragana:としょかん:図書館",
+    ])
+  })
 })
 
 describe("analyzer review item builders", () => {
