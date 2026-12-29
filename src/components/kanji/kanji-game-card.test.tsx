@@ -264,11 +264,25 @@ describe("KanjiGameCard", () => {
       expect(inlineLive()).toHaveLength(0)
       expect(polite()).toContain("Loading...")
 
+      const loadingCard = container.querySelector('[data-practice-status="loading"]') as HTMLElement
+      expect(loadingCard).not.toBeNull()
+      expect(loadingCard).toHaveClass("ink-card")
+      expect(loadingCard).toHaveAttribute("aria-busy", "true")
+      const loadingText = screen.getByText("Loading...", { selector: "p" })
+      expect(loadingText).toHaveClass("motion-safe:animate-pulse")
+      expect(loadingText.className.split(/\s+/)).not.toContain("animate-pulse")
+
       await act(async () => {
         rejectFirst?.(new Error("kanji fetch failed"))
       })
 
       const retryButton = await screen.findByRole("button", { name: "Try again" })
+      const errorCard = container.querySelector('[data-practice-status="error"]') as HTMLElement
+      expect(errorCard).not.toBeNull()
+      expect(errorCard).toHaveClass("ink-card")
+      expect(errorCard).not.toHaveAttribute("aria-busy")
+      expect(retryButton).toHaveAttribute("data-slot", "button")
+      expect(retryButton).toHaveClass("min-h-11")
       expect(retryButton.closest('[role="alert"]')).toBeNull()
       expect(retryButton.closest('[role="status"]')).toBeNull()
       expect(inlineLive()).toHaveLength(0)

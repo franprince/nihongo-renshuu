@@ -128,5 +128,8 @@
   "reader.spotify.invalid.tryExample": "Probar canción de ejemplo",
   "reader.englishEmpty.title": "Sin resultados en el diccionario en inglés",
   "reader.englishEmpty.description": "La búsqueda del diccionario solo busca significados en inglés (JMdict). Prueba con una palabra o frase en inglés, o traduce este texto en DeepL.",
-  "reader.englishEmpty.tryExample": "Probar ejemplo en inglés"
+  "reader.englishEmpty.tryExample": "Probar ejemplo en inglés",
+  "reader.englishEmpty.lockedTitle": "El modo Inglés está activo",
+  "reader.englishEmpty.lockedDescription": "El modo Inglés solo busca significados en inglés (JMdict). Cambia al modo Automático para analizar este texto sin perder lo que escribiste.",
+  "reader.englishEmpty.switchToAuto": "Cambiar a Automático"
 }

@@ -30,13 +30,15 @@ const ui = <StrictMode><AppRouterContext value={router}><SearchParamsContext val
 const clientOnlyUi = <StrictMode><AppRouterContext value={router}><SearchParamsContext value={new URLSearchParams()}><ThemeProvider><I18nProvider initialLang="en"><LiveAnnouncerProvider><WordsPracticeClient /></LiveAnnouncerProvider></I18nProvider></ThemeProvider></SearchParamsContext></AppRouterContext></StrictMode>
 
 describe("Words filter initialization", () => {
-    it("mounts GameCard immediately with server-provided character groups without calling getCharacterGroups", () => {
+    it("mounts GameCard immediately with server-provided character groups without calling getCharacterGroups", async () => {
         const load = spyOn(shared, "getCharacterGroups")
         const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
         const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
         try {
             const { container, unmount } = render(ui)
             expect(load).not.toHaveBeenCalled()
+            expect(getWord).toHaveBeenCalled()
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
             expect(container.querySelector('[aria-busy="true"]')).toBeNull()
             unmount()
         } finally {
@@ -193,12 +195,23 @@ describe("Words load error recovery", () => {
             expect(
                 Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="status"]')).map((el) => el.textContent),
             ).toContain("Loading...")
+            const loadingCard = rendered.container.querySelector('[data-practice-status="loading"]') as HTMLElement
+            expect(loadingCard).not.toBeNull()
+            expect(loadingCard).toHaveClass("ink-card")
+            expect(loadingCard).toHaveAttribute("aria-busy", "true")
+            expect(screen.getByText("Loading...", { selector: "p" })).toHaveClass("motion-safe:animate-pulse")
 
             await act(async () => {
                 rejectGroups?.(new Error("groups failed"))
             })
 
             const retryButton = await screen.findByRole("button", { name: "Try again" })
+            const errorCard = rendered.container.querySelector('[data-practice-status="error"]') as HTMLElement
+            expect(errorCard).not.toBeNull()
+            expect(errorCard).toHaveClass("ink-card")
+            expect(errorCard).not.toHaveAttribute("aria-busy")
+            expect(retryButton).toHaveAttribute("data-slot", "button")
+            expect(retryButton).toHaveClass("min-h-11")
             expect(retryButton.closest('[role="alert"]')).toBeNull()
             expect(inlineLive()).toHaveLength(0)
             expect(
