@@ -1,7 +1,6 @@
 import {
   isBoolean,
   isPlainObject,
-  isStringArray,
   isStringRecord,
   readJson,
   removeKey,
@@ -9,6 +8,28 @@ import {
 } from '@/lib/safe-storage'
 import type { LanguageChoice } from '../components/LanguagePicker'
 import type { DisplayOptions } from '../components/SentenceView'
+import { VALID_MODES, type Mode } from './url-sync'
+
+export type ExplicitMode = Exclude<Mode, 'auto'>
+
+export interface ReaderHistoryEntry {
+  text: string
+  mode?: ExplicitMode
+}
+
+export type StoredReaderHistoryItem = string | { text: string; mode?: Mode }
+
+export function toHistoryEntry(text: string, mode: Mode = 'auto'): ReaderHistoryEntry {
+  return mode === 'auto' ? { text } : { text, mode }
+}
+
+export function serializeReaderHistoryItem(entry: ReaderHistoryEntry): StoredReaderHistoryItem {
+  return entry.mode ? { text: entry.text, mode: entry.mode } : entry.text
+}
+
+export function writeReaderHistory(entries: ReaderHistoryEntry[]): void {
+  writeJson(READER_STORAGE_KEYS.history, entries.map(serializeReaderHistoryItem))
+}
 
 export const READER_STORAGE_KEYS = {
   display: 'reader-display',
@@ -20,11 +41,23 @@ export const READER_STORAGE_KEYS = {
 } as const
 
 export const DEFAULT_DISPLAY_OPTIONS: DisplayOptions = { furigana: true, romaji: true }
-export const DEFAULT_HISTORY: string[] = []
+export const DEFAULT_HISTORY: ReaderHistoryEntry[] = []
 export const DEFAULT_LANGUAGE_CHOICE: LanguageChoice = { mode: 'auto' }
 export const DEFAULT_KANJI_OPEN = true
 export const DEFAULT_IME = false
 export const DEFAULT_IME_PICKS: Record<string, string> = {}
+
+function isValidMode(value: unknown): value is Mode {
+  return typeof value === 'string' && VALID_MODES.includes(value as Mode)
+}
+
+function normalizeReaderHistoryItem(item: unknown): ReaderHistoryEntry | undefined {
+  if (typeof item === 'string') return { text: item }
+  if (!isPlainObject(item) || typeof item.text !== 'string') return undefined
+  if (item.mode === undefined) return { text: item.text }
+  if (!isValidMode(item.mode)) return undefined
+  return toHistoryEntry(item.text, item.mode)
+}
 
 export function isDisplayOptions(value: unknown): value is DisplayOptions {
   return (
@@ -34,8 +67,8 @@ export function isDisplayOptions(value: unknown): value is DisplayOptions {
   )
 }
 
-export function isReaderHistory(value: unknown): value is string[] {
-  return isStringArray(value)
+export function isReaderHistory(value: unknown): value is StoredReaderHistoryItem[] {
+  return Array.isArray(value) && value.every((item) => normalizeReaderHistoryItem(item) !== undefined)
 }
 
 export function isLanguageChoice(value: unknown): value is LanguageChoice {
@@ -63,8 +96,14 @@ function readSanitized<T>(key: string, fallback: T, sanitize: (value: unknown) =
   return clean
 }
 
-function sanitizeReaderHistory(value: unknown): string[] | undefined {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined
+export function sanitizeReaderHistory(value: unknown): ReaderHistoryEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const clean: ReaderHistoryEntry[] = []
+  for (const item of value) {
+    const normalized = normalizeReaderHistoryItem(item)
+    if (normalized !== undefined) clean.push(normalized)
+  }
+  return clean
 }
 
 function sanitizeImePicks(value: unknown): Record<string, string> | undefined {
@@ -81,8 +120,27 @@ export function readDisplayOptions(): DisplayOptions {
   )
 }
 
-export function readReaderHistory(): string[] {
-  return readSanitized(READER_STORAGE_KEYS.history, [...DEFAULT_HISTORY], sanitizeReaderHistory)
+export function readReaderHistory(): ReaderHistoryEntry[] {
+  const parsed = readJson<unknown>(READER_STORAGE_KEYS.history, undefined, isAnyJson, { removeOnInvalid: true })
+  if (parsed === undefined) return [...DEFAULT_HISTORY]
+  if (!Array.isArray(parsed)) {
+    removeKey(READER_STORAGE_KEYS.history)
+    return [...DEFAULT_HISTORY]
+  }
+  const validRaw: StoredReaderHistoryItem[] = []
+  const clean: ReaderHistoryEntry[] = []
+  for (const item of parsed) {
+    const normalized = normalizeReaderHistoryItem(item)
+    if (normalized !== undefined) {
+      validRaw.push(item as StoredReaderHistoryItem)
+      clean.push(normalized)
+    }
+  }
+  // Only rewrite storage when invalid entries were stripped, preserving existing string entries as strings.
+  if (validRaw.length !== parsed.length) {
+    writeJson(READER_STORAGE_KEYS.history, validRaw)
+  }
+  return clean
 }
 
 export function readLanguageChoice(): LanguageChoice {
