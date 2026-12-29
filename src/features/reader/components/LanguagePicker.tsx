@@ -1,5 +1,6 @@
 import { Languages } from 'lucide-react'
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useAnnounceStatus } from '@/components/ui/live-region'
 import type { Language as AppLanguage } from '@/lib/i18n'
 import { useReaderI18n as useI18n } from '../i18n'
 import { ENGLISH, filterIndexedLanguages, indexLanguages, nativeName, type Language } from '../lib/languages'
@@ -65,6 +66,9 @@ export const LanguagePicker = memo(function LanguagePicker({
   }, [editing, trimmedQuery, languages, indexedLanguages])
   const hasResults = results.length > 0
   const showEmpty = editing && !hasResults && trimmedQuery.length > 0
+  useAnnounceStatus(
+    showEmpty ? { key: `empty:${lang}`, message: t('reader.language.noMatches'), politeness: 'polite' } : null,
+  )
   const isOpen = hasResults || showEmpty
   const activeIndex = hasResults ? Math.min(active, results.length - 1) : -1
   const autoTarget = defaultTargetForLocale(lang, detected)
