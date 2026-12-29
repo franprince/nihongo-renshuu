@@ -1,3 +1,30 @@
+# [3.34.0](https://github.com/franprince/nihongo-renshuu/compare/v3.33.0...v3.34.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **a11y:** reuse ScrollCueContainer in PracticeSettingsDialog ([#443](https://github.com/franprince/nihongo-renshuu/issues/443)) ([989bea5](https://github.com/franprince/nihongo-renshuu/commit/989bea5025ed0684e135d8c3ce1a7b9f0b2d1b97))
+* **a11y:** use native button text with aria-describedby for kana tiles and Spotify actions ([#436](https://github.com/franprince/nihongo-renshuu/issues/436)) ([4b363e9](https://github.com/franprince/nihongo-renshuu/commit/4b363e93dcccbec61c50191b14116f32d659af84))
+* clean up review deck completion UI in kanji and words practice ([#425](https://github.com/franprince/nihongo-renshuu/issues/425)) ([7e899c7](https://github.com/franprince/nihongo-renshuu/commit/7e899c7f39ccecff4784a625b31167453027376a))
+* **reader:** collapse empty desktop kanji column and gate hint arrow ([#432](https://github.com/franprince/nihongo-renshuu/issues/432)) ([101239e](https://github.com/franprince/nihongo-renshuu/commit/101239ee36671997a6cee59ffa1d3263999e97d5))
+* **reader:** deduplicate anchor pairs and precompute crossings in alignSpans ([#438](https://github.com/franprince/nihongo-renshuu/issues/438)) ([3beddce](https://github.com/franprince/nihongo-renshuu/commit/3beddce6291844e1effa8b84a0abb1ec62393ced))
+* **reader:** improve inline LanguagePicker focus list, empty state, and mobile alignment ([#433](https://github.com/franprince/nihongo-renshuu/issues/433)) ([2553f2d](https://github.com/franprince/nihongo-renshuu/commit/2553f2d10b79483387d092bc56317406ac4793ce))
+* **reader:** turn off Kana IME in English and Romaji modes ([#435](https://github.com/franprince/nihongo-renshuu/issues/435)) ([b8aba6f](https://github.com/franprince/nihongo-renshuu/commit/b8aba6f58b525a56caa5ba9af97db00724fd5775))
+* **words:** gate mobile wordset prompt on active demand and preserve prior mode ([#442](https://github.com/franprince/nihongo-renshuu/issues/442)) ([e51a88a](https://github.com/franprince/nihongo-renshuu/commit/e51a88a6a67f9dea15e2daf7538a2f09a5909a63))
+* **words:** use vocabulary validation for review answers in characters mode ([#440](https://github.com/franprince/nihongo-renshuu/issues/440)) ([9f3f421](https://github.com/franprince/nihongo-renshuu/commit/9f3f4213fb01b4fec28a140077a6216b4ea0074c))
+
+
+### Features
+
+* **reader:** store explicit input mode in recent history entries ([#446](https://github.com/franprince/nihongo-renshuu/issues/446)) ([0808cbf](https://github.com/franprince/nihongo-renshuu/commit/0808cbf2501c410f32fb55ddc1894af755754cfe))
+* **review-deck:** align dialog visual chrome, scroll cue, 44px touch targets, and Reader footer spacing ([#427](https://github.com/franprince/nihongo-renshuu/issues/427)) ([f549c43](https://github.com/franprince/nihongo-renshuu/commit/f549c4308f16a424da5b0915fac73a2c68fb30cd))
+* **session:** show final question feedback before opening session summary ([#430](https://github.com/franprince/nihongo-renshuu/issues/430)) ([c483eb3](https://github.com/franprince/nihongo-renshuu/commit/c483eb3c817909d3fb5f726489f22114404ea678))
+
+
+### Performance Improvements
+
+* **reader:** use incremental crossing counts and indexed cut checks in alignSpans ([#419](https://github.com/franprince/nihongo-renshuu/issues/419)) ([573efe1](https://github.com/franprince/nihongo-renshuu/commit/573efe1b08919c734069d0f0e82af808d3b0c6c9))
+
 # [3.33.0](https://github.com/franprince/nihongo-renshuu/compare/v3.32.2...v3.33.0) (2026-12-26)
 
 
