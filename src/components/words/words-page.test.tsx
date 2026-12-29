@@ -37,6 +37,7 @@ describe("Words filter initialization", () => {
         try {
             const { container, unmount } = render(ui)
             expect(load).not.toHaveBeenCalled()
+            expect(getWord).toHaveBeenCalled()
             expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
             expect(container.querySelector('[aria-busy="true"]')).toBeNull()
             unmount()
