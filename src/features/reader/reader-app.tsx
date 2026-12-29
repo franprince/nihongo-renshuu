@@ -1566,8 +1566,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   data-testid="kanji-panel-scroll-cue"
                   scrollClassName="px-5 pb-5"
                 >
-                  {/* Keyed so a newly picked kanji fades in, which ties the click in a word card to this panel. */}
-                  <div key={panelKanji} className="animate-in fade-in slide-in-from-right-2 duration-300">
+                  <div className="animate-in fade-in slide-in-from-right-2 duration-300">
                     <KanjiDetails
                       char={panelKanji}
                       dictVersion={dictVersion}
@@ -1597,7 +1596,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               <X className="size-4" />
             </IconButton>
           </div>
-          <div key={shownKanji} className="animate-in fade-in duration-300">
+          <div className="animate-in fade-in duration-300">
             <KanjiDetails
               char={shownKanji}
               dictVersion={dictVersion}
