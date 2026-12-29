@@ -65,15 +65,30 @@ function propertyNameText(name: ts.PropertyName): string | undefined {
   return undefined
 }
 
+function removeBindingName(name: ts.BindingName, target: Map<string, ts.Expression>): void {
+  if (ts.isIdentifier(name)) {
+    target.delete(name.text)
+  } else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+    for (const el of name.elements) {
+      if (ts.isBindingElement(el)) {
+        removeBindingName(el.name, target)
+      }
+    }
+  }
+}
+
 function collectDirectConstBindings(
   statements: ts.NodeArray<ts.Statement>,
   target: Map<string, ts.Expression>,
 ): void {
   for (const stmt of statements) {
-    if (ts.isVariableStatement(stmt) && (stmt.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+    if (ts.isVariableStatement(stmt)) {
+      const isConst = (stmt.declarationList.flags & ts.NodeFlags.Const) !== 0
       for (const decl of stmt.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name) && decl.initializer) {
+        if (isConst && ts.isIdentifier(decl.name) && decl.initializer) {
           target.set(decl.name.text, decl.initializer)
+        } else {
+          removeBindingName(decl.name, target)
         }
       }
     }
@@ -84,21 +99,145 @@ function removeShadowedParamBindings(
   params: ts.NodeArray<ts.ParameterDeclaration>,
   target: Map<string, ts.Expression>,
 ): void {
-  const removeBindingName = (name: ts.BindingName) => {
-    if (ts.isIdentifier(name)) {
-      target.delete(name.text)
-    } else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
-      for (const el of name.elements) {
-        if (ts.isBindingElement(el)) {
-          removeBindingName(el.name)
-        }
-      }
-    }
+  for (const param of params) {
+    removeBindingName(param.name, target)
+  }
+}
+
+function isDeterministicValueExpr(
+  expr: ts.Expression,
+  bindings: ReadonlyMap<string, ts.Expression>,
+  seen = new Set<string>(),
+): boolean {
+  const unwrapped = unwrapExpression(expr)
+
+  if (
+    ts.isNumericLiteral(unwrapped) ||
+    ts.isBigIntLiteral(unwrapped) ||
+    ts.isStringLiteralLike(unwrapped) ||
+    unwrapped.kind === ts.SyntaxKind.TrueKeyword ||
+    unwrapped.kind === ts.SyntaxKind.FalseKeyword
+  ) {
+    return true
   }
 
-  for (const param of params) {
-    removeBindingName(param.name)
+  if (ts.isTemplateExpression(unwrapped)) {
+    return unwrapped.templateSpans.every((span) => isDeterministicValueExpr(span.expression, bindings, seen))
   }
+
+  if (ts.isPrefixUnaryExpression(unwrapped)) {
+    const allowed =
+      unwrapped.operator === ts.SyntaxKind.PlusToken ||
+      unwrapped.operator === ts.SyntaxKind.MinusToken ||
+      unwrapped.operator === ts.SyntaxKind.ExclamationToken ||
+      unwrapped.operator === ts.SyntaxKind.TildeToken
+    return allowed && isDeterministicValueExpr(unwrapped.operand, bindings, seen)
+  }
+
+  if (ts.isBinaryExpression(unwrapped)) {
+    if (
+      unwrapped.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      unwrapped.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      return false
+    }
+    return (
+      isDeterministicValueExpr(unwrapped.left, bindings, seen) &&
+      isDeterministicValueExpr(unwrapped.right, bindings, seen)
+    )
+  }
+
+  if (ts.isConditionalExpression(unwrapped)) {
+    return (
+      isDeterministicValueExpr(unwrapped.condition, bindings, seen) &&
+      isDeterministicValueExpr(unwrapped.whenTrue, bindings, seen) &&
+      isDeterministicValueExpr(unwrapped.whenFalse, bindings, seen)
+    )
+  }
+
+  if (ts.isArrayLiteralExpression(unwrapped)) {
+    return analyzeDeterministicArrayExpr(unwrapped, bindings, seen).deterministic
+  }
+
+  if (ts.isObjectLiteralExpression(unwrapped)) {
+    return unwrapped.properties.every((prop) => {
+      if (ts.isPropertyAssignment(prop)) {
+        if (ts.isComputedPropertyName(prop.name) && !isDeterministicValueExpr(prop.name.expression, bindings, seen)) {
+          return false
+        }
+        return isDeterministicValueExpr(prop.initializer, bindings, seen)
+      }
+      if (ts.isShorthandPropertyAssignment(prop)) {
+        return isDeterministicValueExpr(prop.name, bindings, seen)
+      }
+      if (ts.isSpreadAssignment(prop)) {
+        return isDeterministicValueExpr(prop.expression, bindings, seen)
+      }
+      return false
+    })
+  }
+
+  if (ts.isPropertyAccessExpression(unwrapped)) {
+    return isDeterministicValueExpr(unwrapped.expression, bindings, seen)
+  }
+
+  if (ts.isElementAccessExpression(unwrapped)) {
+    return (
+      isDeterministicValueExpr(unwrapped.expression, bindings, seen) &&
+      isDeterministicValueExpr(unwrapped.argumentExpression, bindings, seen)
+    )
+  }
+
+  if (ts.isIdentifier(unwrapped)) {
+    if (seen.has(unwrapped.text)) return false
+    const bound = bindings.get(unwrapped.text)
+    if (!bound) return false
+    const nextSeen = new Set(seen)
+    nextSeen.add(unwrapped.text)
+    return isDeterministicValueExpr(bound, bindings, nextSeen)
+  }
+
+  return false
+}
+
+function analyzeDeterministicArrayExpr(
+  expr: ts.Expression,
+  bindings: ReadonlyMap<string, ts.Expression>,
+  seen = new Set<string>(),
+): { deterministic: boolean; nonEmpty: boolean } {
+  const unwrapped = unwrapExpression(expr)
+  if (ts.isArrayLiteralExpression(unwrapped)) {
+    let nonEmpty = false
+    for (const el of unwrapped.elements) {
+      if (ts.isOmittedExpression(el)) {
+        return { deterministic: false, nonEmpty: false }
+      }
+      if (ts.isSpreadElement(el)) {
+        const spread = analyzeDeterministicArrayExpr(el.expression, bindings, seen)
+        if (!spread.deterministic) {
+          return { deterministic: false, nonEmpty: false }
+        }
+        if (spread.nonEmpty) {
+          nonEmpty = true
+        }
+      } else {
+        if (!isDeterministicValueExpr(el, bindings, seen)) {
+          return { deterministic: false, nonEmpty: false }
+        }
+        nonEmpty = true
+      }
+    }
+    return { deterministic: true, nonEmpty }
+  }
+  if (ts.isIdentifier(unwrapped)) {
+    if (seen.has(unwrapped.text)) return { deterministic: false, nonEmpty: false }
+    const bound = bindings.get(unwrapped.text)
+    if (!bound) return { deterministic: false, nonEmpty: false }
+    const nextSeen = new Set(seen)
+    nextSeen.add(unwrapped.text)
+    return analyzeDeterministicArrayExpr(bound, bindings, nextSeen)
+  }
+  return { deterministic: false, nonEmpty: false }
 }
 
 function isDeterministicQuestionListExpr(
@@ -106,23 +245,8 @@ function isDeterministicQuestionListExpr(
   bindings: ReadonlyMap<string, ts.Expression>,
   seen = new Set<string>(),
 ): boolean {
-  const unwrapped = unwrapExpression(expr)
-  if (ts.isArrayLiteralExpression(unwrapped)) {
-    return unwrapped.elements.some((el) =>
-      ts.isSpreadElement(el)
-        ? isDeterministicQuestionListExpr(el.expression, bindings, seen)
-        : !ts.isOmittedExpression(el),
-    )
-  }
-  if (ts.isIdentifier(unwrapped)) {
-    if (seen.has(unwrapped.text)) return false
-    const bound = bindings.get(unwrapped.text)
-    if (!bound) return false
-    const nextSeen = new Set(seen)
-    nextSeen.add(unwrapped.text)
-    return isDeterministicQuestionListExpr(bound, bindings, nextSeen)
-  }
-  return false
+  const result = analyzeDeterministicArrayExpr(expr, bindings, seen)
+  return result.deterministic && result.nonEmpty
 }
 
 function getSpreadReviewQuestionsStatus(
@@ -658,6 +782,12 @@ describe("Deterministic game-card test static guard", () => {
           expect(within(sheet).queryByText("78")).toBeNull()
         })
         it("Date: spread object containing provably non-empty reviewQuestions", () => {
+          const aprilMonth = {
+            display: "April",
+            answer: "しがつ",
+            romaji: "shigatsu",
+            kanji: "四月",
+          }
           const deterministicProps = {
             sessionId: 1,
             onSessionEvent: mock(),
@@ -708,6 +838,93 @@ describe("Deterministic game-card test static guard", () => {
 
     expect(result).toHaveLength(3)
     expect(result.every((d) => d.code === "random-question-global-answer-exclusion")).toBe(true)
+  })
+
+  test("fails when spread session props include a random question in reviewQuestions with global exclusion, and passes with a fixed question", () => {
+    const withRandomQuestionAndGlobalExclusion = analyzeDeterministicGameCardTests({
+      "src/components/game/primitives/__tests__/skipped-feedback.test.tsx": `
+        it("Numbers: spread sessionProps with Math.random() reviewQuestions and global exclusion", () => {
+          render(
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                  reviewQuestions={[Math.floor(Math.random() * 10) + 1]}
+                />
+              )}
+            </SingleQuestionSession>,
+          )
+          expect(screen.queryByText("78")).toBeNull()
+        })
+        it("Numbers: spread sessionProps with helper-generated random question bound to const", () => {
+          const randomQuestion = generateRandomNumber("easy")
+          const sessionProps = { sessionId: 1, onSessionEvent: mock(), reviewQuestions: [randomQuestion] }
+          render(
+            <NumberGameCard
+              difficulty="easy"
+              mode="kanjiToArabic"
+              {...sessionProps}
+            />,
+          )
+          expect(screen.queryByText("78")).not.toBeInTheDocument()
+        })
+        it("Numbers: mixed fixed and random reviewQuestions with spread sessionProps", () => {
+          render(
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                  reviewQuestions={[7, Math.floor(Math.random() * 10)]}
+                />
+              )}
+            </SingleQuestionSession>,
+          )
+          expect(screen.queryByText("78")).toBeNull()
+        })
+      `,
+    })
+
+    expect(withRandomQuestionAndGlobalExclusion).toHaveLength(3)
+    expect(withRandomQuestionAndGlobalExclusion.every((d) => d.code === "random-question-global-answer-exclusion")).toBe(true)
+    expect(withRandomQuestionAndGlobalExclusion.every((d) => d.card === "NumberGameCard")).toBe(true)
+
+    const withFixedQuestionAndGlobalExclusion = analyzeDeterministicGameCardTests({
+      "src/components/game/primitives/__tests__/skipped-feedback.test.tsx": `
+        it("Numbers: spread sessionProps with fixed numeric reviewQuestions and global exclusion", () => {
+          render(
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                  reviewQuestions={[7]}
+                />
+              )}
+            </SingleQuestionSession>,
+          )
+          expect(screen.queryByText("78")).toBeNull()
+        })
+        it("Numbers: spread sessionProps with fixed const question and global exclusion", () => {
+          const fixedQuestion = 7
+          const sessionProps = { sessionId: 1, onSessionEvent: mock(), reviewQuestions: [fixedQuestion] }
+          render(
+            <NumberGameCard
+              difficulty="easy"
+              mode="kanjiToArabic"
+              {...sessionProps}
+            />,
+          )
+          expect(screen.queryByText("78")).not.toBeInTheDocument()
+        })
+      `,
+    })
+
+    expect(withFixedQuestionAndGlobalExclusion).toEqual([])
   })
 
   test("passes when random-question cards only check non-answer UI chrome or status labels", () => {
