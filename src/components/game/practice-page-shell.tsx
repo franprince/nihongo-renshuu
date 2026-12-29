@@ -115,7 +115,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); session.resetSession(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={() => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); session.resetSession("infinite") }}
+          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); session.resetSession("infinite") }}
         />
       : renderGameCard(cardSessionProps, settings)}
   </GamePageLayout>

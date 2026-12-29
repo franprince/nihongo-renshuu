@@ -20,6 +20,7 @@ import { saveReviewItem } from "@/lib/review-deck"
 import { practiceKey } from "@/lib/practice-preferences"
 import * as shared from "@/lib/japanese/shared"
 import * as words from "@/lib/japanese/words"
+import { ConsentRequired, wordsetAcquisition } from "@/lib/japanese/wordsets"
 import type { CharacterGroup } from "@/types/japanese"
 import { fixtureManifest } from "@/test/wordset-fixture"
 
@@ -829,6 +830,493 @@ describe("Words review deck source filtering", () => {
         } finally {
             unmount?.()
             document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("cleans up review completion UI on /words in saved infinite and session modes", async () => {
+        localStorage.clear()
+        const savedWord = { kana: "わたし", romaji: "watashi", type: "hiragana" as const, groups: [] }
+        const missedWord = { kana: "ぎゅう", romaji: "gyuu", type: "hiragana" as const, groups: [] }
+        localStorage.setItem(
+            "practice-settings-words-v1",
+            JSON.stringify({ version: 1, mode: "hiragana", gameType: "words", playMode: "infinite", targetCount: 10, filter: null }),
+        )
+        saveReviewItem("words", { word: savedWord, options: null }, "saved", 1)
+
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("わたし")
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "watashi" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+            fireEvent.click(await screen.findByRole("button", { name: "View Summary" }))
+
+            const heading = await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })
+            expect(document.activeElement).toBe(heading)
+
+            // Active reviewing indicators are hidden in banner and progress bar
+            const banner = screen.getByTestId("review-deck-banner")
+            expect(within(banner).queryByText("Reviewing saved & missed items")).toBeNull()
+            expect(within(banner).queryByRole("button", { name: "Back to practice" })).toBeNull()
+            expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
+
+            // Summary shows single Back to practice button and hides Switch to Infinite in infinite mode
+            expect(screen.getAllByRole("button", { name: "Back to practice" })).toHaveLength(1)
+            expect(screen.queryByRole("button", { name: en.sessionRestart })).toBeNull()
+            expect(screen.queryByRole("button", { name: en.sessionSwitchToInfinite })).toBeNull()
+
+            // Clicking Back to practice returns to infinite practice
+            fireEvent.click(screen.getByRole("button", { name: "Back to practice" }))
+            await waitFor(() => {
+                expect(screen.getByTestId("session-progress").textContent).toContain("Infinite")
+            })
+            unmount()
+
+            // Session mode: mastering the last missed word empties the deck while keeping summary visible
+            localStorage.clear()
+            localStorage.setItem(
+                "practice-settings-words-v1",
+                JSON.stringify({ version: 1, mode: "hiragana", gameType: "words", playMode: "session", targetCount: 10, filter: null }),
+            )
+            saveReviewItem("words", { word: missedWord, options: null }, "missed", 1)
+
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("ぎゅう")
+            const missedInput = screen.getByRole("textbox")
+            fireEvent.change(missedInput, { target: { value: "gyuu" } })
+            fireEvent.keyDown(missedInput, { key: "Enter" })
+            fireEvent.click(await screen.findByRole("button", { name: "View Summary" }))
+
+            expect(await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+            expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+            expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
+            expect(screen.getByRole("button", { name: "Back to practice" })).toBeTruthy()
+            expect(screen.getByRole("button", { name: en.sessionSwitchToInfinite })).toBeTruthy()
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+})
+
+describe("Mobile Save-Data demand gating and mode preservation", () => {
+    function mockMobileViewport() {
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = (query: string) => ({
+            matches: query.includes("max-width: 768px"),
+            media: query,
+            addEventListener() {},
+            removeEventListener() {},
+        }) as unknown as MediaQueryList
+        return () => { window.matchMedia = originalMatchMedia }
+    }
+
+    it("renders /words?review=1 directly on mobile Save-Data without opening MobileWordsetModal and resumes prompt on exit", async () => {
+        localStorage.clear()
+        const restoreMobile = mockMobileViewport()
+        saveReviewItem("words", {
+            word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" },
+            options: null,
+        }, "saved")
+
+        const acquire = spyOn(wordsetAcquisition, "acquire").mockImplementation(async () => {
+            throw new ConsentRequired("en")
+        })
+        const getMetadata = spyOn(wordsetAcquisition, "getMetadata").mockResolvedValue({
+            language: "en",
+            version: 1,
+            bytes: 90 * 1024,
+            checksum: "abc",
+            url: "/wordsets/en-mobile.bin",
+            format: "compact-bin-v1",
+        })
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getChar = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "あ", romaji: "a", type: "hiragana", groups: [] })
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "いぬ", romaji: "inu", type: "hiragana", groups: [] })
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("ねこ")
+            expect(acquire).not.toHaveBeenCalled()
+            expect(screen.queryByTestId("mobile-wordset-modal")).toBeNull()
+
+            // Exiting review when default/saved mode is words resumes acquisition and opens consent modal
+            fireEvent.click(screen.getByRole("button", { name: en["reviewDeck.exitReview"] }))
+            await waitFor(() => expect(acquire).toHaveBeenCalledTimes(1))
+            expect(await screen.findByTestId("mobile-wordset-modal")).toBeTruthy()
+        } finally {
+            unmount?.()
+            restoreMobile()
+            acquire.mockRestore(); getMetadata.mockRestore(); load.mockRestore(); getChar.mockRestore(); getWord.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("starts /words?preset=beginner in guess mode on mobile Save-Data without triggering acquisition.acquire", async () => {
+        localStorage.clear()
+        const restoreMobile = mockMobileViewport()
+        const acquire = spyOn(wordsetAcquisition, "acquire").mockImplementation(async () => {
+            throw new ConsentRequired("en")
+        })
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        let charIndex = 0
+        const chars = [
+            { kana: "あ", romaji: "a", type: "hiragana" as const, groups: [] },
+            { kana: "い", romaji: "i", type: "hiragana" as const, groups: [] },
+            { kana: "う", romaji: "u", type: "hiragana" as const, groups: [] },
+        ]
+        const getChar = spyOn(words, "getRandomCharacter").mockImplementation(async () => chars[charIndex++ % chars.length]!)
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("preset=beginner")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect(await screen.findByText(en.tipGuess)).toBeTruthy()
+            expect(acquire).not.toHaveBeenCalled()
+            expect(screen.queryByTestId("mobile-wordset-modal")).toBeNull()
+            expect(localStorage.getItem(practiceKey("words"))).toBeNull()
+        } finally {
+            unmount?.()
+            restoreMobile()
+            acquire.mockRestore(); load.mockRestore(); getChar.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("keeps guess mode and avoids saving words or characters when canceling MobileWordsetModal, and persists words only after confirm succeeds", async () => {
+        localStorage.clear()
+        const restoreMobile = mockMobileViewport()
+        const savedGuess = JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "guess",
+            playMode: "session",
+            targetCount: 10,
+            filter: null,
+        })
+        localStorage.setItem(practiceKey("words"), savedGuess)
+
+        const acquire = spyOn(wordsetAcquisition, "acquire").mockImplementation(async (_lang, options) => {
+            if (!options?.consent) throw new ConsentRequired("en")
+            return { version: 1, hiraganaWords: [], katakanaWords: [] }
+        })
+        const getMetadata = spyOn(wordsetAcquisition, "getMetadata").mockResolvedValue({
+            language: "en",
+            version: 1,
+            bytes: 90 * 1024,
+            checksum: "abc",
+            url: "/wordsets/en-mobile.bin",
+            format: "compact-bin-v1",
+        })
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        let charIndex = 0
+        const chars = [
+            { kana: "あ", romaji: "a", type: "hiragana" as const, groups: [] },
+            { kana: "い", romaji: "i", type: "hiragana" as const, groups: [] },
+            { kana: "う", romaji: "u", type: "hiragana" as const, groups: [] },
+        ]
+        const getChar = spyOn(words, "getRandomCharacter").mockImplementation(async () => chars[charIndex++ % chars.length]!)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "ねこ", romaji: "neko", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(""))
+        const originalScroll = HTMLElement.prototype.scrollIntoView
+        HTMLElement.prototype.scrollIntoView = () => {}
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect(await screen.findByText(`${en.hiraganaLabel} · ${en.modeGuess}`)).toBeTruthy()
+            expect(acquire).not.toHaveBeenCalled()
+
+            // Switch from guess -> words in settings overlay
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeWords) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            // Consent modal opens and localStorage STILL has guess (not words)
+            const modal = await screen.findByTestId("mobile-wordset-modal")
+            expect(localStorage.getItem(practiceKey("words"))).toBe(savedGuess)
+
+            // Cancel modal -> stays in guess mode and does not write characters or words
+            fireEvent.click(within(modal).getByRole("button", { name: en["common.cancel"] }))
+            await waitFor(() => expect(screen.queryByTestId("mobile-wordset-modal")).toBeNull())
+            expect(screen.getByText(`${en.hiraganaLabel} · ${en.modeGuess}`)).toBeTruthy()
+            expect(localStorage.getItem(practiceKey("words"))).toBe(savedGuess)
+
+            // Switch to words again and confirm download -> persists gameType: "words" after success
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeWords) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            const confirmModal = await screen.findByTestId("mobile-wordset-modal")
+            expect(localStorage.getItem(practiceKey("words"))).toBe(savedGuess)
+            await act(async () => {
+                fireEvent.click(within(confirmModal).getByRole("button", { name: en["common.download"] }))
+            })
+
+            await waitFor(() => expect(screen.queryByTestId("mobile-wordset-modal")).toBeNull())
+            expect(screen.getByText(`${en.hiraganaLabel} · ${en.modeWords}`)).toBeTruthy()
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")?.gameType).toBe("words")
+        } finally {
+            unmount?.()
+            restoreMobile()
+            HTMLElement.prototype.scrollIntoView = originalScroll
+            document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+            acquire.mockRestore(); getMetadata.mockRestore(); load.mockRestore(); getChar.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("keeps words persistence deferred when pacing changes during a failing mobile auto-acquisition", async () => {
+        localStorage.clear()
+        const restoreMobile = mockMobileViewport()
+        const savedGuess = JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "guess",
+            playMode: "session",
+            targetCount: 10,
+            filter: null,
+        })
+        localStorage.setItem(practiceKey("words"), savedGuess)
+
+        const pendingAcquires: Array<{
+            signal?: AbortSignal
+            resolve: (value: { version: number; hiraganaWords: never[]; katakanaWords: never[] }) => void
+            reject: (reason?: unknown) => void
+        }> = []
+        const acquire = spyOn(wordsetAcquisition, "acquire").mockImplementation((_lang, options) => new Promise((resolve, reject) => {
+            pendingAcquires.push({ signal: options?.signal, resolve, reject })
+        }))
+        const consoleWarn = spyOn(console, "warn").mockImplementation(() => {})
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        let charIndex = 0
+        const chars = [
+            { kana: "あ", romaji: "a", type: "hiragana" as const, groups: [] },
+            { kana: "い", romaji: "i", type: "hiragana" as const, groups: [] },
+            { kana: "う", romaji: "u", type: "hiragana" as const, groups: [] },
+        ]
+        const getChar = spyOn(words, "getRandomCharacter").mockImplementation(async () => chars[charIndex++ % chars.length]!)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "ねこ", romaji: "neko", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(""))
+        const originalScroll = HTMLElement.prototype.scrollIntoView
+        HTMLElement.prototype.scrollIntoView = () => {}
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect(await screen.findByText(`${en.hiraganaLabel} · ${en.modeGuess}`)).toBeTruthy()
+            expect(acquire).not.toHaveBeenCalled()
+
+            // Switch from guess -> words on standard mobile connection (auto-acquisition, no consent modal)
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeWords) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            // Visible mode is already "words" while acquisition is still in-flight
+            await waitFor(() => expect(pendingAcquires).toHaveLength(1))
+            expect(screen.getByText(`${en.hiraganaLabel} · ${en.modeWords}`)).toBeTruthy()
+            expect(screen.queryByTestId("mobile-wordset-modal")).toBeNull()
+            expect(localStorage.getItem(practiceKey("words"))).toBe(savedGuess)
+
+            // Change pacing (targetCount 10 -> 20) while download is still in-flight
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("button", { name: "20" }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            // Pacing edit must save immediately without persisting gameType: "words" or aborting the in-flight download
+            expect(pendingAcquires).toHaveLength(1)
+            expect(pendingAcquires[0]!.signal?.aborted).toBe(false)
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                gameType: "guess",
+                targetCount: 20,
+            })
+
+            // In-flight download fails -> gameType must remain "guess" in localStorage
+            await act(async () => {
+                pendingAcquires[0]!.reject(new Error("network down"))
+                await new Promise(resolve => setTimeout(resolve, 0))
+            })
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                gameType: "guess",
+                targetCount: 20,
+            })
+
+            // Switch back to guess, then switch to words again, change pacing to 10 mid-flight, and let it succeed
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeGuess) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("radio", { name: new RegExp(en.modeWords) }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            await waitFor(() => expect(pendingAcquires).toHaveLength(2))
+            fireEvent.click(screen.getByTestId("settings-trigger"))
+            fireEvent.click(await screen.findByRole("button", { name: "10" }))
+            fireEvent.click(screen.getByRole("button", { name: en["settings.saveSettings"] }))
+
+            expect(pendingAcquires).toHaveLength(2)
+            expect(pendingAcquires[1]!.signal?.aborted).toBe(false)
+            expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                gameType: "guess",
+                targetCount: 10,
+            })
+
+            await act(async () => {
+                pendingAcquires[1]!.resolve({ version: 1, hiraganaWords: [], katakanaWords: [] })
+                await new Promise(resolve => setTimeout(resolve, 0))
+            })
+
+            await waitFor(() => {
+                expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")).toMatchObject({
+                    gameType: "words",
+                    targetCount: 10,
+                })
+            })
+        } finally {
+            unmount?.()
+            restoreMobile()
+            HTMLElement.prototype.scrollIntoView = originalScroll
+            document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
+            consoleWarn.mockRestore(); acquire.mockRestore(); load.mockRestore(); getChar.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("does not steal focus into #word-answer when initial search params resolve on mount", async () => {
+        localStorage.clear()
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: ["h1"] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        const rafCallbacks: FrameRequestCallback[] = []
+        const originalRaf = globalThis.requestAnimationFrame
+        const originalCancelRaf = globalThis.cancelAnimationFrame
+        globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+            rafCallbacks.push(cb)
+            return rafCallbacks.length
+        }) as typeof requestAnimationFrame
+        globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient
+                                        initialCharacterGroups={groups}
+                                        initialQuestion={{
+                                            mode: "hiragana",
+                                            gameType: "words",
+                                            filter: { selectedGroups: ["h1"], minLength: 3, maxLength: 6 },
+                                            question: {
+                                                word: { kana: "あいう", romaji: "aiu", type: "hiragana", groups: ["h1"] },
+                                                options: null,
+                                            },
+                                        }}
+                                    />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            const input = await screen.findByRole("textbox")
+            await act(async () => {
+                await new Promise(resolve => setTimeout(resolve, 0))
+                while (rafCallbacks.length > 0) {
+                    rafCallbacks.shift()?.(performance.now())
+                }
+            })
+
+            expect(document.activeElement).not.toBe(input)
+        } finally {
+            unmount?.()
+            globalThis.requestAnimationFrame = originalRaf
+            globalThis.cancelAnimationFrame = originalCancelRaf
             load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
             localStorage.clear()
         }

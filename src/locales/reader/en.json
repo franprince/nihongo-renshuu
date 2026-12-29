@@ -90,6 +90,7 @@
   "reader.ime.instructions": "Type romaji for kana, then Space or ↓ for kanji",
   "reader.otherPlaceholder": "Other...",
   "reader.translation.unavailable": "Automatic translation is unavailable here.",
+  "reader.translation.untranslated": "Automatic translation needs more Japanese text.",
   "reader.copyFailed": "Could not copy",
   "reader.copyBlocked": "Copy blocked",
   "reader.pasteUnavailable": "Paste unavailable — use Ctrl/Cmd+V",

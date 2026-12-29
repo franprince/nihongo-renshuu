@@ -45,6 +45,7 @@ interface GameCardProps extends GameSessionProps, PracticeReviewProps<WordQuesti
   suppressFocus?: boolean
   onRequestOpenSettings?: () => void
   disableNext?: boolean
+  deferLoad?: boolean
   focusOnMount?: boolean
   initialQuestion?: InitialWordQuestion
   initialIncorrectChars?: Map<string, { count: number; romaji: string }>
@@ -63,6 +64,7 @@ export function GameCard({
   suppressFocus = false,
   onRequestOpenSettings,
   disableNext = false,
+  deferLoad = false,
   focusOnMount = false,
   initialQuestion,
   initialIncorrectChars,
@@ -104,6 +106,7 @@ export function GameCard({
     filter,
     gameType,
     disableNext,
+    deferLoad,
     suppressFocus,
     lang,
     sessionId,

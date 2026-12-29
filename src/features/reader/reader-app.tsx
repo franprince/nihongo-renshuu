@@ -50,6 +50,9 @@ import {
   readKanjiOpen,
   readLanguageChoice,
   readReaderHistory,
+  toHistoryEntry,
+  writeReaderHistory,
+  type ReaderHistoryEntry,
 } from './lib/storage'
 import type { TranslationErrorCode } from './lib/translationTypes'
 import { createDebouncedUrlSync, parseMode, type Mode } from './lib/url-sync'
@@ -170,6 +173,13 @@ const MODES: { id: Mode; labelKey: ReaderTranslationKey }[] = [
   { id: 'english', labelKey: 'reader.mode.english' },
 ]
 
+const MODE_LABEL_KEYS: Record<Mode, ReaderTranslationKey> = {
+  auto: 'reader.mode.auto',
+  japanese: 'reader.mode.japanese',
+  romaji: 'reader.mode.romaji',
+  english: 'reader.mode.english',
+}
+
 const disablesIme = (mode: Mode) => mode === 'romaji' || mode === 'english'
 
 export type LyricsState =
@@ -221,6 +231,7 @@ const EXAMPLES: { value: string; label?: string; labelKey?: ReaderTranslationKey
 
 const LOADING_TRANSLATION: Translation = { status: 'loading' }
 const UNAVAILABLE_TRANSLATION: Translation = { status: 'unavailable' }
+const UNTRANSLATED_TRANSLATION: Translation = { status: 'untranslated' }
 
 const WIDE_QUERY = '(min-width: 1024px)'
 function subscribeWide(notify: () => void) {
@@ -370,11 +381,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null)
   const showMoreButtonRef = useRef<HTMLButtonElement>(null)
   const [options, setOptions] = useState<DisplayOptions>(DEFAULT_DISPLAY_OPTIONS)
-  const [history, setHistory] = useState<string[]>(DEFAULT_HISTORY)
+  const [history, setHistory] = useState<ReaderHistoryEntry[]>(DEFAULT_HISTORY)
   const [chipTab, setChipTab] = useState<'examples' | 'recent'>('recent')
   const clearHistory = () => {
     setHistory([])
-    writeJson(READER_STORAGE_KEYS.history, [])
+    writeReaderHistory([])
   }
   const showingRecent = history.length > 0 && chipTab === 'recent'
   const [spotify, setSpotify] = useState<SpotifyState>()
@@ -664,8 +675,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       setSpotify(undefined)
     }
   }, [closeKanji])
-  const handleChipSelect = useCallback((value: string) => {
-    if (mode !== 'auto') handleModeChange('auto')
+  const handleChipSelect = useCallback((value: string, targetMode: Mode = 'auto') => {
+    if (mode !== targetMode) handleModeChange(targetMode)
     handleTextChange(value, 'discrete')
   }, [mode, handleModeChange, handleTextChange])
   const dismissSpotify = useCallback(() => {
@@ -870,10 +881,20 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const sourceLines = source.split('\n')
           const isMultiLine = sourceLines.filter((line) => line.trim()).length > 1
           try {
-            const { text, provider, lines: translatedLines, groups } = await (isMultiLine
+            const translatedResult = await (isMultiLine
               ? translateLines(sourceLines, target, controller.signal)
               : translate(source, target, controller.signal))
-            publish({ status: 'done', value: text, provider, lines: translatedLines, groups })
+            if (translatedResult.skipped) {
+              publish(UNTRANSLATED_TRANSLATION)
+            } else {
+              publish({
+                status: 'done',
+                value: translatedResult.text,
+                provider: translatedResult.provider,
+                lines: translatedResult.lines,
+                groups: translatedResult.groups,
+              })
+            }
           } catch (err) {
             if (controller.signal.aborted) return
             if (err instanceof TranslationError && err.code === 'unconfigured') {
@@ -925,13 +946,14 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     if (input.length > MAX_HISTORY_ENTRY_CHARS || isLoadedSpotifyLyrics) return
     const timer = setTimeout(() => {
       setHistory((h) => {
-        const next = [input, ...h.filter((x) => x !== input)].slice(0, 8)
-        writeJson(READER_STORAGE_KEYS.history, next)
+        const entry = toHistoryEntry(input, mode)
+        const next = [entry, ...h.filter((x) => x.text !== input)].slice(0, 8)
+        writeReaderHistory(next)
         return next
       })
     }, 2500)
     return () => clearTimeout(timer)
-  }, [hydratedSynced, input, suppressAnalysis, isLoadedSpotifyLyrics])
+  }, [hydratedSynced, input, mode, suppressAnalysis, isLoadedSpotifyLyrics])
 
   const words = useMemo(
     () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
@@ -1263,22 +1285,36 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 </div>
               )}
               {!input && (showingRecent
-                ? history.map((value) => {
-                    const preview = formatHistoryPreview(value)
-                    return { value, label: preview.label, title: preview.title, labelKey: undefined }
+                ? history.map((entry) => {
+                    const preview = formatHistoryPreview(entry.text)
+                    const entryMode: Mode = entry.mode ?? 'auto'
+                    const modeLabel = entryMode !== 'auto' ? t(MODE_LABEL_KEYS[entryMode]) : undefined
+                    return {
+                      value: entry.text,
+                      mode: entryMode,
+                      modeLabel,
+                      label: preview.label,
+                      title: modeLabel ? `${preview.title} (${modeLabel})` : preview.title,
+                      labelKey: undefined,
+                    }
                   })
-                : EXAMPLES.map((ex) => ({ ...ex, title: undefined }))
+                : EXAMPLES.map((ex) => ({ ...ex, mode: 'auto' as Mode, modeLabel: undefined, title: undefined }))
               ).slice(0, 6).map((ex) => (
                 <button
                   key={ex.value}
                   type="button"
                   title={ex.title}
-                  onClick={() => handleChipSelect(ex.value)}
+                  onClick={() => handleChipSelect(ex.value, ex.mode)}
                   className="inline-flex max-w-[14rem] items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary sm:max-w-[16rem]"
                 >
                   {showingRecent && <Clock className="size-3 shrink-0" />}
                   {parseSpotifyLink(ex.value) && <Music className="size-3 shrink-0 text-[#1db954]" />}
                   <span lang={!ex.labelKey && hasJapanese(ex.label ?? ex.value) ? "ja" : undefined} className="truncate">{ex.labelKey ? t(ex.labelKey) : (ex.label ?? ex.value)}</span>
+                  {ex.modeLabel && (
+                    <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium leading-none text-muted-foreground">
+                      {ex.modeLabel}
+                    </span>
+                  )}
                 </button>
               ))}
               {!input && showingRecent && (
