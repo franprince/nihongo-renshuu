@@ -962,8 +962,13 @@ describe('ReaderApp Spotify input mode reset', () => {
 
   it('keeps manual mode chosen after a Spotify track loads until the user changes mode or enters another Spotify link', async () => {
     const otherLink = 'https://open.spotify.com/track/0123456789abcdefghijkl'
-    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
-    fetchSpotifyLyricsSpy.mockResolvedValue('手放した 花びらが\n音も無く 流れてく')
+    const lyrics = '手放した 花びらが\n音も無く 流れてく'
+    fetchSpotifyInfoSpy.mockImplementation((requested: { url: string }) =>
+      requested.url === otherLink
+        ? Promise.resolve({ title: '夜に駆ける', artist: 'YOASOBI' })
+        : Promise.resolve({ title: '花鬘', artist: '植田真梨恵' }),
+    )
+    fetchSpotifyLyricsSpy.mockResolvedValue(lyrics)
 
     const user = userEvent.setup()
     renderReader()
@@ -981,27 +986,34 @@ describe('ReaderApp Spotify input mode reset', () => {
     // User manually overrides mode after track loads.
     await user.click(englishRadio)
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
 
     // Loading lyrics and toggling Title/Lyrics preserves the manual mode override.
+    tokenizeSpy.mockClear()
     await user.click(screen.getByRole('button', { name: /^Load (?:song )?lyrics$/ }))
     await waitFor(() => {
       expect(fetchSpotifyLyricsSpy).toHaveBeenCalledTimes(1)
-      expect(textarea).toHaveValue('手放した 花びらが\n音も無く 流れてく')
+      expect(textarea).toHaveValue(lyrics)
       expect(screen.getByRole('button', { name: 'Show song title' })).toBeInTheDocument()
     })
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
+    expect(tokenizeSpy).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Show song title' }))
     expect(textarea).toHaveValue('花鬘')
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
 
-    // Entering another valid Spotify link resets mode back to Auto.
+    // Entering another valid Spotify link resets mode back to Auto and analyzes the new Japanese title.
     fireEvent.change(textarea, { target: { value: otherLink } })
     expect(autoRadio).toHaveAttribute('aria-checked', 'true')
     expect(englishRadio).toHaveAttribute('aria-checked', 'false')
     await waitFor(() => {
       expect(fetchSpotifyInfoSpy).toHaveBeenCalledTimes(2)
-      expect(textarea).toHaveValue('花鬘')
+      expect(screen.getByText('夜に駆ける · YOASOBI')).toBeInTheDocument()
+      expect(textarea).toHaveValue('夜に駆ける')
+      expect(tokenizeSpy).toHaveBeenCalledWith('夜に駆ける')
     })
   })
 
