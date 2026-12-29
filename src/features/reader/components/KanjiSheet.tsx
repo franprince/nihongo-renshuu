@@ -13,12 +13,16 @@ export const KanjiSheet = memo(function KanjiSheet({
   dictVersion = 0,
   onClose,
   onKanji,
+  previousKanji,
+  onBack,
 }: {
   open?: boolean
   char?: string
   dictVersion?: number
   onClose: () => void
   onKanji: (c: string) => void
+  previousKanji?: string
+  onBack?: () => void
 }) {
   const { t } = useI18n()
   const isOpen = open ?? Boolean(char)
@@ -43,7 +47,14 @@ export const KanjiSheet = memo(function KanjiSheet({
               data-testid="kanji-sheet-scroll-cue"
               scrollClassName="px-5 py-5"
             >
-              <KanjiDetails char={char} dictVersion={dictVersion} onKanji={onKanji} onClose={onClose} />
+              <KanjiDetails
+                char={char}
+                dictVersion={dictVersion}
+                onKanji={onKanji}
+                onClose={onClose}
+                previousKanji={previousKanji}
+                onBack={onBack}
+              />
             </ScrollCueContainer>
           )}
         </DialogContent>

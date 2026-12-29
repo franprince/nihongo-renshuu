@@ -28,7 +28,7 @@ import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
-import { detectLanguages, hasCachedLanguages, readCachedLanguages, type DetectedLanguages } from './lib/languages'
+import { detectLanguages, hasCachedLanguages, readCachedLanguages, toTag, type DetectedLanguages } from './lib/languages'
 import {
   classifySpotifyInput,
   parseSpotifyLink,
@@ -89,6 +89,8 @@ const SegmentCard = dynamic(
   () => import('./components/WordCard').then((m) => m.SegmentCard),
   { ssr: false, loading: () => <SegmentCardSkeleton /> },
 )
+
+const MAX_KANJI_HISTORY = 20
 
 const MODES: { id: Mode; labelKey: ReaderTranslationKey }[] = [
   { id: 'auto', labelKey: 'reader.mode.auto' },
@@ -291,6 +293,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const [analysisRetry, setAnalysisRetry] = useState(0)
   const [rawBusy, setBusy] = useState(false)
   const [kanji, setKanji] = useState<string>()
+  const [kanjiHistory, setKanjiHistory] = useState<string[]>([])
   const [linkKanji, setLinkKanji] = useState<string>()
   // Song mode can fold the kanji panel away to give the lyrics the full width.
   const [kanjiOpen, setKanjiOpen] = useState(DEFAULT_KANJI_OPEN)
@@ -370,6 +373,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
 
   const closeKanji = useCallback(() => {
     setKanji(undefined)
+    setKanjiHistory([])
     setLinkKanji(undefined)
   }, [])
 
@@ -568,6 +572,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
     const classification = classifySpotifyInput(trimmed)
     if (classification.status === 'valid') {
+      setMode((current) => (current === 'auto' ? current : 'auto'))
       lyricsRequest.current?.abort()
       if (spotifyRef.current?.link.url !== classification.link.url) {
         spotifyRef.current = undefined
@@ -904,9 +909,14 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const hideKanjiButtonRef = useRef<HTMLButtonElement | null>(null)
   const pendingKanjiPanelFocusRef = useRef<'show' | 'hide' | null>(null)
 
+  const selectKanji = useCallback((char: string) => {
+    setKanji(char)
+    setKanjiHistory([])
+  }, [])
   const openKanji = useCallback((char: string) => {
     pendingKanjiPanelFocusRef.current = null
     setKanji(char)
+    setKanjiHistory([])
     updateKanjiOpen(true)
   }, [updateKanjiOpen])
   const showKanjiPanel = useCallback(() => {
@@ -998,11 +1008,24 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
   }, [visibleWordCount, keyedWords])
   const noMatches = result?.kind === 'english' && result.words.length === 0
+  const emptyQueryMode = noMatches ? detect(result.query) : undefined
+  const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
+  const lockedEnglishMismatch = isEnglishEmptyMismatch && mode === 'english'
+  const emptyDeeplUrl = noMatches
+    ? emptyQueryMode && emptyQueryMode !== 'english'
+      ? `https://www.deepl.com/translator#ja/${toTag(target ?? 'EN-US').toLowerCase()}/${encodeURIComponent(
+          emptyQueryMode === 'romaji' ? romajiToKana(result.query) : result.query,
+        )}`
+      : `https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`
+    : undefined
   useEffect(() => {
-    if (noMatches) {
-      announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
+    if (!noMatches || resolved !== 'english') return
+    if (lockedEnglishMismatch) {
+      announce(`${t('reader.englishEmpty.lockedTitle')}. ${t('reader.englishEmpty.lockedDescription')}`)
+      return
     }
-  }, [announce, noMatches, t])
+    announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
+  }, [announce, lockedEnglishMismatch, noMatches, resolved, t])
   useAnnounceStatus(
     invalidSpotify
       ? {
@@ -1081,6 +1104,20 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
 
   const [studyDockActive, setStudyDockActive] = useState(false)
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
+  const activeInspectorKanji = wide && hasResults ? panelKanji : shownKanji
+  const previousKanji = kanjiHistory.at(-1)
+  const jumpToKanji = useCallback((next: string) => {
+    if (next === activeInspectorKanji) return
+    if (activeInspectorKanji) {
+      setKanjiHistory((prev) => [...prev, activeInspectorKanji].slice(-MAX_KANJI_HISTORY))
+    }
+    setKanji(next)
+  }, [activeInspectorKanji])
+  const goBackKanji = useCallback(() => {
+    if (!previousKanji) return
+    setKanjiHistory((prev) => prev.slice(0, -1))
+    setKanji(previousKanji)
+  }, [previousKanji])
 
   useEffect(() => {
     if (!wide || !lyrics || !hasResults || !panelKanji || noMatches) {
@@ -1294,7 +1331,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
                   <button
                     type="button"
-                    onClick={() => handleTextChange(EXAMPLE_SONG_URL, 'discrete')}
+                    onClick={() => handleChipSelect(EXAMPLE_SONG_URL)}
                     className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                   >
                     <Music aria-hidden="true" className="size-3.5 text-primary" />
@@ -1433,7 +1470,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   <div className="grid gap-4 md:grid-cols-2">
                     {visibleWords.map(({ segment: s, key }) => (
                       <div key={key} id={`word-${s.index}`} className={`scroll-mt-20 ${selected === s.index ? '' : 'reader-word-card'}`}>
-                        <SegmentCard segment={s} onKanji={setKanji} highlighted={selected === s.index} />
+                        <SegmentCard segment={s} onKanji={selectKanji} highlighted={selected === s.index} />
                       </div>
                     ))}
                   </div>
@@ -1456,7 +1493,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               {result?.kind === 'english' && (
                 result.words.length ? (
                   <section className="grid gap-4 md:grid-cols-2">
-                    {result.words.map((w) => <EntryCard key={w.id} word={w} onKanji={setKanji} />)}
+                    {result.words.map((w) => <EntryCard key={w.id} word={w} onKanji={selectKanji} />)}
                   </section>
                 ) : (
                   <Card className="px-5 py-4">
@@ -1470,23 +1507,33 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                         </span>
                         <div className="min-w-0">
                           <h2 className="text-sm font-semibold leading-snug text-foreground">
-                            {t('reader.englishEmpty.title')}
+                            {t(isEnglishEmptyMismatch ? 'reader.englishEmpty.lockedTitle' : 'reader.englishEmpty.title')}
                           </h2>
                           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            {t('reader.englishEmpty.description')}
+                            {t(isEnglishEmptyMismatch ? 'reader.englishEmpty.lockedDescription' : 'reader.englishEmpty.description')}
                           </p>
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
-                        <button
-                          type="button"
-                          onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
-                        >
-                          <span>{t('reader.englishEmpty.tryExample')}</span>
-                        </button>
+                        {lockedEnglishMismatch ? (
+                          <button
+                            type="button"
+                            onClick={() => handleModeChange('auto')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:bg-primary/15"
+                          >
+                            <span>{t('reader.englishEmpty.switchToAuto')}</span>
+                          </button>
+                        ) : emptyQueryMode === 'english' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+                          >
+                            <span>{t('reader.englishEmpty.tryExample')}</span>
+                          </button>
+                        ) : null}
                         <a
-                          href={`https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`}
+                          href={emptyDeeplUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary"
@@ -1521,7 +1568,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 >
                   {/* Keyed so a newly picked kanji fades in, which ties the click in a word card to this panel. */}
                   <div key={panelKanji} className="animate-in fade-in slide-in-from-right-2 duration-300">
-                    <KanjiDetails char={panelKanji} dictVersion={dictVersion} onKanji={setKanji} />
+                    <KanjiDetails
+                      char={panelKanji}
+                      dictVersion={dictVersion}
+                      onKanji={jumpToKanji}
+                      previousKanji={previousKanji}
+                      onBack={previousKanji ? goBackKanji : undefined}
+                    />
                   </div>
                 </ScrollCueContainer>
               </aside>
@@ -1545,7 +1598,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             </IconButton>
           </div>
           <div key={shownKanji} className="animate-in fade-in duration-300">
-            <KanjiDetails char={shownKanji} dictVersion={dictVersion} onKanji={setKanji} />
+            <KanjiDetails
+              char={shownKanji}
+              dictVersion={dictVersion}
+              onKanji={jumpToKanji}
+              previousKanji={previousKanji}
+              onBack={previousKanji ? goBackKanji : undefined}
+            />
           </div>
         </section>
       )}
@@ -1565,7 +1624,15 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       </p>
 
       {Boolean(shownKanji && !wide) && (
-        <KanjiSheet open char={shownKanji} dictVersion={dictVersion} onClose={closeKanji} onKanji={setKanji} />
+        <KanjiSheet
+          open
+          char={shownKanji}
+          dictVersion={dictVersion}
+          onClose={closeKanji}
+          onKanji={jumpToKanji}
+          previousKanji={previousKanji}
+          onBack={previousKanji ? goBackKanji : undefined}
+        />
       )}
     </div>
   )

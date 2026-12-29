@@ -3,6 +3,7 @@ import type { ReviewItemSource } from "@/lib/review-deck"
 
 export interface PracticeReviewProps<Question> {
   reviewQuestions?: readonly Question[]
+  reviewSource?: ReviewSessionSource
   onQuestionMissed?: (question: Question) => void
   onQuestionCorrect?: (question: Question) => void
 }
