@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
+import ts from 'typescript'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider, useI18n } from '@/lib/i18n'
 import ReaderApp, { SpotifySource, type LyricsState, type SpotifyState } from '../reader-app'
@@ -1029,5 +1032,45 @@ describe('ReaderApp Spotify input mode reset', () => {
       expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
     })
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('keeps reader-memoization.test.tsx on the default test timeout without timeout overrides', () => {
+    const memoTestPath = path.join(import.meta.dir, 'reader-memoization.test.tsx')
+    const sourceText = readFileSync(memoTestPath, 'utf8')
+    const sourceFile = ts.createSourceFile(memoTestPath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+
+    const targetTestName = 'counts source lines rather than grouped rows in the Show more lines button and live-region announcements'
+    let foundTargetTest = false
+    const timeoutOverrides: string[] = []
+
+    function visit(node: ts.Node) {
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression
+        const rootName = ts.isIdentifier(callee)
+          ? callee.text
+          : ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
+            ? callee.expression.text
+            : null
+
+        if (rootName === 'setDefaultTimeout') {
+          timeoutOverrides.push(`setDefaultTimeout(${node.arguments.map((arg) => arg.getText(sourceFile)).join(', ')})`)
+        } else if (rootName === 'it' || rootName === 'test') {
+          const firstArg = node.arguments[0]
+          const testName = firstArg && ts.isStringLiteralLike(firstArg) ? firstArg.text : firstArg?.getText(sourceFile) ?? '<unknown>'
+          if (testName === targetTestName) {
+            foundTargetTest = true
+          }
+          if (node.arguments.length > 2) {
+            timeoutOverrides.push(`${testName}: ${node.arguments[2]!.getText(sourceFile)}`)
+          }
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+
+    visit(sourceFile)
+
+    expect(foundTargetTest).toBe(true)
+    expect(timeoutOverrides).toEqual([])
   })
 })
