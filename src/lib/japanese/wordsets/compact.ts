@@ -1347,6 +1347,12 @@ function validateColumnBounds(colBytes: Uint8Array, offsets: Uint32Array, totalW
   }
 }
 
+function copyBytes(inputBytes: Uint8Array): Uint8Array {
+  const copy = new Uint8Array(inputBytes.byteLength)
+  copy.set(inputBytes)
+  return copy
+}
+
 function parseBinaryWordsetViews(
   inputBytes: Uint8Array,
   expected?: { version?: number; assetChecksum?: string },
@@ -1355,7 +1361,7 @@ function parseBinaryWordsetViews(
     throw new WordsetError("validation")
   }
   // Ensure 4-byte alignment for zero-copy Uint32Array views when given an unaligned subarray.
-  const bytes = inputBytes.byteOffset % 4 === 0 ? inputBytes : inputBytes.slice()
+  const bytes = inputBytes.byteOffset % 4 === 0 ? inputBytes : copyBytes(inputBytes)
   const baseOffset = bytes.byteOffset
   const buffer = bytes.buffer
 
@@ -2097,7 +2103,9 @@ export function decodeBinaryWordsetLazy(
   inputBytes: Uint8Array,
   expected?: { version?: number; assetChecksum?: string },
 ): WordSets {
-  const views = parseBinaryWordsetViews(inputBytes, expected)
+  // Isolate a private copy before validation so post-open mutations to the caller's buffer
+  // cannot alter unread words or bypass upfront integrity checks.
+  const views = parseBinaryWordsetViews(copyBytes(inputBytes), expected)
   validateFlagsAndOverrides(views)
   validateStringColumn(views.kanaBytes, views.kanaOffsets, views.totalWords, views.kanaNulSeparated, true)
   validateStringColumn(views.meaningBytes, views.meaningOffsets, views.totalWords, views.meaningNulSeparated, false)

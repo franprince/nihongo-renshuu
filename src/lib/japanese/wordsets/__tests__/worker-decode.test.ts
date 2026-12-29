@@ -1685,6 +1685,120 @@ describe("binary columnar wordset codec and worker transfer", () => {
     expect(lazy).toEqual(eager)
   })
 
+  test("regression: lazy binary reader isolates input bytes before validation so post-open buffer mutations leave all values intact", () => {
+    const sample: WordSets = {
+      version: 6,
+      assetChecksum: "d".repeat(64),
+      hiraganaWords: [
+        ...Array.from({ length: 40 }, (_, i) => ({
+          kana: `あいう${i}`,
+          romaji: `aiu${i}`,
+          type: "hiragana" as const,
+          groups: ["h1"],
+          meaning: `meaning-${i}`,
+          kanji: `漢字${i}`,
+        })),
+        {
+          kana: "えお",
+          romaji: "custom-eo",
+          type: "hiragana",
+          groups: ["h1", "custom-group"],
+          meaning: "override-meaning",
+          kanji: "絵尾",
+          length: 9,
+        },
+      ],
+      katakanaWords: [
+        {
+          kana: "アイウ",
+          romaji: "aiu",
+          type: "katakana",
+          groups: ["k1"],
+          meaning: "kata-meaning",
+          kanji: "亜伊宇",
+        },
+      ],
+      bothForms: [
+        {
+          kana: "カキク",
+          romaji: "kakiku",
+          type: "katakana",
+          groups: ["k2"],
+          meaning: "both-meaning",
+          kanji: "柿句",
+          length: 3,
+        },
+      ],
+    }
+
+    const encoded = encodeBinaryWordset(sample)
+    const eager = decodeBinaryWordset(encoded)
+
+    const verifyIsolated = (mutableBytes: Uint8Array, mutate: (bytes: Uint8Array) => void) => {
+      const lazy = decodeBinaryWordsetLazy(mutableBytes, {
+        version: sample.version,
+        assetChecksum: sample.assetChecksum,
+      })
+
+      // Materialize one word's kana before mutation while leaving its lazy meaning/kanji and all other words unread.
+      const preReadWord = lazy.hiraganaWords[0]!
+      expect(preReadWord.kana).toBe("あいう0")
+      expect(Object.getOwnPropertyDescriptor(preReadWord, "meaning")?.get).toBeTypeOf("function")
+      expect(Object.getOwnPropertyDescriptor(preReadWord, "kanji")?.get).toBeTypeOf("function")
+
+      mutate(mutableBytes)
+
+      // Previously unread lazy fields on the already-materialized word remain intact.
+      expect(preReadWord.meaning).toBe("meaning-0")
+      expect(preReadWord.kanji).toBe("漢字0")
+
+      // Full sequential scan (triggering bulk kana promotion), sparse overrides, katakanaWords, and bothForms remain intact.
+      expect(lazy).toEqual(eager)
+      expect(lazy.hiraganaWords[40]).toEqual(eager.hiraganaWords[40])
+      expect(lazy.katakanaWords[0]).toEqual(eager.katakanaWords[0])
+      expect(lazy.bothForms?.[0]).toEqual(eager.bothForms?.[0])
+    }
+
+    // 1. Destructive overwrite (0xff across header, flags, offsets, string columns, and overrides) on aligned Uint8Array.
+    verifyIsolated(encoded.slice(), bytes => {
+      bytes.fill(0xff)
+    })
+
+    // 2. Targeted valid-UTF-8 in-place mutation of string payload bytes (silent tampering check).
+    verifyIsolated(encoded.slice(), bytes => {
+      const needle = new TextEncoder().encode("override-meaning")
+      let pos = -1
+      for (let i = 0; i <= bytes.byteLength - needle.byteLength; i += 1) {
+        let match = true
+        for (let j = 0; j < needle.byteLength; j += 1) {
+          if (bytes[i + j] !== needle[j]) {
+            match = false
+            break
+          }
+        }
+        if (match) {
+          pos = i
+          break
+        }
+      }
+      expect(pos).toBeGreaterThan(-1)
+      bytes.set(new TextEncoder().encode("TAMPERED-MEANING"), pos)
+    })
+
+    // 3. Node/Bun Buffer input (where Buffer.prototype.slice returns a shared view rather than a copy).
+    verifyIsolated(Buffer.from(encoded), bytes => {
+      bytes.fill(0x00)
+    })
+
+    // 4. Aligned subarray view (byteOffset = 4) into a larger mutable backing buffer.
+    const padded = new Uint8Array(encoded.byteLength + 8)
+    padded.set(encoded, 4)
+    const alignedSubarray = padded.subarray(4, 4 + encoded.byteLength)
+    verifyIsolated(alignedSubarray, () => {
+      padded.fill(0xaa)
+    })
+  })
+
   test("deterministic validator parity: eager and lazy decoders accept or reject identical byte and offset mutations across all columns, variants, and 4-byte ASCII alignments", () => {
     const align4 = (n: number) => Math.ceil(n / 4) * 4
 
