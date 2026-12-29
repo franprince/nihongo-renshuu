@@ -9,8 +9,12 @@ import { alignTranslation } from './translationAlignment'
 import type { TranslationErrorCode, TranslationGroup } from './translationTypes'
 
 export type Provider = 'DeepL'
-export type Translated = { text: string; provider: Provider; lines?: string[]; groups?: TranslationGroup[] }
-type Passage = Omit<Translated, 'provider'>
+type CachedTranslated = { text: string; provider: Provider; lines?: string[]; groups?: TranslationGroup[] }
+export type Translated =
+  | (CachedTranslated & { skipped?: false })
+  | { text: string; provider?: undefined; skipped: true; lines?: string[]; groups?: TranslationGroup[] }
+type Passage = Omit<CachedTranslated, 'provider'>
+type PassageResult = Passage & { usedDeepL: boolean }
 
 const TRANSLATION_ERROR_CODES = new Set<TranslationErrorCode>([
   'unconfigured',
@@ -123,7 +127,7 @@ const TRANSLATE_SESSION_KEY = 'reader-cache-translations'
 const MAX_CACHE_ENTRIES = 100
 const MAX_CACHE_BYTES = 512 * 1024
 
-function isTranslated(value: unknown): value is Translated {
+function isTranslated(value: unknown): value is CachedTranslated {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
   if (typeof record.text !== 'string' || record.provider !== 'DeepL') return false
@@ -147,14 +151,14 @@ function isTranslated(value: unknown): value is Translated {
   return true
 }
 
-const translationCache = new BoundedSessionCache<Translated>({
+const translationCache = new BoundedSessionCache<CachedTranslated>({
   storageKey: TRANSLATE_SESSION_KEY,
   maxEntries: MAX_CACHE_ENTRIES,
   maxBytes: MAX_CACHE_BYTES,
   validate: isTranslated,
 })
 
-function readCachedTranslation(key: string): Translated | undefined {
+function readCachedTranslation(key: string): CachedTranslated | undefined {
   const cached = translationCache.get(key)
   return cached.hit ? cached.value : undefined
 }
@@ -365,45 +369,69 @@ async function mapWithConcurrency<T, R>(
   }
 }
 
+function hasTranslatableProseChunk(text: string): boolean {
+  return chunk(text, MAX_BYTES, MAX_CHARS).some(hasEnoughJapanese)
+}
+
+function hasTranslatableLineChunk(text: string): boolean {
+  return partitionLines(text.split('\n')).some((item) =>
+    item.oversized ? hasTranslatableProseChunk(item.passage) : hasEnoughJapanese(item.passage),
+  )
+}
+
 async function translateChunks(
   text: string,
   to: string,
   signal?: AbortSignal,
   concurrency = MAX_CONCURRENCY,
-  pendingWrites?: Map<string, Translated>,
-): Promise<Passage> {
+  pendingWrites?: Map<string, CachedTranslated>,
+): Promise<PassageResult> {
   const pieces = chunk(text, MAX_BYTES, MAX_CHARS)
+  let usedDeepL = false
   const out = await mapWithConcurrency(pieces, concurrency, signal, async (piece, _index, chunkSignal) => {
     chunkSignal.throwIfAborted()
     if (!hasEnoughJapanese(piece)) return piece
     const key = chunkCacheKey('text', to, piece)
     const cached = readCachedTranslation(key)
-    if (cached) return cached.text
+    if (cached) {
+      usedDeepL = true
+      return cached.text
+    }
     const translated = await viaDeepL(piece, to, chunkSignal)
+    usedDeepL = true
     pendingWrites?.set(key, { ...translated, provider: 'DeepL' })
     return translated.text
   })
-  return { text: out.join(text.includes('\n') ? '\n' : ' ') }
+  return { text: out.join(text.includes('\n') ? '\n' : ' '), usedDeepL }
 }
 
 async function pairedDeepL(
   text: string,
   to: string,
   signal?: AbortSignal,
-  pendingWrites?: Map<string, Translated>,
-): Promise<Passage> {
+  pendingWrites?: Map<string, CachedTranslated>,
+): Promise<PassageResult> {
   const chunks = partitionLines(text.split('\n'))
+  let usedDeepL = false
   const results = await mapWithConcurrency(chunks, MAX_CONCURRENCY, signal, async (item, _index, chunkSignal) => {
     chunkSignal.throwIfAborted()
     // An oversized source line still owns one row, even when it needs several requests.
-    if (item.oversized) return translateChunks(item.passage, to, chunkSignal, 1, pendingWrites)
+    if (item.oversized) {
+      const oversized = await translateChunks(item.passage, to, chunkSignal, 1, pendingWrites)
+      if (oversized.usedDeepL) usedDeepL = true
+      return oversized
+    }
     if (!hasEnoughJapanese(item.passage)) {
       return { text: item.passage, groups: item.lines.map((line, i) => ({ start: i, end: i, text: line })) }
     }
     const key = chunkCacheKey('lines', to, item.passage)
     const cached = readCachedTranslation(key)
-    if (cached) return cached
+    if (cached) {
+      usedDeepL = true
+      return cached
+    }
     const translated = await viaDeepL(item.passage, to, chunkSignal, true)
+    usedDeepL = true
     pendingWrites?.set(key, { ...translated, provider: 'DeepL' })
     return translated
   })
@@ -418,19 +446,22 @@ async function pairedDeepL(
       ...group, start: group.start + item.start, end: group.end + item.start,
     })))
   }
-  return { text: output.join('\n'), groups }
+  return { text: output.join('\n'), groups, usedDeepL }
 }
 
 async function passageTranslation(text: string, to: string, signal?: AbortSignal, paired = false): Promise<Translated> {
   signal?.throwIfAborted()
+  const canTranslate = paired ? hasTranslatableLineChunk(text) : hasTranslatableProseChunk(text)
+  if (!canTranslate) return { text, skipped: true }
   const key = `${paired ? 'lines' : 'text'}\n${to}\n${text}`
   const cached = readCachedTranslation(key)
   if (cached) return cached
-  const pendingWrites = new Map<string, Translated>()
-  const passage = paired
+  const pendingWrites = new Map<string, CachedTranslated>()
+  const { usedDeepL, ...passage } = paired
     ? await pairedDeepL(text, to, signal, pendingWrites)
     : await translateChunks(text, to, signal, MAX_CONCURRENCY, pendingWrites)
-  const result: Translated = { ...passage, provider: 'DeepL' }
+  if (!usedDeepL) return { text: passage.text, skipped: true }
+  const result: CachedTranslated = { ...passage, provider: 'DeepL' }
   signal?.throwIfAborted()
   pendingWrites.set(key, result)
   translationCache.setMany(pendingWrites)
@@ -448,6 +479,7 @@ export async function translateLines(
   signal?: AbortSignal,
 ): Promise<Translated> {
   const result = await passageTranslation(lines.join('\n'), to, signal, true)
+  if (result.skipped) return result
   const groups = result.groups ?? alignTranslation(lines, result.text).groups
   const aligned = groups.length === lines.length && groups.every((group, i) => group.start === i && group.end === i)
   return { ...result, groups, ...(aligned ? { lines: groups.map((group) => group.text) } : {}) }

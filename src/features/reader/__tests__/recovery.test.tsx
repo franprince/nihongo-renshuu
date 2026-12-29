@@ -363,6 +363,104 @@ describe('translation unavailable and retryable error views', () => {
     expect(screen.getByRole('link', { name: 'Open in Google Translate' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open in DeepL' })).toBeInTheDocument()
   })
+
+  it('renders the untranslated notice with external links, omits DeepL badge and CopyButton, and announces politely in SentenceView', async () => {
+    function SwitchableUntranslated() {
+      const { setLang } = useI18n()
+      return (
+        <div>
+          <button type="button" onClick={() => setLang('es')}>ES</button>
+          <button type="button" onClick={() => setLang('ja')}>JA</button>
+          <Transcriptions
+            text="My favorite city is 東京"
+            hiragana="My favorite city is とうきょう"
+            romaji="My favorite city is toukyou"
+            translation={{ status: 'untranslated' }}
+            language={language}
+          />
+        </div>
+      )
+    }
+
+    const user = userEvent.setup()
+    renderWithAnnouncer(<SwitchableUntranslated />)
+
+    expect(visibleText('Automatic translation needs more Japanese text.')).toBeDefined()
+    expect(screen.queryByRole('link', { name: /Translated by/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy translation' })).toBeNull()
+
+    const google = screen.getByRole('link', { name: 'Open in Google Translate' })
+    const deepl = screen.getByRole('link', { name: 'Open in DeepL' })
+    expect(google).toHaveAttribute('href', expect.stringContaining('translate.google.com'))
+    expect(deepl).toHaveAttribute('href', expect.stringContaining('deepl.com/translator'))
+
+    expect(politeSlots()).toContain('Automatic translation needs more Japanese text.')
+
+    await user.click(screen.getByRole('button', { name: 'ES' }))
+    await waitFor(() => {
+      expect(visibleText('La traducción automática necesita más texto en japonés.')).toBeDefined()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'JA' }))
+    await waitFor(() => {
+      expect(visibleText('自動翻訳にはもう少し日本語のテキストが必要です。')).toBeDefined()
+    })
+  })
+
+  it('renders the untranslated notice banner in LyricsView without translation column, CopyButton, or DeepL badge', () => {
+    const { container } = renderWithAnnouncer(
+      <LyricsView
+        text={'Hello world\nGoodbye world'}
+        lines={[
+          { text: 'Hello world', segments: [] },
+          { text: 'Goodbye world', segments: [] },
+        ]}
+        translation={{ status: 'untranslated' }}
+        options={{ furigana: true, romaji: false }}
+        onOptions={() => {}}
+        language={language}
+        onSelect={() => {}}
+        onKanji={() => {}}
+      />,
+    )
+
+    expect(visibleText('Automatic translation needs more Japanese text.')).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Open in Google Translate' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in DeepL' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Translated by/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy translation' })).toBeNull()
+    expect(container.querySelector('.md\\:grid-cols-\\[minmax\\(0\\,1\\.2fr\\)_minmax\\(0\\,1fr\\)\\]')).toBeNull()
+
+    expect(politeSlots()).toContain('Automatic translation needs more Japanese text.')
+  })
+
+  it('keeps bilingual alignment and DeepL footer badge in LyricsView when at least one chunk translated', () => {
+    renderWithAnnouncer(
+      <LyricsView
+        text={'猫が好き\nHello world'}
+        lines={[
+          { text: '猫が好き', segments: [] },
+          { text: 'Hello world', segments: [] },
+        ]}
+        translation={{
+          status: 'done',
+          value: 'I like cats\nHello world',
+          provider: 'DeepL',
+          lines: ['I like cats', 'Hello world'],
+        }}
+        options={{ furigana: true, romaji: false }}
+        onOptions={() => {}}
+        language={language}
+        onSelect={() => {}}
+        onKanji={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('I like cats')).toBeInTheDocument()
+    expect(screen.getByText('Hello world')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Translated by DeepL' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy translation' })).toBeInTheDocument()
+  })
 })
 
 describe('CopyButton and SpeakButton feedback', () => {

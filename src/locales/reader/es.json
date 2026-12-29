@@ -90,6 +90,7 @@
   "reader.ime.instructions": "Escribe en rōmaji para introducir kana y pulsa Espacio o ↓ para convertir a kanji",
   "reader.otherPlaceholder": "Otro...",
   "reader.translation.unavailable": "La traducción automática no está disponible aquí.",
+  "reader.translation.untranslated": "La traducción automática necesita más texto en japonés.",
   "reader.copyFailed": "No se pudo copiar",
   "reader.copyBlocked": "Copia bloqueada",
   "reader.pasteUnavailable": "No se puede pegar. Usa Ctrl/Cmd+V",
