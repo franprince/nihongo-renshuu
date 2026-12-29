@@ -549,4 +549,45 @@ describe("useReviewDeck", () => {
       window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
     }
   })
+
+  it("still syncs the matching deck when an earlier REVIEW_DECK_EVENT listener mutates detail.kind", () => {
+    const onEarlyDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReviewDeckChangeDetail>).detail
+      if (detail && typeof detail === "object" && detail.kind === "words") {
+        detail.kind = "kanji"
+        detail.raw = "{\"version\":1,\"items\":[]}"
+      }
+    }
+
+    // Register BEFORE mounting useReviewDeck so this listener mutates detail.kind before store.onCustom runs
+    window.addEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
+    try {
+      const { result: wordsDeck } = renderHook(() => useReviewDeck("words"))
+      const { result: kanjiDeck } = renderHook(() => useReviewDeck("kanji"))
+      const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
+
+      act(() => {
+        expect(wordsDeck.current.save(q1, "saved").persisted).toBe(true)
+      })
+
+      const persistedAfterSave = parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))
+      expect(persistedAfterSave).toHaveLength(1)
+      expect(wordsDeck.current.count).toBe(1)
+      expect(wordsDeck.current.items).toEqual(persistedAfterSave)
+      expect(kanjiDeck.current.count).toBe(0)
+      expect(kanjiDeck.current.items).toEqual([])
+
+      act(() => {
+        expect(wordsDeck.current.remove(q1).persisted).toBe(true)
+      })
+
+      const persistedAfterRemove = parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))
+      expect(persistedAfterRemove).toEqual([])
+      expect(wordsDeck.current.count).toBe(0)
+      expect(wordsDeck.current.items).toEqual([])
+      expect(kanjiDeck.current.count).toBe(0)
+    } finally {
+      window.removeEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
+    }
+  })
 })

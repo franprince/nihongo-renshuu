@@ -4,7 +4,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react"
 import {
   clearReviewDeck,
   cloneReviewDeckItems,
-  isActiveReviewDeckEvent,
+  getActiveReviewDeckDispatch,
   parseReviewDeck,
   readCachedReviewDeck,
   removeReviewItem,
@@ -140,24 +140,23 @@ function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kin
       }
     },
     onCustom: (event: Event) => {
-      const detail = (event as CustomEvent<ReviewDeckKind | ReviewDeckChangeDetail<Kind> | undefined>).detail
-      if (!detail || detail === store.kind) {
-        notifyStoreListeners(store)
-        return
-      }
-      if (typeof detail === "object" && detail.kind === store.kind) {
-        if (
-          typeof detail.raw === "string" &&
-          store.snapshot.raw !== detail.raw &&
-          isActiveReviewDeckEvent(event, store.kind, detail.raw)
-        ) {
-          const cachedItems = readCachedReviewDeck(store.kind, detail.raw)
+      const active = getActiveReviewDeckDispatch(event)
+      if (active) {
+        if (active.kind !== store.kind) return
+        if (store.snapshot.raw !== active.raw) {
+          const cachedItems = readCachedReviewDeck(store.kind, active.raw)
           if (cachedItems !== null) {
-            store.snapshot = buildStoreSnapshot(detail.raw, cachedItems)
+            store.snapshot = buildStoreSnapshot(active.raw, cachedItems)
             emitStoreListeners(store)
             return
           }
         }
+        notifyStoreListeners(store)
+        return
+      }
+
+      const detail = (event as CustomEvent<ReviewDeckKind | ReviewDeckChangeDetail<Kind> | undefined>).detail
+      if (!detail || detail === store.kind || (typeof detail === "object" && detail.kind === store.kind)) {
         notifyStoreListeners(store)
       }
     },
