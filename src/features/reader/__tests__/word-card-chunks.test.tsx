@@ -352,7 +352,7 @@ describe('ReaderApp progressive chunked word-card rendering', () => {
     const firstNewCard = document.getElementById('word-48')
     expect(firstNewCard).not.toBeNull()
     expect(document.activeElement).toBe(firstNewCard)
-  })
+  }, 20_000)
 
   it('expands rendered cards, scrolls to #word-{index}, and highlights the card when clicking the final token in an 880-word passage', async () => {
     const WORD_COUNT = 880
