@@ -193,6 +193,7 @@ describe("Final-question skip across Dates, Numbers, and Kanji cards", () => {
           <NumberGameCard
             difficulty="easy"
             mode="kanjiToArabic"
+            reviewQuestions={[7]}
             sessionId={sessionProps.sessionId}
             onSessionEvent={sessionProps.onSessionEvent}
             isFinalQuestion={sessionProps.isFinalQuestion}
@@ -217,18 +218,63 @@ describe("Final-question skip across Dates, Numbers, and Kanji cards", () => {
     const sheet = container.querySelector(".result-sheet") as HTMLElement
     expect(sheet).toHaveAttribute("data-status", "skipped")
     expect(container.querySelector(".result-user")).toBeNull()
+    expect(within(sheet).queryByText("Your answer:")).toBeNull()
     expect(within(sheet).getByText("Skipped")).toBeInTheDocument()
     expect(within(sheet).queryByText("Incorrect")).toBeNull()
+    expect(within(sheet).getByText("Correct answer:")).toBeInTheDocument()
+    expect(within(sheet).getByText("7")).toBeInTheDocument()
     expect(within(answerBox).queryByText("78")).toBeNull()
     expect(within(sheet).queryByText("78")).toBeNull()
-    expect(getPoliteAnnouncement(container)).toContain("Skipped")
-    expect(getPoliteAnnouncement(container)).not.toContain("Incorrect")
+    const announcement = getPoliteAnnouncement(container)
+    expect(announcement).toContain("Skipped")
+    expect(announcement).toContain("7")
+    expect(announcement).not.toContain("Incorrect")
 
     const summaryBtn = screen.getByRole("button", { name: "View Summary" })
     await nextAnimationFrame()
     expect(document.activeElement).toBe(summaryBtn)
     fireEvent.click(summaryBtn)
     expect(screen.getByTestId("summary-opened")).toBeInTheDocument()
+  })
+
+  it("Numbers: keeps the correct answer visible when skipped even if cleared keypad input matched it", () => {
+    const { container } = render(
+      <SingleQuestionSession>
+        {(sessionProps) => (
+          <NumberGameCard
+            difficulty="medium"
+            mode="kanjiToArabic"
+            reviewQuestions={[78]}
+            sessionId={sessionProps.sessionId}
+            onSessionEvent={sessionProps.onSessionEvent}
+            isFinalQuestion={sessionProps.isFinalQuestion}
+            awaitingSummary={sessionProps.awaitingSummary}
+            onViewSummary={sessionProps.onViewSummary}
+            disableNext={sessionProps.summaryOpen}
+          />
+        )}
+      </SingleQuestionSession>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "7" }))
+    fireEvent.click(screen.getByRole("button", { name: "8" }))
+    const answerBox = container.querySelector(".notebook-answer-line") as HTMLElement
+    expect(within(answerBox).getByText("78")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }))
+
+    expect(container.querySelector("[data-game-card]")).toHaveAttribute("data-feedback", "skipped")
+    const sheet = container.querySelector(".result-sheet") as HTMLElement
+    expect(sheet).toHaveAttribute("data-status", "skipped")
+    expect(container.querySelector(".result-user")).toBeNull()
+    expect(within(sheet).queryByText("Your answer:")).toBeNull()
+    expect(within(answerBox).queryByText("78")).toBeNull()
+    expect(within(sheet).getByText("Correct answer:")).toBeInTheDocument()
+    expect(within(sheet).getByText("78")).toBeInTheDocument()
+    const announcement = getPoliteAnnouncement(container)
+    expect(announcement).toContain("Skipped")
+    expect(announcement).toContain("78")
+    expect(announcement).not.toContain("Incorrect")
   })
 
   it("Kanji: does not flash red Incorrect when skipping the first question during initial background loading", async () => {
