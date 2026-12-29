@@ -465,6 +465,66 @@ describe("Words mode-aware subtitle", () => {
         }
     })
 
+    it("preserves vocabulary actions and conventional readings when retrying missed Review Deck cards in Random Characters mode", async () => {
+        localStorage.clear()
+        localStorage.setItem(practiceKey("words"), JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "characters",
+            playMode: "session",
+            targetCount: 1,
+            filter: null,
+        }))
+        saveReviewItem("words", {
+            word: { kana: "こんにちは", romaji: "konnichiha", type: "hiragana", groups: [], meaning: "hello", kanji: "今日は" },
+            options: null,
+        }, "saved")
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getChar = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "とり", romaji: "tori", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("こんにちは")
+
+            // Miss the deck card so the summary offers "Practice missed items"
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "wrong" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+            fireEvent.click(await screen.findByRole("button", { name: en.viewSummary }))
+            fireEvent.click(await screen.findByRole("button", { name: en["practice.review"] }))
+
+            // Retry with conventional reading: accepted as correct and keeps vocabulary actions
+            expect((await screen.findByTestId("question-display")).textContent).toBe("こんにちは")
+            const retryInput = screen.getByRole("textbox")
+            fireEvent.change(retryInput, { target: { value: "konnichiwa" } })
+            fireEvent.keyDown(retryInput, { key: "Enter" })
+
+            await waitFor(() => expect(screen.getByRole("button", { name: en.viewSummary })).toBeTruthy())
+            expect(screen.getByText(en.correct)).toBeTruthy()
+            expect(screen.getByRole("button", { name: en["reviewDeck.removeFromReview"] })).toBeTruthy()
+            expect(screen.getByRole("link", { name: en["studyBridge.inspectInAnalyzer"] })).toBeTruthy()
+            expect(screen.getByRole("link", { name: new RegExp(en["studyBridge.openInJisho"]) })).toBeTruthy()
+        } finally {
+            unmount?.()
+            load.mockRestore(); getChar.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
     for (const [lang, locale] of [["en", en], ["es", es], ["ja", ja]] as const) {
         it(`shows Review Deck header configuration and subtitle during review and restores regular practice on exit (${lang})`, async () => {
             localStorage.clear()

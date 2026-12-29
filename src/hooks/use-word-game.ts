@@ -23,9 +23,12 @@ export interface InitialWordQuestion {
 
 export const DESKTOP_FULL_TIER_ROUND_THRESHOLD = 10
 
-// Random kana prompts keep strict readings when their mistakes are reviewed.
-// Module scope survives the card unmounting between a session and its review.
+// Random kana prompts keep strict readings when their mistakes are reviewed,
+// while deck vocabulary cards preserve their vocabulary provenance across
+// follow-up mistake retries. Module scope survives the card unmounting
+// between a session and its review.
 const missedCharacterPrompts = new WeakSet<JapaneseWord>()
+const deckVocabularyWords = new WeakSet<JapaneseWord>()
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect
 
@@ -280,7 +283,13 @@ export function useWordGame({
         } else if (word) {
             setLoadError(false)
             setCurrentWord(word)
-            setIsVocabularyWord((isFromReview && reviewSource === "deck") || (gameType === "words" && !missedCharacterPrompts.has(word)))
+            if (isFromReview && reviewSource === "deck") {
+                deckVocabularyWords.add(word)
+            }
+            setIsVocabularyWord(
+                (isFromReview && (reviewSource === "deck" || deckVocabularyWords.has(word))) ||
+                (gameType === "words" && !missedCharacterPrompts.has(word)),
+            )
             setDisplayRomaji(word.romaji)
             setNoWordsAvailable(false)
             setOptions(nextOptions)
