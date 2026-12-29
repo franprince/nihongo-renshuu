@@ -30,7 +30,7 @@ import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import type { Meta, Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji } from './lib/japanese-script'
-import { detectLanguages, hasCachedLanguages, readCachedLanguages, type DetectedLanguages } from './lib/languages'
+import { detectLanguages, hasCachedLanguages, readCachedLanguages, toTag, type DetectedLanguages } from './lib/languages'
 import {
   classifySpotifyInput,
   parseSpotifyLink,
@@ -214,7 +214,7 @@ type Result =
       lyrics: boolean
       transcriptions?: { hiragana: string; romaji: string }
     }
-  | { kind: 'english'; query: string; words: Word[] }
+  | { kind: 'english'; query: string; words: Word[]; romajiKana?: string }
 
 const EMPTY_LINES: ReadingLine[] = []
 
@@ -790,7 +790,17 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           if (cancelled || id !== run.current) return
           const words = await dict.searchEnglishAsync(input)
           if (cancelled || id !== run.current) return
-          next = { kind: 'english', query: input, words }
+          let romajiKana: string | undefined
+          if (words.length === 0 && detect(input) === 'romaji') {
+            try {
+              const { romajiToKana } = await loadRomajiModule()
+              if (cancelled || id !== run.current) return
+              romajiKana = romajiToKana(input)
+            } catch {
+              // Fall back to the raw query in the DeepL link if the optional romaji chunk fails to load.
+            }
+          }
+          next = { kind: 'english', query: input, words, romajiKana }
         } else {
           const [{ japaneseGlyphs }, { analyze, readingLines, transcriptions }, tokenizer] = await Promise.all([
             import('./lib/glyph-normalize'),
@@ -1078,11 +1088,24 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
   }, [visibleWordCount, keyedWords])
   const noMatches = result?.kind === 'english' && result.words.length === 0
+  const emptyQueryMode = noMatches ? detect(result.query) : undefined
+  const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
+  const lockedEnglishMismatch = isEnglishEmptyMismatch && mode === 'english'
+  const emptyDeeplUrl = noMatches
+    ? emptyQueryMode && emptyQueryMode !== 'english'
+      ? `https://www.deepl.com/translator#ja/${toTag(target ?? 'EN-US').toLowerCase()}/${encodeURIComponent(
+          emptyQueryMode === 'romaji' ? (result.romajiKana ?? result.query) : result.query,
+        )}`
+      : `https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`
+    : undefined
   useEffect(() => {
-    if (noMatches) {
-      announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
+    if (!noMatches || resolved !== 'english') return
+    if (lockedEnglishMismatch) {
+      announce(`${t('reader.englishEmpty.lockedTitle')}. ${t('reader.englishEmpty.lockedDescription')}`)
+      return
     }
-  }, [announce, noMatches, t])
+    announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
+  }, [announce, lockedEnglishMismatch, noMatches, resolved, t])
   useAnnounceStatus(
     invalidSpotify
       ? {
@@ -1560,23 +1583,33 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                         </span>
                         <div className="min-w-0">
                           <h2 className="text-sm font-semibold leading-snug text-foreground">
-                            {t('reader.englishEmpty.title')}
+                            {t(isEnglishEmptyMismatch ? 'reader.englishEmpty.lockedTitle' : 'reader.englishEmpty.title')}
                           </h2>
                           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            {t('reader.englishEmpty.description')}
+                            {t(isEnglishEmptyMismatch ? 'reader.englishEmpty.lockedDescription' : 'reader.englishEmpty.description')}
                           </p>
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
-                        <button
-                          type="button"
-                          onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
-                        >
-                          <span>{t('reader.englishEmpty.tryExample')}</span>
-                        </button>
+                        {lockedEnglishMismatch ? (
+                          <button
+                            type="button"
+                            onClick={() => handleModeChange('auto')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:bg-primary/15"
+                          >
+                            <span>{t('reader.englishEmpty.switchToAuto')}</span>
+                          </button>
+                        ) : emptyQueryMode === 'english' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+                          >
+                            <span>{t('reader.englishEmpty.tryExample')}</span>
+                          </button>
+                        ) : null}
                         <a
-                          href={`https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`}
+                          href={emptyDeeplUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary"
