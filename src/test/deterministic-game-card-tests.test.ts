@@ -734,11 +734,17 @@ export function analyzeDeterministicGameCardTests(
       fn: ts.FunctionLikeDeclarationBase,
       outerBindings: ReadonlyMap<string, ConstBinding>,
     ) => {
-      const randomCards: Array<{ card: string; line: number }> = []
+      const candidateCards: Array<{
+        card: string
+        line: number
+        attributes: ts.JsxAttributes
+        bindings: ReadonlyMap<string, ConstBinding>
+      }> = []
       const sheetVars = new Set<string>()
       const renderQueryVars = new Set<string>()
       const exclusionLines: number[] = []
       const mutatedDecls = new Set<ts.VariableDeclaration>(outerMutatedDecls)
+      const visitedExternalDecls = new Set<ts.VariableDeclaration>()
 
       const collectBindingsAndCards = (
         node: ts.Node,
@@ -785,11 +791,36 @@ export function analyzeDeterministicGameCardTests(
 
         if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
           const card = tagNameOf(node.tagName)
+          if (RANDOM_QUESTION_CARDS.has(card)) {
+            candidateCards.push({
+              card,
+              line: lineOf(node),
+              attributes: node.attributes,
+              bindings: scopedBindings,
+            })
+          }
+        }
+
+        if (ts.isCallExpression(node)) {
+          const callee = unwrapExpression(node.expression)
           if (
-            RANDOM_QUESTION_CARDS.has(card) &&
-            !hasDeterministicQuestionProp(node.attributes, scopedBindings, mutatedDecls)
+            ts.isIdentifier(callee) &&
+            (callee.text === "render" || callee.text === "rerender") &&
+            node.arguments[0]
           ) {
-            randomCards.push({ card, line: lineOf(node) })
+            const arg = unwrapExpression(node.arguments[0])
+            if (ts.isIdentifier(arg)) {
+              const bound = scopedBindings.get(arg.text)
+              if (
+                bound &&
+                fn.body &&
+                (bound.decl.pos < fn.body.pos || bound.decl.end > fn.body.end) &&
+                !visitedExternalDecls.has(bound.decl)
+              ) {
+                visitedExternalDecls.add(bound.decl)
+                collectBindingsAndCards(bound.init, outerBindings)
+              }
+            }
           }
         }
 
@@ -801,6 +832,13 @@ export function analyzeDeterministicGameCardTests(
         removeShadowedParamBindings(fn.parameters, testBindings)
         collectBindingsAndCards(fn.body, testBindings)
       }
+
+      const randomCards = candidateCards
+        .filter(
+          (candidate) =>
+            !hasDeterministicQuestionProp(candidate.attributes, candidate.bindings, mutatedDecls),
+        )
+        .map(({ card, line }) => ({ card, line }))
 
       if (randomCards.length === 0 || !fn.body) return
 
@@ -1241,6 +1279,99 @@ describe("Deterministic game-card test static guard", () => {
     })
 
     expect(withUnmodifiedConstList).toEqual([])
+  })
+
+  test("fails when a card is saved in a variable and reviewQuestions is mutated to a random value before render with spread session props and global exclusion, and passes with a fixed list", () => {
+    const withDeferredRenderMutation = analyzeDeterministicGameCardTests({
+      "src/components/game/primitives/__tests__/skipped-feedback.test.tsx": `
+        it("Numbers: saved JSX card with render-prop spread sessionProps mutated before render", () => {
+          const reviewQuestions = [7]
+          const card = (
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                  reviewQuestions={reviewQuestions}
+                />
+              )}
+            </SingleQuestionSession>
+          )
+          reviewQuestions[0] = Math.floor(Math.random() * 10) + 1
+          render(card)
+          expect(screen.queryByText("78")).toBeNull()
+        })
+        it("Numbers: saved JSX card with spread sessionProps object mutated before render", () => {
+          const reviewQuestions = [7]
+          const sessionProps = { sessionId: 1, onSessionEvent: mock(), reviewQuestions }
+          const card = (
+            <NumberGameCard
+              difficulty="easy"
+              mode="kanjiToArabic"
+              {...sessionProps}
+            />
+          )
+          reviewQuestions[0] = Math.floor(Math.random() * 10) + 1
+          render(card)
+          expect(screen.queryByText("78")).not.toBeInTheDocument()
+        })
+        it("Numbers: saved JSX card with sessionProps.reviewQuestions mutated before render", () => {
+          const sessionProps = { sessionId: 1, onSessionEvent: mock(), reviewQuestions: [7] }
+          const card = (
+            <NumberGameCard
+              difficulty="easy"
+              mode="kanjiToArabic"
+              {...sessionProps}
+            />
+          )
+          sessionProps.reviewQuestions[0] = Math.floor(Math.random() * 10) + 1
+          render(card)
+          expect(screen.queryByText("78")).toBeNull()
+        })
+      `,
+    })
+
+    expect(withDeferredRenderMutation).toHaveLength(3)
+    expect(withDeferredRenderMutation.every((d) => d.code === "random-question-global-answer-exclusion")).toBe(true)
+    expect(withDeferredRenderMutation.every((d) => d.card === "NumberGameCard")).toBe(true)
+
+    const withDeferredRenderFixedList = analyzeDeterministicGameCardTests({
+      "src/components/game/primitives/__tests__/skipped-feedback.test.tsx": `
+        it("Numbers: saved JSX card with unmodified reviewQuestions and spread sessionProps", () => {
+          const reviewQuestions = [7]
+          const card = (
+            <SingleQuestionSession>
+              {(sessionProps) => (
+                <NumberGameCard
+                  difficulty="easy"
+                  mode="kanjiToArabic"
+                  {...sessionProps}
+                  reviewQuestions={reviewQuestions}
+                />
+              )}
+            </SingleQuestionSession>
+          )
+          render(card)
+          expect(screen.queryByText("78")).toBeNull()
+        })
+        it("Numbers: saved JSX card with unmodified spread sessionProps object", () => {
+          const reviewQuestions = [7]
+          const sessionProps = { sessionId: 1, onSessionEvent: mock(), reviewQuestions }
+          const card = (
+            <NumberGameCard
+              difficulty="easy"
+              mode="kanjiToArabic"
+              {...sessionProps}
+            />
+          )
+          render(card)
+          expect(screen.queryByText("78")).not.toBeInTheDocument()
+        })
+      `,
+    })
+
+    expect(withDeferredRenderFixedList).toEqual([])
   })
 
   test("passes when random-question cards only check non-answer UI chrome or status labels", () => {
