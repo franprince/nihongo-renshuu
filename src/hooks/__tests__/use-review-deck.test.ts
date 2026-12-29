@@ -550,36 +550,71 @@ describe("useReviewDeck", () => {
     }
   })
 
-  it("still syncs the matching deck when an earlier REVIEW_DECK_EVENT listener mutates detail.kind", () => {
+  it("still syncs the matching deck from cache with a single read when an earlier REVIEW_DECK_EVENT listener mutates detail", () => {
     const onEarlyDeckChange = (event: Event) => {
       const detail = (event as CustomEvent<ReviewDeckChangeDetail>).detail
       if (detail && typeof detail === "object" && detail.kind === "words") {
         detail.kind = "kanji"
         detail.raw = "{\"version\":1,\"items\":[]}"
+        detail.items.length = 0
       }
     }
 
-    // Register BEFORE mounting useReviewDeck so this listener mutates detail.kind before store.onCustom runs
+    // Register BEFORE mounting useReviewDeck so this listener mutates detail before store.onCustom runs
     window.addEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
     try {
       const { result: wordsDeck } = renderHook(() => useReviewDeck("words"))
       const { result: kanjiDeck } = renderHook(() => useReviewDeck("kanji"))
       const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
 
-      act(() => {
-        expect(wordsDeck.current.save(q1, "saved").persisted).toBe(true)
-      })
+      const getMock = mockLocalStorageGetItem()
+      const parseSpy = spyOn(JSON, "parse")
+      try {
+        act(() => {
+          expect(wordsDeck.current.save(q1, "saved").persisted).toBe(true)
+        })
+        expect(getMock.calls).toEqual([reviewDeckKey("words")])
+        expect(parseSpy).toHaveBeenCalledTimes(0)
 
-      const persistedAfterSave = parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))
-      expect(persistedAfterSave).toHaveLength(1)
-      expect(wordsDeck.current.count).toBe(1)
-      expect(wordsDeck.current.items).toEqual(persistedAfterSave)
-      expect(kanjiDeck.current.count).toBe(0)
-      expect(kanjiDeck.current.items).toEqual([])
+        const persistedAfterSave = parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))
+        expect(persistedAfterSave).toHaveLength(1)
+        expect(wordsDeck.current.count).toBe(1)
+        expect(wordsDeck.current.items).toEqual(persistedAfterSave)
+        expect(kanjiDeck.current.count).toBe(0)
+        expect(kanjiDeck.current.items).toEqual([])
 
-      act(() => {
-        expect(wordsDeck.current.remove(q1).persisted).toBe(true)
-      })
+        getMock.reset()
+        parseSpy.mockClear()
+        act(() => {
+          expect(wordsDeck.current.toggle(q1, "saved")).toMatchObject({ persisted: true, saved: false })
+        })
+        expect(getMock.calls).toEqual([reviewDeckKey("words")])
+        expect(parseSpy).toHaveBeenCalledTimes(0)
+        expect(wordsDeck.current.count).toBe(0)
+        expect(wordsDeck.current.items).toEqual([])
+        expect(kanjiDeck.current.count).toBe(0)
+
+        getMock.reset()
+        parseSpy.mockClear()
+        act(() => {
+          expect(wordsDeck.current.toggle(q1, "saved")).toMatchObject({ persisted: true, saved: true })
+        })
+        expect(getMock.calls).toEqual([reviewDeckKey("words")])
+        expect(parseSpy).toHaveBeenCalledTimes(0)
+        expect(wordsDeck.current.count).toBe(1)
+        expect(kanjiDeck.current.count).toBe(0)
+
+        getMock.reset()
+        parseSpy.mockClear()
+        act(() => {
+          expect(wordsDeck.current.remove(q1).persisted).toBe(true)
+        })
+        expect(getMock.calls).toEqual([reviewDeckKey("words")])
+        expect(parseSpy).toHaveBeenCalledTimes(0)
+      } finally {
+        getMock.restore()
+        parseSpy.mockRestore()
+      }
 
       const persistedAfterRemove = parseReviewDeck("words", localStorage.getItem(reviewDeckKey("words")))
       expect(persistedAfterRemove).toEqual([])
