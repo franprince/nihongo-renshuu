@@ -249,7 +249,7 @@ describe("Words session integration", () => {
             summaryOpen: false,
             awaitingSummary: true,
         })
-        expect(result.current.game.feedback).toBe("incorrect")
+        expect(result.current.game.feedback).toBe("skipped")
         expect(result.current.game.displayRomaji).toBe("final")
         expect(result.current.game.userInput).toBe("")
         expect(result.current.game.isLoading).toBe(false)

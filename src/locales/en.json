@@ -68,6 +68,7 @@
   "kanjiReviewSubtitle": "Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.",
   "correct": "Correct!",
   "incorrect": "Incorrect",
+  "skipped": "Skipped",
   "nextKanji": "Next Kanji",
   "selectDifficulty": "Select Difficulty",
   "kanjiEasyHint": "Reading + Romaji + Meaning",

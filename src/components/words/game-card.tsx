@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/core"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import type { WordFilter } from "@/lib/japanese/words"
 import { useI18n } from "@/lib/i18n"
 import type { GameMode, WordsGameType } from "@/types/game"
@@ -24,8 +24,8 @@ import { normalizeLang } from "@/lib/japanese/wordsets"
 import { extractFirstKanji } from "@/lib/review-deck"
 import { ensureNotebookExtendedCjkFonts } from "@/lib/theme"
 
-function FeedbackIcon({ feedback }: { feedback: "correct" | "incorrect" | null }) {
-  if (!feedback) return null
+function FeedbackIcon({ feedback }: { feedback: SessionOutcome | null }) {
+  if (!feedback || feedback === "skipped") return null
   return (
     <div
       className={cn(
@@ -296,6 +296,7 @@ export function GameCard({
                   "transition-[box-shadow,background-color] duration-200", // Focused transition only for specific props
                   feedback === "correct" && "border-success",
                   feedback === "incorrect" && "border-destructive",
+                  feedback === "skipped" && "border-border",
                   !feedback && "border-border focus:border-primary focus:ring-1 focus:ring-primary/20"
                 )}
                 readOnly={feedback !== null || disableNext}
@@ -345,6 +346,7 @@ export function GameCard({
             return (
               <ResultDisplay
                 isCorrect={feedback === "correct"}
+                status={feedback}
                 expectedAnswer={displayRomaji || currentWord.romaji}
                 userAnswer={userInput}
                 speechText={query}

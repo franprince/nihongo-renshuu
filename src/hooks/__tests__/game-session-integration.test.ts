@@ -368,15 +368,17 @@ describe("final-question feedback before session summary", () => {
         expect(result.current.session).toMatchObject({ answeredCount: 1, skippedCount: 1, isFinalQuestion: true, awaitingSummary: false, summaryOpen: false })
         expect(result.current.game.showResult).toBe(false)
 
-        // Final skip reveals missed-answer feedback on the same card without loading a new number
+        // Final skip reveals neutral skipped feedback on the same card without loading a new number and clears partial input
         const finalNumber = result.current.game.currentNumber
         expect(finalNumber).toBeTypeOf("number")
+        act(() => result.current.game.handleKeyPress("9"))
+        expect(result.current.game.userAnswer).toBe("9")
         act(() => {
             result.current.game.handleSkip()
             result.current.game.handleSkip()
         })
         expect(result.current.game.currentNumber).toBe(finalNumber)
-        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: false })
+        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: false, feedback: "skipped", userAnswer: "" })
         expect(result.current.session).toMatchObject({ answeredCount: 2, skippedCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
 
         // Raising target during final feedback keeps the card open so handleNext loads the next number
@@ -416,11 +418,13 @@ describe("final-question feedback before session summary", () => {
         expect(result.current.game.showResult).toBe(false)
         expect(result.current.session).toMatchObject({ answeredCount: 1, isFinalQuestion: true, awaitingSummary: false })
 
-        // Final skip reveals missed-answer feedback on the same question
+        // Final skip reveals neutral skipped feedback on the same question and clears partial input
         const finalQuestion = result.current.game.question
+        act(() => result.current.game.setUserInput("ichi"))
+        expect(result.current.game.userInput).toBe("ichi")
         act(() => result.current.game.handleSkip())
         expect(result.current.game.question).toBe(finalQuestion)
-        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: false })
+        expect(result.current.game).toMatchObject({ showResult: true, isCorrect: false, feedback: "skipped", userInput: "" })
         expect(result.current.session).toMatchObject({ answeredCount: 2, skippedCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
 
         // Calling generateNewQuestion (View Summary) opens the summary
@@ -458,11 +462,11 @@ describe("final-question feedback before session summary", () => {
             expect(result.current.game.currentKanji).not.toBe(firstKanji)
             expect(result.current.session).toMatchObject({ answeredCount: 1, isFinalQuestion: true })
 
-            // Final skip reveals missed-answer feedback on the same kanji without loading a new one
+            // Final skip reveals neutral skipped feedback on the same kanji without loading a new one
             const finalKanji = result.current.game.currentKanji
             act(() => result.current.game.handleSkip())
             expect(result.current.game.currentKanji).toBe(finalKanji)
-            expect(result.current.game).toMatchObject({ isRevealed: true, isCorrect: false, selectedOption: null })
+            expect(result.current.game).toMatchObject({ isRevealed: true, isCorrect: false, feedback: "skipped", selectedOption: null })
             expect(result.current.session).toMatchObject({ answeredCount: 2, skippedCount: 2, sessionComplete: true, awaitingSummary: true, summaryOpen: false })
 
             // handleNext opens summary

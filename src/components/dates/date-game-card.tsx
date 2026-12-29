@@ -24,6 +24,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, isFinalQuestion 
     setUserInput,
     showResult,
     isCorrect,
+    feedback,
     showNumbers,
     setShowNumbers,
     inputRef,
@@ -66,8 +67,6 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, isFinalQuestion 
   const displayLang = /[\u3040-\u30ff\u3400-\u9fff]/.test(displayValue || "") ? "ja" : undefined
   const userAnswerLang = /[ぁ-ヿ一-龯]/.test(userInput) ? "ja" : undefined
 
-  const feedback = showResult ? (isCorrect ? "correct" : "incorrect") : null
-
   return (
     <GameCardContainer feedback={feedback}>
       {usesNumberToggle && (
@@ -96,7 +95,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, isFinalQuestion 
         <label htmlFor="date-answer" className="mb-1.5 block text-sm font-medium">{t("practice.dateLabel")}</label>
         <input
           id="date-answer"
-          aria-invalid={showResult && !isCorrect}
+          aria-invalid={feedback === "incorrect"}
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
           ref={inputRef}
           type="text"
@@ -117,6 +116,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, isFinalQuestion 
         <div className="mb-4">
           <ResultDisplay
             isCorrect={isCorrect}
+            status={feedback ?? undefined}
             expectedAnswer={question.answer}
             expectedAnswerLang="ja"
             userAnswer={userInput}

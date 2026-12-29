@@ -68,6 +68,7 @@
   "kanjiReviewSubtitle": "復習デッキ: 保存・間違えた漢字の読み方を1・2・3キーで選び、Enterキーで次へ進みます。",
   "correct": "正解！",
   "incorrect": "不正解",
+  "skipped": "スキップ",
   "nextKanji": "次の漢字",
   "selectDifficulty": "難易度を選択",
   "kanjiEasyHint": "読み + ローマ字 + 意味",

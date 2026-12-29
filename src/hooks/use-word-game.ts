@@ -9,7 +9,7 @@ import { normalizeLang, requestFullWordset, subscribeWordsetUpdates } from "@/li
 import type { DatasetLanguage } from "@/lib/japanese/wordsets"
 import type { ErrorDetectionResult } from "@/types/japanese"
 import type { GameMode, WordsGameType } from "@/types/game"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import type { Language } from "@/lib/i18n/translations"
 import { useBaseGame } from "./use-base-game"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
@@ -48,7 +48,7 @@ export interface UseWordGameReturn {
     isVocabularyWord: boolean
     userInput: string
     setUserInput: (value: string) => void
-    feedback: "correct" | "incorrect" | null
+    feedback: SessionOutcome | null
     noWordsAvailable: boolean
     loadError: boolean
     isLoading: boolean
