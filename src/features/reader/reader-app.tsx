@@ -28,7 +28,7 @@ import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
-import { detectLanguages, hasCachedLanguages, readCachedLanguages, type DetectedLanguages } from './lib/languages'
+import { detectLanguages, hasCachedLanguages, readCachedLanguages, toTag, type DetectedLanguages } from './lib/languages'
 import {
   classifySpotifyInput,
   parseSpotifyLink,
@@ -48,6 +48,9 @@ import {
   readKanjiOpen,
   readLanguageChoice,
   readReaderHistory,
+  toHistoryEntry,
+  writeReaderHistory,
+  type ReaderHistoryEntry,
 } from './lib/storage'
 import { tokenize, warmUp } from './lib/tokenizer'
 import type { TranslationErrorCode } from './lib/translationTypes'
@@ -93,6 +96,13 @@ const MODES: { id: Mode; labelKey: ReaderTranslationKey }[] = [
   { id: 'romaji', labelKey: 'reader.mode.romaji' },
   { id: 'english', labelKey: 'reader.mode.english' },
 ]
+
+const MODE_LABEL_KEYS: Record<Mode, ReaderTranslationKey> = {
+  auto: 'reader.mode.auto',
+  japanese: 'reader.mode.japanese',
+  romaji: 'reader.mode.romaji',
+  english: 'reader.mode.english',
+}
 
 const disablesIme = (mode: Mode) => mode === 'romaji' || mode === 'english'
 
@@ -144,6 +154,7 @@ const EXAMPLES: { value: string; label?: string; labelKey?: ReaderTranslationKey
 
 const LOADING_TRANSLATION: Translation = { status: 'loading' }
 const UNAVAILABLE_TRANSLATION: Translation = { status: 'unavailable' }
+const UNTRANSLATED_TRANSLATION: Translation = { status: 'untranslated' }
 
 const WIDE_QUERY = '(min-width: 1024px)'
 function subscribeWide(notify: () => void) {
@@ -291,11 +302,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null)
   const showMoreButtonRef = useRef<HTMLButtonElement>(null)
   const [options, setOptions] = useState<DisplayOptions>(DEFAULT_DISPLAY_OPTIONS)
-  const [history, setHistory] = useState<string[]>(DEFAULT_HISTORY)
+  const [history, setHistory] = useState<ReaderHistoryEntry[]>(DEFAULT_HISTORY)
   const [chipTab, setChipTab] = useState<'examples' | 'recent'>('recent')
   const clearHistory = () => {
     setHistory([])
-    writeJson(READER_STORAGE_KEYS.history, [])
+    writeReaderHistory([])
   }
   const showingRecent = history.length > 0 && chipTab === 'recent'
   const [spotify, setSpotify] = useState<SpotifyState>()
@@ -581,8 +592,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       setSpotify(undefined)
     }
   }, [closeKanji])
-  const handleChipSelect = useCallback((value: string) => {
-    if (mode !== 'auto') handleModeChange('auto')
+  const handleChipSelect = useCallback((value: string, targetMode: Mode = 'auto') => {
+    if (mode !== targetMode) handleModeChange(targetMode)
     handleTextChange(value, 'discrete')
   }, [mode, handleModeChange, handleTextChange])
   const dismissSpotify = useCallback(() => {
@@ -781,10 +792,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const sourceLines = source.split('\n')
           const isMultiLine = sourceLines.filter((line) => line.trim()).length > 1
           try {
-            const { text, provider, lines: translatedLines, groups } = await (isMultiLine
+            const translatedResult = await (isMultiLine
               ? translateLines(sourceLines, target, controller.signal)
               : translate(source, target, controller.signal))
-            publish({ status: 'done', value: text, provider, lines: translatedLines, groups }, source)
+            if (translatedResult.skipped) {
+              publish(UNTRANSLATED_TRANSLATION, source)
+            } else {
+              publish(
+                {
+                  status: 'done',
+                  value: translatedResult.text,
+                  provider: translatedResult.provider,
+                  lines: translatedResult.lines,
+                  groups: translatedResult.groups,
+                },
+                source,
+              )
+            }
           } catch (err) {
             if (controller.signal.aborted) return
             if (err instanceof TranslationError && err.code === 'unconfigured') {
@@ -842,13 +866,14 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     if (input.length > MAX_HISTORY_ENTRY_CHARS || isLoadedSpotifyLyrics) return
     const timer = setTimeout(() => {
       setHistory((h) => {
-        const next = [input, ...h.filter((x) => x !== input)].slice(0, 8)
-        writeJson(READER_STORAGE_KEYS.history, next)
+        const entry = toHistoryEntry(input, mode)
+        const next = [entry, ...h.filter((x) => x.text !== input)].slice(0, 8)
+        writeReaderHistory(next)
         return next
       })
     }, 2500)
     return () => clearTimeout(timer)
-  }, [hydratedSynced, input, suppressAnalysis, isLoadedSpotifyLyrics])
+  }, [hydratedSynced, input, mode, suppressAnalysis, isLoadedSpotifyLyrics])
 
   const words = useMemo(
     () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
@@ -973,11 +998,24 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
   }, [visibleWordCount, keyedWords])
   const noMatches = result?.kind === 'english' && result.words.length === 0
+  const emptyQueryMode = noMatches ? detect(result.query) : undefined
+  const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
+  const lockedEnglishMismatch = isEnglishEmptyMismatch && mode === 'english'
+  const emptyDeeplUrl = noMatches
+    ? emptyQueryMode && emptyQueryMode !== 'english'
+      ? `https://www.deepl.com/translator#ja/${toTag(target ?? 'EN-US').toLowerCase()}/${encodeURIComponent(
+          emptyQueryMode === 'romaji' ? romajiToKana(result.query) : result.query,
+        )}`
+      : `https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`
+    : undefined
   useEffect(() => {
-    if (noMatches) {
-      announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
+    if (!noMatches || resolved !== 'english') return
+    if (lockedEnglishMismatch) {
+      announce(`${t('reader.englishEmpty.lockedTitle')}. ${t('reader.englishEmpty.lockedDescription')}`)
+      return
     }
-  }, [announce, noMatches, t])
+    announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
+  }, [announce, lockedEnglishMismatch, noMatches, resolved, t])
   useAnnounceStatus(
     invalidSpotify
       ? {
@@ -1174,22 +1212,36 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 </div>
               )}
               {!input && (showingRecent
-                ? history.map((value) => {
-                    const preview = formatHistoryPreview(value)
-                    return { value, label: preview.label, title: preview.title, labelKey: undefined }
+                ? history.map((entry) => {
+                    const preview = formatHistoryPreview(entry.text)
+                    const entryMode: Mode = entry.mode ?? 'auto'
+                    const modeLabel = entryMode !== 'auto' ? t(MODE_LABEL_KEYS[entryMode]) : undefined
+                    return {
+                      value: entry.text,
+                      mode: entryMode,
+                      modeLabel,
+                      label: preview.label,
+                      title: modeLabel ? `${preview.title} (${modeLabel})` : preview.title,
+                      labelKey: undefined,
+                    }
                   })
-                : EXAMPLES.map((ex) => ({ ...ex, title: undefined }))
+                : EXAMPLES.map((ex) => ({ ...ex, mode: 'auto' as Mode, modeLabel: undefined, title: undefined }))
               ).slice(0, 6).map((ex) => (
                 <button
                   key={ex.value}
                   type="button"
                   title={ex.title}
-                  onClick={() => handleChipSelect(ex.value)}
+                  onClick={() => handleChipSelect(ex.value, ex.mode)}
                   className="inline-flex max-w-[14rem] items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary sm:max-w-[16rem]"
                 >
                   {showingRecent && <Clock className="size-3 shrink-0" />}
                   {parseSpotifyLink(ex.value) && <Music className="size-3 shrink-0 text-[#1db954]" />}
                   <span lang={!ex.labelKey && hasJapanese(ex.label ?? ex.value) ? "ja" : undefined} className="truncate">{ex.labelKey ? t(ex.labelKey) : (ex.label ?? ex.value)}</span>
+                  {ex.modeLabel && (
+                    <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium leading-none text-muted-foreground">
+                      {ex.modeLabel}
+                    </span>
+                  )}
                 </button>
               ))}
               {!input && showingRecent && (
@@ -1431,23 +1483,33 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                         </span>
                         <div className="min-w-0">
                           <h2 className="text-sm font-semibold leading-snug text-foreground">
-                            {t('reader.englishEmpty.title')}
+                            {t(isEnglishEmptyMismatch ? 'reader.englishEmpty.lockedTitle' : 'reader.englishEmpty.title')}
                           </h2>
                           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            {t('reader.englishEmpty.description')}
+                            {t(isEnglishEmptyMismatch ? 'reader.englishEmpty.lockedDescription' : 'reader.englishEmpty.description')}
                           </p>
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
-                        <button
-                          type="button"
-                          onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
-                        >
-                          <span>{t('reader.englishEmpty.tryExample')}</span>
-                        </button>
+                        {lockedEnglishMismatch ? (
+                          <button
+                            type="button"
+                            onClick={() => handleModeChange('auto')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:bg-primary/15"
+                          >
+                            <span>{t('reader.englishEmpty.switchToAuto')}</span>
+                          </button>
+                        ) : emptyQueryMode === 'english' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+                          >
+                            <span>{t('reader.englishEmpty.tryExample')}</span>
+                          </button>
+                        ) : null}
                         <a
-                          href={`https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`}
+                          href={emptyDeeplUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary"
