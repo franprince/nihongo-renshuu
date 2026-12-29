@@ -1,6 +1,7 @@
 import { ExternalLink, Info, RotateCcw } from 'lucide-react'
 import { memo, useMemo } from 'react'
 import { LangText } from '@/components/ui/lang-text'
+import { useAnnounceStatus } from '@/components/ui/live-region'
 import { useReaderI18n as useI18n, type ReaderTranslationKey } from '../i18n'
 import type { Segment } from '../lib/analyze'
 import type { Provider } from '../lib/translate'
@@ -8,7 +9,7 @@ import type { TranslationErrorCode, TranslationGroup } from '../lib/translationT
 import { hiraToKata } from '../lib/japanese'
 import { googleCode, toTag, type Language } from '../lib/languages'
 import { LanguagePicker, type LanguageChoice } from './LanguagePicker'
-import { Badge, Card, CopyButton, Ruby, Skeleton, SpeakButton, ToggleChip, useAnnounceStatus } from './ui'
+import { Badge, Card, CopyButton, Ruby, Skeleton, SpeakButton, ToggleChip } from './ui'
 
 export type DisplayOptions = { furigana: boolean; romaji: boolean }
 
@@ -118,6 +119,7 @@ const TRANSLATION_ERROR_KEYS: Record<TranslationErrorCode, ReaderTranslationKey>
 export type Translation =
   | { status: 'loading' }
   | { status: 'done'; value: string; provider: Provider; lines?: string[]; groups?: TranslationGroup[] }
+  | { status: 'untranslated' }
   | { status: 'unavailable' }
   | { status: 'error'; code: TranslationErrorCode; retryable?: boolean }
 
@@ -209,16 +211,25 @@ export const TranslationContent = memo(function TranslationContent({
   useAnnounceStatus(
     translation?.status === 'loading'
       ? { key: 'loading', message: t('reader.translation.translating'), politeness: 'polite' }
-      : translation?.status === 'unavailable'
-        ? { key: 'unavailable', message: t('reader.translation.unavailable'), politeness: 'polite' }
-        : translation?.status === 'error' && translation.code
-          ? { key: `error:${translation.code}`, message: t(TRANSLATION_ERROR_KEYS[translation.code]), politeness: 'assertive' }
-          : null,
+      : translation?.status === 'untranslated'
+        ? { key: 'untranslated', message: t('reader.translation.untranslated'), politeness: 'polite' }
+        : translation?.status === 'unavailable'
+          ? { key: 'unavailable', message: t('reader.translation.unavailable'), politeness: 'polite' }
+          : translation?.status === 'error' && translation.code
+            ? { key: `error:${translation.code}`, message: t(TRANSLATION_ERROR_KEYS[translation.code]), politeness: 'assertive' }
+            : null,
   )
 
-  const unavailableUrls = useMemo(
-    () => (translation?.status === 'unavailable' && text ? externalTranslationUrls(text, target) : null),
-    [translation?.status, text, target],
+  const infoNotice =
+    translation?.status === 'unavailable'
+      ? t('reader.translation.unavailable')
+      : translation?.status === 'untranslated'
+        ? t('reader.translation.untranslated')
+        : null
+
+  const infoUrls = useMemo(
+    () => (infoNotice && text ? externalTranslationUrls(text, target) : null),
+    [infoNotice, text, target],
   )
   return (
     <div className="min-h-7">
@@ -235,15 +246,15 @@ export const TranslationContent = memo(function TranslationContent({
           {attribution && <> <ProviderBadge provider={translation.provider} /></>}
         </p>
       )}
-      {translation?.status === 'unavailable' && (
+      {infoNotice && (
         <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-secondary/60 px-4 py-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
             <Info className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>{t("reader.translation.unavailable")}</span>
+            <span>{infoNotice}</span>
           </div>
-          {unavailableUrls && (
+          {infoUrls && (
             <div className="flex flex-wrap items-center gap-2">
-              {unavailableUrls.map(({ name, href }) => (
+              {infoUrls.map(({ name, href }) => (
                 <a
                   key={name}
                   href={href}
@@ -327,7 +338,9 @@ export const Transcriptions = memo(function Transcriptions({ text, hiragana, rom
         <div className="-mx-2.5 flex flex-wrap items-center justify-between gap-1">
           <LanguagePicker {...language} />
           <div className="flex items-center">
-            {translation?.status !== 'unavailable' && <TranslationLinks text={text} target={language.target} />}
+            {translation?.status !== 'unavailable' && translation?.status !== 'untranslated' && (
+              <TranslationLinks text={text} target={language.target} />
+            )}
             {translation?.status === 'done' && <CopyButton text={translation.value} label={t("reader.translation.copy")} />}
           </div>
         </div>
