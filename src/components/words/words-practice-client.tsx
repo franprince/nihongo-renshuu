@@ -5,7 +5,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation"
 import { GameCard } from "./game-card"
 import { getWordsSubtitleKey } from "./words-subtitle"
-import { Card, CardContent } from "@/components/ui/card"
+import { PracticeStatusCard } from "@/components/game/primitives"
 import { StatsDisplay } from "@/components/game/stats-display"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
 import { LazyReviewDeckManagerDialog } from "@/components/game/lazy-review-deck-manager"
@@ -310,15 +310,16 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           tableCharacterLabel={t("tableCharacter")}
           tableErrorsLabel={t("tableErrors")}
         />
-      : groupError ? <div className="space-y-3 rounded-xl border p-5"><p>{t("practice.loadingError")}</p><button className="min-h-11 underline" onClick={() => { setGroupError(false); setAttempt(value => value + 1) }}>{t("practice.retry")}</button></div>
+      : groupError ? (
+        <PracticeStatusCard
+          status="error"
+          message={t("practice.loadingError")}
+          actionLabel={t("practice.retry")}
+          onAction={() => { setGroupError(false); setAttempt(value => value + 1) }}
+        />
+      )
       : !groupsReady ? (
-        <div className="w-full max-w-none mx-auto" aria-busy="true">
-          <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
-            <CardContent className="py-12 text-center">
-              <p className="text-muted-foreground motion-safe:animate-pulse">{t("loading")}</p>
-            </CardContent>
-          </Card>
-        </div>
+        <PracticeStatusCard status="loading" message={t("loading")} />
       )
       : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} isFinalQuestion={session.isFinalQuestion} awaitingSummary={session.awaitingSummary} onViewSummary={session.openSummary} onRequestOpenSettings={openSettings} disableNext={session.summaryOpen} deferLoad={!searchParamsReady} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
     {mobileConfirmOpen && (
