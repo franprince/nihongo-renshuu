@@ -82,3 +82,28 @@ export function focusFirstAvailableTarget(
   target.focus()
   return true
 }
+
+export function scheduleFocusRestore(
+  targets?: FocusTargetInput,
+  options?: { includeMainFallback?: boolean; onlyIfFocusLost?: boolean },
+): () => void {
+  const resolvedOptions = {
+    includeMainFallback: options?.includeMainFallback ?? true,
+    onlyIfFocusLost: options?.onlyIfFocusLost ?? true,
+  }
+  const restore = () => {
+    focusFirstAvailableTarget(targets, resolvedOptions)
+  }
+
+  if (typeof requestAnimationFrame === "function") {
+    const frameId = requestAnimationFrame(restore)
+    return () => {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(frameId)
+      }
+    }
+  }
+
+  restore()
+  return () => {}
+}
