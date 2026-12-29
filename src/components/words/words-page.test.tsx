@@ -944,9 +944,21 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
         return () => { window.matchMedia = originalMatchMedia }
     }
 
+    const idleWordsetStates = {
+        en: { lang: "en" as const, status: "idle" as const },
+        es: { lang: "es" as const, status: "idle" as const },
+    }
+    function mockIdleWordsetState() {
+        const stateSpy = spyOn(wordsetAcquisition, "state").mockImplementation(
+            (lang) => idleWordsetStates[lang === "es" ? "es" : "en"],
+        )
+        return () => stateSpy.mockRestore()
+    }
+
     it("renders /words?review=1 directly on mobile Save-Data without opening MobileWordsetModal and resumes prompt on exit", async () => {
         localStorage.clear()
         const restoreMobile = mockMobileViewport()
+        const restoreWordsetState = mockIdleWordsetState()
         saveReviewItem("words", {
             word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat", kanji: "猫" },
             options: null,
@@ -992,6 +1004,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             expect(await screen.findByTestId("mobile-wordset-modal")).toBeTruthy()
         } finally {
             unmount?.()
+            restoreWordsetState()
             restoreMobile()
             acquire.mockRestore(); getMetadata.mockRestore(); load.mockRestore(); getChar.mockRestore(); getWord.mockRestore()
             localStorage.clear()
@@ -1001,6 +1014,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
     it("starts /words?preset=beginner in guess mode on mobile Save-Data without triggering acquisition.acquire", async () => {
         localStorage.clear()
         const restoreMobile = mockMobileViewport()
+        const restoreWordsetState = mockIdleWordsetState()
         const acquire = spyOn(wordsetAcquisition, "acquire").mockImplementation(async () => {
             throw new ConsentRequired("en")
         })
@@ -1034,6 +1048,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             expect(localStorage.getItem(practiceKey("words"))).toBeNull()
         } finally {
             unmount?.()
+            restoreWordsetState()
             restoreMobile()
             acquire.mockRestore(); load.mockRestore(); getChar.mockRestore()
             localStorage.clear()
@@ -1043,6 +1058,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
     it("keeps guess mode and avoids saving words or characters when canceling MobileWordsetModal, and persists words only after confirm succeeds", async () => {
         localStorage.clear()
         const restoreMobile = mockMobileViewport()
+        const restoreWordsetState = mockIdleWordsetState()
         const savedGuess = JSON.stringify({
             version: 1,
             mode: "hiragana",
@@ -1127,6 +1143,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             expect(JSON.parse(localStorage.getItem(practiceKey("words")) ?? "null")?.gameType).toBe("words")
         } finally {
             unmount?.()
+            restoreWordsetState()
             restoreMobile()
             HTMLElement.prototype.scrollIntoView = originalScroll
             document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()
@@ -1138,6 +1155,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
     it("keeps words persistence deferred when pacing changes during a failing mobile auto-acquisition", async () => {
         localStorage.clear()
         const restoreMobile = mockMobileViewport()
+        const restoreWordsetState = mockIdleWordsetState()
         const savedGuess = JSON.stringify({
             version: 1,
             mode: "hiragana",
@@ -1256,6 +1274,7 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             })
         } finally {
             unmount?.()
+            restoreWordsetState()
             restoreMobile()
             HTMLElement.prototype.scrollIntoView = originalScroll
             document.head.querySelector("#notebook-cjk-extended-fonts")?.remove()

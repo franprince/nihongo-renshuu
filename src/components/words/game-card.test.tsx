@@ -329,41 +329,45 @@ describe("Words GameCard", () => {
   for (const gameType of ["characters", "guess"] as const) {
     it(`renders Remove from review and Inspect in Analyzer for Review Deck prompts in ${gameType} mode`, async () => {
       saveReviewItem("words", reviewQuestion, "saved")
+      const getWord = gameType === "guess" ? spyOn(words, "getRandomWord").mockResolvedValue(null) : null
+      try {
+        const { container } = render(
+          <I18nProvider initialLang="en">
+            <LiveAnnouncerProvider>
+              <GameCard
+                mode="hiragana"
+                gameType={gameType}
+                filter={defaultFilter}
+                sessionId={gameType === "characters" ? 14 : 15}
+                onSessionEvent={mock()}
+                reviewQuestions={[reviewQuestion]}
+              />
+            </LiveAnnouncerProvider>
+          </I18nProvider>
+        )
 
-      const { container } = render(
-        <I18nProvider initialLang="en">
-          <LiveAnnouncerProvider>
-            <GameCard
-              mode="hiragana"
-              gameType={gameType}
-              filter={defaultFilter}
-              sessionId={gameType === "characters" ? 14 : 15}
-              onSessionEvent={mock()}
-              reviewQuestions={[reviewQuestion]}
-            />
-          </LiveAnnouncerProvider>
-        </I18nProvider>
-      )
+        await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("あいう"))
+        if (gameType === "guess") {
+          await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "aiu" }))
+          })
+        } else {
+          fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Check" }))
+          })
+        }
 
-      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("あいう"))
-      if (gameType === "guess") {
-        await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
-        await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: "aiu" }))
+        await waitFor(() => {
+          expect(container.querySelector(".result-sheet")).not.toBeNull()
         })
-      } else {
-        fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
-        await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: "Check" }))
-        })
+        expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
+        expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
+        expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
+      } finally {
+        getWord?.mockRestore()
       }
-
-      await waitFor(() => {
-        expect(container.querySelector(".result-sheet")).not.toBeNull()
-      })
-      expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
-      expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
-      expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
     })
   }
 
