@@ -426,6 +426,75 @@ describe("useReviewDeck", () => {
     expect(result.current.items[0]?.key).toBe("hiragana:つき:")
   })
 
+  it("recovers the current deck from localStorage when a matching REVIEW_DECK_EVENT is re-dispatched after an unnotified write", () => {
+    let capturedDetail: ReviewDeckChangeDetail<"words"> | undefined
+    const onDeckChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReviewDeckChangeDetail>).detail
+      if (detail?.kind === "words") {
+        capturedDetail = detail as ReviewDeckChangeDetail<"words">
+      }
+    }
+    window.addEventListener(REVIEW_DECK_EVENT, onDeckChange)
+
+    try {
+      const { result } = renderHook(() => useReviewDeck("words"))
+      const q1 = wordQuestion("れんしゅう", "renshuu", "practice")
+      const q2 = wordQuestion("つき", "tsuki", "moon")
+
+      act(() => {
+        expect(result.current.save(q1, "saved").persisted).toBe(true)
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:れんしゅう:"])
+      expect(capturedDetail?.raw).toBeString()
+
+      // Re-dispatching the same event while storage is still fresh should not parse or change snapshot
+      const snapshotBeforeFreshReplay = result.current.items
+      const parseSpy = spyOn(JSON, "parse")
+      const getMock = mockLocalStorageGetItem()
+      try {
+        act(() => {
+          window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: capturedDetail }))
+        })
+        expect(getMock.calls).toHaveLength(1)
+        expect(parseSpy).toHaveBeenCalledTimes(0)
+        expect(result.current.items).toBe(snapshotBeforeFreshReplay)
+      } finally {
+        getMock.restore()
+        parseSpy.mockRestore()
+      }
+
+      // Directly overwrite localStorage without dispatching any event
+      const updatedRaw = JSON.stringify({
+        version: 1,
+        items: [{ key: "hiragana:つき:", source: "saved", addedAt: 2, question: q2 }],
+      })
+      localStorage.setItem(reviewDeckKey("words"), updatedRaw)
+
+      // Re-dispatch the previous event whose raw matches the stale snapshot
+      act(() => {
+        window.dispatchEvent(new CustomEvent(REVIEW_DECK_EVENT, { detail: capturedDetail }))
+      })
+      expect(result.current.count).toBe(1)
+      expect(result.current.items.map((item) => item.key)).toEqual(["hiragana:つき:"])
+
+      // Also verify recovery when localStorage is cleared directly without notification
+      const currentRaw = localStorage.getItem(reviewDeckKey("words"))!
+      localStorage.removeItem(reviewDeckKey("words"))
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent(REVIEW_DECK_EVENT, {
+            detail: { kind: "words", raw: currentRaw, items: [] },
+          }),
+        )
+      })
+      expect(result.current.count).toBe(0)
+      expect(result.current.items).toEqual([])
+    } finally {
+      window.removeEventListener(REVIEW_DECK_EVENT, onDeckChange)
+    }
+  })
+
   it("keeps study-bridge.test.tsx free of static timeout and wordsetAcquisition analysis of unrelated test files", () => {
     const studyBridgePath = path.resolve(import.meta.dir, "../../features/reader/__tests__/study-bridge.test.tsx")
     const sourceText = readFileSync(studyBridgePath, "utf8")
