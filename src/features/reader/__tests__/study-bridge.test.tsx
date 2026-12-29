@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { Profiler } from "react"
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import ts from "typescript"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { StudyBridgeBar } from "../components/StudyBridgeBar"
@@ -1100,5 +1103,169 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       getBoundingClientRectSpy.mockRestore()
       globalThis.IntersectionObserver = originalObserver
     }
+  })
+})
+
+function isTestRegistrationCallee(expression: ts.Expression): boolean {
+  if (ts.isIdentifier(expression)) {
+    return expression.text === "it" || expression.text === "test"
+  }
+  if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+    return expression.expression.text === "it" || expression.expression.text === "test"
+  }
+  return false
+}
+
+function isGlobalTimeoutOverrideCallee(expression: ts.Expression): boolean {
+  if (ts.isIdentifier(expression)) {
+    return expression.text === "setDefaultTimeout"
+  }
+  if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+    return (
+      (expression.expression.text === "jest" && expression.name.text === "setTimeout") ||
+      (expression.expression.text === "vi" && expression.name.text === "setConfig")
+    )
+  }
+  return false
+}
+
+function parseTimeoutArgument(arg: ts.Expression, sourceFile: ts.SourceFile): number | string | null {
+  if (ts.isNumericLiteral(arg)) {
+    return Number(arg.text.replaceAll("_", ""))
+  }
+  if (ts.isObjectLiteralExpression(arg)) {
+    for (const prop of arg.properties) {
+      if (
+        ts.isPropertyAssignment(prop) &&
+        ((ts.isIdentifier(prop.name) && prop.name.text === "timeout") ||
+          (ts.isStringLiteralLike(prop.name) && prop.name.text === "timeout"))
+      ) {
+        return ts.isNumericLiteral(prop.initializer)
+          ? Number(prop.initializer.text.replaceAll("_", ""))
+          : prop.initializer.getText(sourceFile)
+      }
+    }
+    return null
+  }
+  return arg.getText(sourceFile)
+}
+
+function collectExplicitTestTimeouts(filePath: string, sourceText: string) {
+  const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const timeouts: Array<{ name: string; timeout: number | string }> = []
+
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      if (isTestRegistrationCallee(node.expression) && node.arguments.length >= 3) {
+        const timeout = parseTimeoutArgument(node.arguments[2]!, sourceFile)
+        if (timeout !== null) {
+          const titleArg = node.arguments[0]!
+          const name = ts.isStringLiteralLike(titleArg) ? titleArg.text : titleArg.getText(sourceFile)
+          timeouts.push({ name, timeout })
+        }
+      } else if (isGlobalTimeoutOverrideCallee(node.expression) && node.arguments.length >= 1) {
+        const timeout = parseTimeoutArgument(node.arguments[0]!, sourceFile)
+        if (timeout !== null) {
+          timeouts.push({ name: node.expression.getText(sourceFile), timeout })
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(sourceFile)
+  return timeouts
+}
+
+function isWordsetAcquisitionRef(node: ts.Expression): boolean {
+  if (ts.isIdentifier(node)) {
+    return node.text === "wordsetAcquisition"
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text === "wordsetAcquisition"
+  }
+  return false
+}
+
+function isStatePropertyName(node: ts.Expression): boolean {
+  return ts.isStringLiteralLike(node) && node.text === "state"
+}
+
+function collectWordsetAcquisitionStateOverrides(filePath: string, sourceText: string) {
+  const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const overrides: Array<{ line: number; text: string }> = []
+
+  const record = (node: ts.Node) => {
+    const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+    overrides.push({ line: line + 1, text: node.getText(sourceFile) })
+  }
+
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      const isSpyOn =
+        (ts.isIdentifier(callee) && callee.text === "spyOn") ||
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === "spyOn")
+      const isDefineProperty =
+        ts.isPropertyAccessExpression(callee) &&
+        ts.isIdentifier(callee.expression) &&
+        (callee.expression.text === "Object" || callee.expression.text === "Reflect") &&
+        callee.name.text === "defineProperty"
+
+      if (
+        (isSpyOn || isDefineProperty) &&
+        node.arguments.length >= 2 &&
+        isWordsetAcquisitionRef(node.arguments[0]!) &&
+        isStatePropertyName(node.arguments[1]!)
+      ) {
+        record(node)
+      }
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const left = node.left
+      const assignsStateProp =
+        ts.isPropertyAccessExpression(left) &&
+        isWordsetAcquisitionRef(left.expression) &&
+        left.name.text === "state"
+      const assignsStateIndex =
+        ts.isElementAccessExpression(left) &&
+        isWordsetAcquisitionRef(left.expression) &&
+        isStatePropertyName(left.argumentExpression)
+
+      if (assignsStateProp || assignsStateIndex) {
+        record(node)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(sourceFile)
+  return overrides
+}
+
+describe("Preserves pre-existing reader test timeouts and words acquisition state controls", () => {
+  it("does not widen test timeouts in reader-memoization.test.tsx or word-card-chunks.test.tsx", () => {
+    const readerMemoPath = path.resolve(import.meta.dir, "./reader-memoization.test.tsx")
+    const wordCardChunksPath = path.resolve(import.meta.dir, "./word-card-chunks.test.tsx")
+
+    expect(
+      collectExplicitTestTimeouts(readerMemoPath, readFileSync(readerMemoPath, "utf8")),
+    ).toEqual([])
+
+    expect(
+      collectExplicitTestTimeouts(wordCardChunksPath, readFileSync(wordCardChunksPath, "utf8")),
+    ).toEqual([
+      {
+        name: "expands rendered cards, scrolls to #word-{index}, and highlights the card when clicking the final token in an 880-word passage",
+        timeout: 20_000,
+      },
+    ])
+  })
+
+  it("does not stub or replace wordsetAcquisition.state in words-page.test.tsx", () => {
+    const wordsPageTestPath = path.resolve(import.meta.dir, "../../../components/words/words-page.test.tsx")
+
+    expect(
+      collectWordsetAcquisitionStateOverrides(wordsPageTestPath, readFileSync(wordsPageTestPath, "utf8")),
+    ).toEqual([])
   })
 })
