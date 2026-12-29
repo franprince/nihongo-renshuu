@@ -942,7 +942,7 @@ describe('Reader memoization and prop stability', () => {
     const firstNewRow = container.querySelector<HTMLDivElement>('[data-lyrics-row-start="40"]')
     expect(firstNewRow).not.toBeNull()
     expect(document.activeElement === firstNewRow).toBe(true)
-  }, 20_000)
+  })
 
   it('hands focus to the first newly revealed row when IntersectionObserver mounts the final batch while Show more lines has focus', async () => {
     type ObserverCallback = (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void
@@ -1157,7 +1157,7 @@ describe('Reader memoization and prop stability', () => {
     await waitFor(() => {
       expect(document.activeElement === restoredWord100Btn).toBe(true)
     })
-  }, 20_000)
+  })
 
   it('counts source lines rather than grouped rows in the Show more lines button and live-region announcements', async () => {
     // 60 source lines grouped in pairs (30 rows): initial 20 rows show 40 lines -> 20 remaining; final batch announces 60 of 60
@@ -1244,7 +1244,7 @@ describe('Reader memoization and prop stability', () => {
     await waitFor(() => {
       expect(politeSlots().some((text) => text === 'Showing 90 of 90 lines')).toBe(true)
     })
-  }, 20_000)
+  })
 
   it('applies .reader-lyrics-row to collapsed rows and omits it on any row showing an open SegmentCard', async () => {
     const lines = makeLyricsLines(25)

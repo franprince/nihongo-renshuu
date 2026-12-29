@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test"
+import { describe, expect, it, spyOn } from "bun:test"
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
 import { StrictMode } from "react"
@@ -933,24 +933,6 @@ describe("Words review deck source filtering", () => {
 })
 
 describe("Mobile Save-Data demand gating and mode preservation", () => {
-    const idleStates = {
-        en: { lang: "en", status: "idle" },
-        es: { lang: "es", status: "idle" },
-    } as const
-    let stateSpy: ReturnType<typeof spyOn<typeof wordsetAcquisition, "state">> | undefined
-
-    beforeEach(() => {
-        // Isolate from earlier test files that leave the module-level wordsetAcquisition singleton in a failed state
-        stateSpy = spyOn(wordsetAcquisition, "state").mockImplementation(
-            (lang: string) => idleStates[lang === "es" ? "es" : "en"],
-        )
-    })
-
-    afterEach(() => {
-        stateSpy?.mockRestore()
-        stateSpy = undefined
-    })
-
     function mockMobileViewport() {
         const originalMatchMedia = window.matchMedia
         window.matchMedia = (query: string) => ({
