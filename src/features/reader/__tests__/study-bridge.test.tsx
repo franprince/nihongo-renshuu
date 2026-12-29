@@ -346,17 +346,30 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
     const saveButtons = screen.getAllByRole("button", { name: "Save to review" })
     expect(saveButtons).toHaveLength(40)
 
+    let secondClickUpdates: Array<[string, number]> = []
+    let secondClickKeySetRebuilds = 0
     let warmGetItemCalls = 0
     let warmParseCalls = 0
     try {
       fireEvent.click(saveButtons[0]!)
+      expect(screen.getByRole("button", { name: "Remove from review" })).toBe(saveButtons[0]!)
+      expect(saveButtons[0]!).not.toHaveAttribute("aria-pressed")
+      expect(saveButtons[1]!.getAttribute("aria-label")).toBe("Save to review")
+      expect(saveButtons[1]!).not.toHaveAttribute("aria-pressed")
+      expect(Array.from(updatesByCard.entries())).toEqual([["card-100", 1]])
+      expect(keySetRebuilds).toBe(1)
       expect(getItemCalls).toBe(1)
       expect(parseSpy).not.toHaveBeenCalled()
 
-      // Clicking a second card while the deck is warm must also perform 1 getItem and 0 JSON.parse calls
+      // Clicking a second card while the deck is warm must also re-render only that card,
+      // rebuild the keySet once, and perform 1 getItem and 0 JSON.parse calls
+      updatesByCard.clear()
+      const keySetRebuildsBeforeSecondClick = keySetRebuilds
       getItemCalls = 0
       parseSpy.mockClear()
       fireEvent.click(saveButtons[1]!)
+      secondClickUpdates = Array.from(updatesByCard.entries())
+      secondClickKeySetRebuilds = keySetRebuilds - keySetRebuildsBeforeSecondClick
       warmGetItemCalls = getItemCalls
       warmParseCalls = parseSpy.mock.calls.length
     } finally {
@@ -369,9 +382,11 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
 
     expect(screen.getAllByRole("button", { name: "Remove from review" })).toEqual([saveButtons[0]!, saveButtons[1]!])
     expect(saveButtons[0]!).not.toHaveAttribute("aria-pressed")
+    expect(saveButtons[1]!).not.toHaveAttribute("aria-pressed")
     expect(saveButtons[2]!.getAttribute("aria-label")).toBe("Save to review")
     expect(saveButtons[2]!).not.toHaveAttribute("aria-pressed")
-    expect(Array.from(updatesByCard.entries())).toEqual([["card-100", 1], ["card-101", 1]])
+    expect(secondClickUpdates).toEqual([["card-101", 1]])
+    expect(secondClickKeySetRebuilds).toBe(1)
     expect(keySetRebuilds).toBe(2)
     // 1 read inside toggleReviewItem + 0 reads inside the shared hub handler (enriched event payload)
     expect(warmGetItemCalls).toBe(1)
