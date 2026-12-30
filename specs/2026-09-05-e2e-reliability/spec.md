@@ -24,3 +24,7 @@ transaction completion handler referencing an uninitialized request after a
 synchronous storage failure, the Dates display toggle covered by the question
 layer, and Numbers restart leaving the completed round visible. These findings
 were reported during execution; no session architecture refactor is included.
+
+## CI runtime follow-up
+
+Keep the full Chromium suite and failure evidence. Reduce serial browser work and generate reader data only once per CI build.
