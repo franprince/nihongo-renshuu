@@ -35,7 +35,8 @@ const MAX_PICKS = 500
 type Range = { start: number; end: number }
 type Conversion = { start: number; phrases: (Phrase & { chosen: number })[]; active: number }
 
-export type PreloadedImeRange = { start: number; end: number; commit?: boolean; caret?: number }
+export type PreloadedImeSegment = { start: number; end: number; commit?: boolean }
+export type PreloadedImeRange = { ranges: PreloadedImeSegment[]; caret: number }
 export type JapaneseTextareaImeAria = { hasListbox: boolean; activeDescendant?: string }
 export interface JapaneseTextareaImeController {
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -133,37 +134,58 @@ export function JapaneseTextareaIme({
     if (!preloaded) return
     const { value: currentValue, update: currentUpdate } = latestRef.current
     const el = textareaRef.current
-    const expectedCaret = preloaded.commit ? (preloaded.caret ?? preloaded.end) : preloaded.end
     if (
       !el ||
-      preloaded.start < 0 ||
-      preloaded.end > currentValue.length ||
-      preloaded.end <= preloaded.start ||
-      expectedCaret < preloaded.end ||
-      expectedCaret > currentValue.length ||
-      el.selectionStart !== expectedCaret ||
-      el.selectionEnd !== expectedCaret
+      preloaded.ranges.length === 0 ||
+      preloaded.caret < 0 ||
+      preloaded.caret > currentValue.length ||
+      el.selectionStart !== preloaded.caret ||
+      el.selectionEnd !== preloaded.caret
     ) {
       return
     }
-    const typed = currentValue.slice(preloaded.start, preloaded.end)
-    if (!convertible(typed)) return
-    const next = imeInput(currentValue, preloaded.end, typed, undefined)
-    if (preloaded.commit) {
-      const kana = finish(next.value.slice(preloaded.start, next.caret))
-      const committedValue = next.value.slice(0, preloaded.start) + kana + next.value.slice(next.caret)
-      const committedCaret = expectedCaret + kana.length - (preloaded.end - preloaded.start)
-      pending.current = undefined
-      setComposition(undefined)
-      if (committedValue !== currentValue) {
-        currentUpdate(committedValue, committedCaret)
+    let prevEnd = 0
+    for (let i = 0; i < preloaded.ranges.length; i++) {
+      const range = preloaded.ranges[i]!
+      const isLast = i === preloaded.ranges.length - 1
+      if (
+        range.start < prevEnd ||
+        range.end <= range.start ||
+        range.end > preloaded.caret ||
+        (!isLast && !range.commit) ||
+        (isLast && !range.commit && preloaded.caret !== range.end)
+      ) {
+        return
       }
-      return
+      prevEnd = range.end
     }
-    pending.current = next.pending
-    setComposition({ start: preloaded.start, end: next.caret })
-    if (next.value !== currentValue) {
-      currentUpdate(next.value, next.caret)
+    let workingValue = currentValue
+    let offset = 0
+    let nextPending: Pending | undefined
+    let nextComposition: Range | undefined
+    for (const range of preloaded.ranges) {
+      const start = range.start + offset
+      const end = range.end + offset
+      const typed = workingValue.slice(start, end)
+      if (!convertible(typed)) continue
+      const next = imeInput(workingValue, end, typed, undefined)
+      if (range.commit) {
+        const kana = finish(next.value.slice(start, next.caret))
+        workingValue = next.value.slice(0, start) + kana + next.value.slice(next.caret)
+        offset += kana.length - (end - start)
+        nextPending = undefined
+        nextComposition = undefined
+      } else {
+        workingValue = next.value
+        offset += next.caret - end
+        nextPending = next.pending
+        nextComposition = { start, end: next.caret }
+      }
+    }
+    pending.current = nextPending
+    setComposition(nextComposition)
+    if (workingValue !== currentValue) {
+      currentUpdate(workingValue, preloaded.caret + offset)
     }
   }, [preloadedRangeRef, textareaRef])
 

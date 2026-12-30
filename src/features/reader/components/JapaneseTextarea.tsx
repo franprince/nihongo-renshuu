@@ -96,11 +96,15 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     }
     if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
     const preloaded = preloadedRangeRef.current
+    const last = preloaded?.ranges[preloaded.ranges.length - 1]
     const el = e.currentTarget
-    const atEnd = !!preloaded && el.selectionStart === preloaded.end && el.selectionEnd === preloaded.end
-    if (atEnd && e.key === 'Enter' && !preloaded.commit) {
+    const atEnd = !!last && !last.commit && el.selectionStart === last.end && el.selectionEnd === last.end
+    if (atEnd && e.key === 'Enter') {
       e.preventDefault()
-      preloadedRangeRef.current = { ...preloaded, commit: true }
+      preloadedRangeRef.current = {
+        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: true }],
+        caret: last.end,
+      }
     }
   }
 
@@ -127,8 +131,23 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     ) {
       const insertStart = el.selectionEnd - native.data.length
       const prev = preloadedRangeRef.current
-      const start = prev && prev.end === insertStart ? prev.start : insertStart
-      preloadedRangeRef.current = { start, end: el.selectionEnd }
+      const last = prev?.ranges[prev.ranges.length - 1]
+      if (prev && last && !last.commit && last.end === insertStart && prev.caret === insertStart) {
+        preloadedRangeRef.current = {
+          ranges: [...prev.ranges.slice(0, -1), { start: last.start, end: el.selectionEnd }],
+          caret: el.selectionEnd,
+        }
+      } else if (prev && last?.commit && prev.caret === insertStart) {
+        preloadedRangeRef.current = {
+          ranges: [...prev.ranges, { start: insertStart, end: el.selectionEnd }],
+          caret: el.selectionEnd,
+        }
+      } else {
+        preloadedRangeRef.current = {
+          ranges: [{ start: insertStart, end: el.selectionEnd }],
+          caret: el.selectionEnd,
+        }
+      }
     } else if (
       ime &&
       !isPaste &&
@@ -137,13 +156,13 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       el.selectionStart === el.selectionEnd
     ) {
       const prev = preloadedRangeRef.current
-      const prevCaret = prev?.caret ?? prev?.end
+      const last = prev?.ranges[prev.ranges.length - 1]
       if (
-        prev?.commit &&
-        prevCaret !== undefined &&
-        el.selectionEnd === prevCaret + 1 &&
+        prev &&
+        last?.commit &&
+        el.selectionEnd === prev.caret + 1 &&
         el.value.length === value.length + 1 &&
-        el.value[prevCaret] === '\n'
+        el.value[prev.caret] === '\n'
       ) {
         preloadedRangeRef.current = { ...prev, caret: el.selectionEnd }
       } else {
@@ -157,20 +176,32 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       el.selectionStart === el.selectionEnd
     ) {
       const prev = preloadedRangeRef.current
+      const last = prev?.ranges[prev.ranges.length - 1]
       const removed = value.length - el.value.length
-      const prevCaret = prev?.caret ?? prev?.end
       if (
-        prev?.commit &&
-        prevCaret !== undefined &&
-        prevCaret > prev.end &&
+        prev &&
+        last?.commit &&
+        prev.caret > last.end &&
         removed > 0 &&
-        el.selectionEnd === prevCaret - removed &&
-        el.selectionEnd >= prev.end
+        el.selectionEnd === prev.caret - removed &&
+        el.selectionEnd >= last.end
       ) {
         preloadedRangeRef.current = { ...prev, caret: el.selectionEnd }
-      } else if (prev && removed > 0 && el.selectionEnd === prev.end - removed) {
-        const end = prev.end - removed
-        preloadedRangeRef.current = end > prev.start ? { start: prev.start, end } : undefined
+      } else if (prev && last && removed > 0 && prev.caret === last.end && el.selectionEnd === last.end - removed) {
+        const end = last.end - removed
+        if (end > last.start) {
+          preloadedRangeRef.current = {
+            ranges: [...prev.ranges.slice(0, -1), { start: last.start, end }],
+            caret: end,
+          }
+        } else if (prev.ranges.length > 1) {
+          preloadedRangeRef.current = {
+            ranges: prev.ranges.slice(0, -1),
+            caret: end,
+          }
+        } else {
+          preloadedRangeRef.current = undefined
+        }
       } else {
         preloadedRangeRef.current = undefined
       }
