@@ -81,6 +81,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   className?: string
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
   const pasted = useRef(false)
+  const cut = useRef(false)
   const pasteSelectionRef = useRef<{ start: number; end: number } | null>(null)
   const imeControllerRef = useRef<JapaneseTextareaImeController | null>(null)
   const imeLoadFailedRef = useRef(false)
@@ -129,6 +130,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     pasted.current = false
+    cut.current = false
     pasteSelectionRef.current = null
     props.onKeyDown?.(e)
     if (!ime) return
@@ -188,8 +190,10 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       native.inputType === 'insertFromPaste' ||
       native.inputType === 'insertFromPasteAsQuotation' ||
       pasted.current
+    const isCut = native.inputType === 'deleteByCut' || cut.current
     const pasteSelection = pasteSelectionRef.current
     pasted.current = false
+    cut.current = false
     pasteSelectionRef.current = null
     if (ime && imeControllerRef.current) {
       imeControllerRef.current.onChange(e, isPaste)
@@ -306,7 +310,9 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       }
     } else if (
       !isPaste &&
-      (native.inputType === 'deleteContentBackward' || native.inputType === 'deleteContentForward') &&
+      (native.inputType === 'deleteContentBackward' ||
+        native.inputType === 'deleteContentForward' ||
+        isCut) &&
       !native.isComposing &&
       el.selectionStart === el.selectionEnd
     ) {
@@ -457,12 +463,19 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         onChange={onChange}
         onPaste={(e) => {
           props.onPaste?.(e)
+          cut.current = false
           if (!e.defaultPrevented) {
             pasted.current = true
             pasteSelectionRef.current = {
               start: e.currentTarget.selectionStart,
               end: e.currentTarget.selectionEnd,
             }
+          }
+        }}
+        onCut={(e) => {
+          props.onCut?.(e)
+          if (!e.defaultPrevented && e.currentTarget.selectionStart !== e.currentTarget.selectionEnd) {
+            cut.current = true
           }
         }}
         onKeyDown={onKeyDown}
