@@ -61,7 +61,7 @@ export default function HomePage() {
                 <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">{t("practice.againBody")}</p>
               </div>
             </div>
-            <Button asChild className="ink-button h-auto min-h-10 shrink-0 gap-2 px-5 py-2 text-sm font-bold">
+            <Button asChild className="ink-button h-auto min-h-11 shrink-0 gap-2 px-5 py-2 text-sm font-bold sm:min-h-10">
               <Link href={`${previous.href}?again=1`}>
                 {t("practice.again")}
                 <ArrowRight className="size-4" aria-hidden="true" />
@@ -77,7 +77,7 @@ export default function HomePage() {
                 <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">{t("practice.beginnerBody")}</p>
               </div>
             </div>
-            <Button onClick={startBeginner} className="ink-button h-auto min-h-10 shrink-0 gap-2 whitespace-normal px-5 py-2 text-sm font-bold" disabled={!hydrated}>
+            <Button onClick={startBeginner} className="ink-button h-auto min-h-11 shrink-0 gap-2 whitespace-normal px-5 py-2 text-sm font-bold sm:min-h-10" disabled={!hydrated}>
               {t("practice.startBeginner")}
               <ArrowRight className="size-4" aria-hidden="true" />
             </Button>

@@ -1,36 +1,10 @@
-import { useAnnounce, type AnnounceFn, type LiveAnnouncement } from "@/components/ui/live-region"
+import { useAnnounce } from "@/components/ui/live-region"
 import { Check, Copy } from 'lucide-react'
 import { useReaderI18n as useI18n } from '../i18n'
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { FuriganaPart } from '../lib/japanese'
 
 export { SpeakButton } from '@/components/ui/speak-button'
-
-export interface StatusAnnouncement {
-  key: string
-  message: LiveAnnouncement
-  politeness?: Parameters<AnnounceFn>[1]
-}
-
-export function useAnnounceStatus(announcement: StatusAnnouncement | null) {
-  const announce = useAnnounce()
-  const lastKeyRef = useRef<string | null>(null)
-  const key = announcement?.key ?? null
-  const message = announcement?.message
-  const politeness = announcement?.politeness ?? 'polite'
-
-  useEffect(() => {
-    if (key === null) {
-      lastKeyRef.current = null
-      return
-    }
-    if (lastKeyRef.current === key) return
-    lastKeyRef.current = key
-    if (message !== undefined) {
-      announce(message, politeness)
-    }
-  }, [announce, key, message, politeness])
-}
 
 export function IconButton({
   ref,
@@ -58,7 +32,7 @@ export function IconButton({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40 ${className}`}
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40 sm:size-8 ${className}`}
     >
       {children}
     </button>
@@ -185,12 +159,14 @@ export function Card({
 
 /** A pressable chip; its text names what it shows, so it needs no separate label. */
 export function ToggleChip({
+  ref,
   pressed,
   onChange,
   children,
   label,
   title,
 }: {
+  ref?: Ref<HTMLButtonElement>
   pressed: boolean
   onChange: (v: boolean) => void
   children: ReactNode
@@ -199,12 +175,13 @@ export function ToggleChip({
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       aria-pressed={pressed}
       aria-label={label}
       title={title ?? label}
       onClick={() => onChange(!pressed)}
-      className={`inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition ${
+      className={`inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium transition sm:h-8 sm:min-h-8 ${
         pressed
           ? 'bg-primary-soft text-primary-soft-foreground'
           : 'text-muted-foreground hover:bg-secondary hover:text-foreground'

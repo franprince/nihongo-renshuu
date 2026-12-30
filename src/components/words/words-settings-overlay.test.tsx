@@ -15,8 +15,8 @@ describe("Words settings drafts", () => {
         const available = [...groups, { ...groups[0]!, id: "b", label: "I", labelJp: "い", characters: ["い"] }]
         render(<I18nProvider initialLang="en"><WordsSettingsOverlay {...base} mode="custom" filter={{ ...filter, selectedGroups: [] }} characterGroups={available} open onOpenChange={mock()} onApply={apply} /></I18nProvider>)
         act(() => {
-            screen.getByRole("button", { name: "Hiragana · Vowels (母音)" }).click()
-            screen.getByRole("button", { name: "Hiragana · I (い)" }).click()
+            screen.getByRole("button", { name: "あ Vowels" }).click()
+            screen.getByRole("button", { name: "い I" }).click()
             screen.getByRole("button", { name: "Any" }).click()
         })
         fireEvent.click(screen.getByRole("button", { name: "Save Settings" }))
@@ -29,7 +29,7 @@ describe("Words settings drafts", () => {
         const customFilter = { ...filter, selectedGroups: [] }
         render(<I18nProvider initialLang="en"><WordsSettingsOverlay {...base} mode="custom" filter={customFilter} open onOpenChange={mock()} onApply={apply} /></I18nProvider>)
 
-        fireEvent.click(screen.getByRole("button", { name: "Hiragana · Vowels (母音)" }))
+        fireEvent.click(screen.getByRole("button", { name: "あ Vowels" }))
         fireEvent.click(screen.getByRole("button", { name: "Save Settings" }))
 
         expect(apply).toHaveBeenCalledWith("custom", "characters", "session", 10, { ...filter })
@@ -140,6 +140,39 @@ describe("Words settings drafts", () => {
         expect(screen.getByText(en["practice.restartNotice"])).toBeTruthy()
     })
 
+    it("shows earlyCompleteNotice when lowering targetCount to or below answeredCount and clears it on longer targets, Infinite, or restart edits", () => {
+        render(
+            <I18nProvider initialLang="en">
+                <WordsSettingsOverlay {...base} open onOpenChange={mock()} onApply={mock()} hasActiveSession answeredCount={7} />
+            </I18nProvider>,
+        )
+        const dialog = screen.getByRole("dialog")
+        const statusRegion = dialog.querySelector('footer [role="status"]')
+        expect(statusRegion?.textContent).toBe("")
+
+        fireEvent.click(screen.getByRole("button", { name: "5" }))
+        expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+        expect(screen.queryByText(en["practice.restartNotice"])).toBeNull()
+
+        // Selecting 10, 20, 50, or Infinite clears the early-completion notice
+        for (const label of ["10", "20", "50", "Infinite"]) {
+            fireEvent.click(screen.getByRole("button", { name: "5" }))
+            expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+            fireEvent.click(screen.getByRole("button", { name: label }))
+            expect(screen.queryByText(en["practice.earlyCompleteNotice"])).toBeNull()
+            if (label === "Infinite") {
+                fireEvent.click(screen.getByRole("button", { name: "Session" }))
+            }
+        }
+
+        // Changing a subject setting while 5 is selected switches to restartNotice
+        fireEvent.click(screen.getByRole("button", { name: "5" }))
+        expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+        fireEvent.click(screen.getByRole("radio", { name: /katakana/i }))
+        expect(statusRegion?.textContent).toContain(en["practice.restartNotice"])
+        expect(screen.queryByText(en["practice.earlyCompleteNotice"])).toBeNull()
+    })
+
     it("mounts custom filters directly beneath Subject and before Exercise and Session", () => {
         render(
             <I18nProvider initialLang="en">
@@ -204,7 +237,7 @@ describe("Words settings drafts", () => {
         expect(alertRegion?.textContent).toContain(en.selectGroupsHint)
 
         const lengthHeading = screen.getByRole("heading", { level: 4, name: en["settings.characterLength"] })
-        const kanaButton = screen.getByRole("button", { name: "Hiragana · Vowels (母音)" })
+        const kanaButton = screen.getByRole("button", { name: "あ Vowels" })
 
         expect(alertRegion!.compareDocumentPosition(lengthHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(alertRegion!.compareDocumentPosition(kanaButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

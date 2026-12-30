@@ -1,20 +1,17 @@
 "use client"
 
-import dynamic from "next/dynamic"
 import { useState } from "react"
 import Link from "next/link"
 import { Bookmark } from "lucide-react"
+import {
+  LazyReviewDeckManagerDialog,
+  preloadReviewDeckManagerDialog,
+} from "@/components/game/lazy-review-deck-manager"
 import { Button } from "@/components/ui/button"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { useI18n } from "@/lib/i18n"
 import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
-
-const ReviewDeckManagerDialog = dynamic(
-  () => import("./review-deck-manager-dialog").then((m) => m.ReviewDeckManagerDialog),
-  { ssr: false },
-)
-const preloadReviewDeckManagerDialog = () => { import("./review-deck-manager-dialog").catch(() => {}) }
 
 export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void }) {
   const { t } = useI18n()
@@ -58,7 +55,7 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
                 asChild
                 variant="outline"
                 size="sm"
-                className="min-h-9 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground"
+                className="min-h-11 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-9"
               >
                 <Link href="/words?review=1">
                   {t("reviewDeck.practiceWords", { count: wordsCount })}
@@ -72,8 +69,8 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
                 size="sm"
                 className={
                   wordsCount === 0
-                    ? "min-h-9 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground"
-                    : "min-h-9 text-xs font-semibold"
+                    ? "min-h-11 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-9"
+                    : "min-h-11 text-xs font-semibold sm:min-h-9"
                 }
               >
                 <Link href="/kanji?review=1">
@@ -85,7 +82,7 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
               type="button"
               variant="outline"
               size="sm"
-              className="min-h-9 text-xs font-semibold"
+              className="min-h-11 text-xs font-semibold sm:min-h-9"
               onClick={() => setManagerOpen(true)}
               onPointerEnter={preloadReviewDeckManagerDialog}
               onPointerDown={preloadReviewDeckManagerDialog}
@@ -98,7 +95,7 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
       )}
 
       {managerOpen && (
-        <ReviewDeckManagerDialog
+        <LazyReviewDeckManagerDialog
           open={managerOpen}
           onOpenChange={setManagerOpen}
           onStartReview={onStartReview}

@@ -106,6 +106,7 @@ test.describe('Keyboard focus handoff across practice routes', () => {
         expect(activeTagAfterSkip).not.toBe('BODY')
 
         // Finish remaining 3 rounds
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
         for (let i = 0; i < 3; i++) {
             await page.locator('#number-pad button').first().click()
             await page.getByRole('button', { name: 'Check', exact: true }).click()
@@ -113,6 +114,10 @@ test.describe('Keyboard focus handoff across practice routes', () => {
                 await expect(nextBtn).toBeFocused()
                 await page.keyboard.press('Enter')
                 await expect(page.locator('#number-pad button').first()).toBeFocused()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 
@@ -151,22 +156,27 @@ test.describe('Keyboard focus handoff across practice routes', () => {
         await expect(input).toBeEditable()
         await expect(input).toBeFocused()
 
-        // Round 2: Skip via keyboard -> focus moves to Next Word
+        // Round 2: Skip via keyboard -> advances immediately without Next Word and returns focus to #word-answer
         const skipBtn = page.getByRole('button', { name: 'Skip', exact: true })
         await skipBtn.focus()
         await page.keyboard.press('Enter')
-        await expect(nextBtn).toBeVisible()
-        await expect(nextBtn).toBeFocused()
+        await expect(nextBtn).toBeHidden()
+        await expect(input).toBeEditable()
+        await expect(input).toBeFocused()
 
-        // Advance and complete remaining 3 rounds with wrong answers
+        // Complete remaining 3 rounds with wrong answers
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
         for (let i = 0; i < 3; i++) {
-            await page.keyboard.press('Enter')
             await expect(input).toBeFocused()
             await input.fill('zzzzz')
             await input.press('Enter')
             if (i < 2) {
                 await expect(nextBtn).toBeFocused()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
             }
+            await page.keyboard.press('Enter')
         }
 
         // Session completion: focus moves to SessionSummaryCard h2 (not stranded on #word-answer)
@@ -206,6 +216,7 @@ test.describe('Keyboard focus handoff across practice routes', () => {
 
         const input = page.locator('#date-answer')
         const nextBtn = page.getByRole('button', { name: 'Next Date', exact: true })
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
 
         for (let round = 0; round < 5; round++) {
             if (round === 0) {
@@ -220,6 +231,10 @@ test.describe('Keyboard focus handoff across practice routes', () => {
                 await expect(nextBtn).toBeFocused()
                 await page.keyboard.press('Enter')
                 await expect(nextBtn).toBeHidden()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 
@@ -236,6 +251,7 @@ test.describe('Keyboard focus handoff across practice routes', () => {
 
         const firstOption = page.locator('#kanji-options button').first()
         const nextBtn = page.getByRole('button', { name: 'Next Kanji', exact: true })
+        const viewSummaryBtn = page.getByRole('button', { name: 'View Summary', exact: true })
 
         for (let round = 0; round < 5; round++) {
             if (round === 0) {
@@ -249,6 +265,10 @@ test.describe('Keyboard focus handoff across practice routes', () => {
                 await expect(nextBtn).toBeFocused()
                 await page.keyboard.press('Enter')
                 await expect(nextBtn).toBeHidden()
+            } else {
+                await expect(viewSummaryBtn).toBeVisible()
+                await expect(viewSummaryBtn).toBeFocused()
+                await page.keyboard.press('Enter')
             }
         }
 
@@ -486,6 +506,89 @@ test.describe('Review deck keyboard focus handoffs', () => {
         await expect(dialog).toBeHidden()
         await expect(banner).toBeHidden()
         await expect(page.locator('#main-content')).toBeFocused()
+    })
+
+    test('/words confirms before exiting an in-progress review, restores focus on Cancel, and exits on End review', async ({ page }) => {
+        await page.route('**/wordsets/manifest.json', route => route.fulfill({ json: fixtureManifest(richWordset) }))
+        await page.route('**/wordsets/*-*.json', route => route.fulfill({ json: richWordset }))
+        await page.addInitScript((wordsDeck) => {
+            localStorage.setItem('review-deck-words-v1', JSON.stringify(wordsDeck))
+        }, seededWordsDeck)
+
+        await page.goto('/words?review=1')
+        const banner = page.getByTestId('review-deck-banner')
+        await expect(banner).toBeVisible()
+        const input = page.locator('#word-answer')
+        await expect(input).toBeVisible()
+
+        // Answer one review item so the review is in progress
+        await input.fill('zzzzz')
+        await input.press('Enter')
+
+        const exitBtn = banner.getByRole('button', { name: 'Back to practice', exact: true })
+        await exitBtn.focus()
+        await page.keyboard.press('Enter')
+
+        await expect(banner.getByText('This ends your current review.')).toBeVisible()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeHidden()
+        const confirmBtn = banner.getByRole('button', { name: 'End review', exact: true })
+        await expect(confirmBtn).toBeVisible()
+        await expect(confirmBtn).toHaveAttribute('aria-describedby', /.+/)
+
+        await page.keyboard.press('Tab')
+        const cancelBtn = banner.getByRole('button', { name: 'Cancel', exact: true })
+        await expect(cancelBtn).toBeFocused()
+        await page.keyboard.press('Enter')
+
+        await expect(exitBtn).toBeFocused()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeVisible()
+
+        // Confirm exit returns to normal practice
+        await page.keyboard.press('Enter')
+        await expect(confirmBtn).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(banner.getByRole('button', { name: 'Review saved & missed', exact: true })).toBeVisible()
+    })
+
+    test('/kanji confirms before exiting an in-progress review, restores focus on Cancel, and exits on End review', async ({ page }) => {
+        await page.route('**/data/kanji/n5.json', route => route.fulfill({ json: kanji }))
+        await page.addInitScript((kanjiDeck) => {
+            localStorage.setItem('review-deck-kanji-v1', JSON.stringify(kanjiDeck))
+        }, seededKanjiDeck)
+
+        await page.goto('/kanji?review=1')
+        const banner = page.getByTestId('review-deck-banner')
+        await expect(banner).toBeVisible()
+        const firstOption = page.locator('#kanji-options button').first()
+        await expect(firstOption).toBeVisible()
+
+        // Answer one review item so the review is in progress
+        await firstOption.focus()
+        await page.keyboard.press('Enter')
+
+        const exitBtn = banner.getByRole('button', { name: 'Back to practice', exact: true })
+        await exitBtn.focus()
+        await page.keyboard.press('Enter')
+
+        await expect(banner.getByText('This ends your current review.')).toBeVisible()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeHidden()
+        const confirmBtn = banner.getByRole('button', { name: 'End review', exact: true })
+        await expect(confirmBtn).toBeVisible()
+        await expect(confirmBtn).toHaveAttribute('aria-describedby', /.+/)
+
+        await page.keyboard.press('Tab')
+        const cancelBtn = banner.getByRole('button', { name: 'Cancel', exact: true })
+        await expect(cancelBtn).toBeFocused()
+        await page.keyboard.press('Enter')
+
+        await expect(exitBtn).toBeFocused()
+        await expect(banner.getByRole('button', { name: 'Manage', exact: true })).toBeVisible()
+
+        // Confirm exit returns to normal practice
+        await page.keyboard.press('Enter')
+        await expect(confirmBtn).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(banner.getByRole('button', { name: 'Review saved & missed', exact: true })).toBeVisible()
     })
 })
 
