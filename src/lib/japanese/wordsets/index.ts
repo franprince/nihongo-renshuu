@@ -11,6 +11,7 @@ export {
   getWordGroupMatcherBitmask,
   hasLazyDerivedBothForms,
   hasPoolOverriddenGroups,
+  isLazyBinaryWordList,
   isLazyDerivedGroupPool,
   isPoolGroupBitmasksCurrent,
 } from "./compact"

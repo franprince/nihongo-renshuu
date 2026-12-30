@@ -451,6 +451,16 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setLinkKanji(undefined)
   }, [])
 
+  const clearAnalysisState = useCallback(() => {
+    setResult(undefined)
+    setTranslated(undefined)
+    setSelected(undefined)
+    setAnalysisError(undefined)
+    setBusy(false)
+    lastAnalyzedTextRef.current = undefined
+    setVisibleWordCount(WORD_CARD_BATCH_SIZE)
+  }, [])
+
   const hasInput = Boolean(text.trim())
   const handleModeChange = useCallback((next: Mode) => {
     changeSource.current = 'discrete'
@@ -459,8 +469,12 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       setIme(false)
       writeJson(READER_STORAGE_KEYS.ime, false)
     }
+    const nextResolved = next === 'auto' ? detect(text) : next
+    if (nextResolved !== 'english' && !tokenizerReady) {
+      clearAnalysisState()
+    }
     if (hasInput) closeKanji()
-  }, [closeKanji, hasInput])
+  }, [clearAnalysisState, closeKanji, hasInput, text, tokenizerReady])
 
   const resetModeToAuto = useCallback(() => {
     setMode((current) => (current === 'auto' ? current : 'auto'))
@@ -645,6 +659,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setText(next)
     const trimmed = next.trim()
     if (!trimmed) {
+      clearAnalysisState()
       lyricsRequest.current?.abort()
       spotifyRef.current = undefined
       setSpotify(undefined)
@@ -652,6 +667,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
     const classification = classifySpotifyInput(trimmed)
     if (classification.status === 'valid') {
+      clearAnalysisState()
       resetModeToAuto()
       lyricsRequest.current?.abort()
       if (spotifyRef.current?.link.url !== classification.link.url) {
@@ -666,6 +682,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       )
       return
     }
+    if (classification.status === 'shortened' || classification.status === 'malformed') {
+      clearAnalysisState()
+    }
     if (
       classification.status === 'shortened' ||
       classification.status === 'malformed' ||
@@ -676,13 +695,21 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       spotifyRef.current = undefined
       setSpotify(undefined)
     }
-  }, [closeKanji, resetModeToAuto])
+    const nextResolved = mode === 'auto' ? detect(next) : mode
+    if (nextResolved !== 'english' && !tokenizerReady) {
+      clearAnalysisState()
+    }
+  }, [clearAnalysisState, closeKanji, mode, resetModeToAuto, tokenizerReady])
   const handleChipSelect = useCallback((value: string, targetMode: Mode = 'auto', trigger?: EventTarget | null) => {
     const shouldRestore = hasActiveControlFocus(trigger)
     if (mode !== targetMode) handleModeChange(targetMode)
+    const nextResolved = targetMode === 'auto' ? detect(value) : targetMode
+    if (nextResolved !== 'english' && !tokenizerReady) {
+      clearAnalysisState()
+    }
     handleTextChange(value, 'discrete')
     restoreFocusToTextarea(shouldRestore)
-  }, [mode, handleModeChange, handleTextChange, restoreFocusToTextarea])
+  }, [mode, handleModeChange, handleTextChange, restoreFocusToTextarea, tokenizerReady, clearAnalysisState])
   const dismissSpotify = useCallback(() => {
     const shouldRestore =
       typeof document !== 'undefined' &&
@@ -693,10 +720,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setSpotify(undefined)
     if (spotifyLink) {
       closeKanji()
+      clearAnalysisState()
       setText('')
     }
     restoreFocusToTextarea(shouldRestore)
-  }, [spotifyLink, closeKanji, restoreFocusToTextarea])
+  }, [spotifyLink, closeKanji, clearAnalysisState, restoreFocusToTextarea])
   const requestLyrics = (link: SpotifyLink, requestedFrom: string) => {
     lyricsRequest.current?.abort()
     const controller = new AbortController()
@@ -742,9 +770,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       })
   }
 
-  const result = suppressAnalysis ? undefined : rawResult
-  const visibleAnalysisError = suppressAnalysis ? undefined : analysisError
-  const busy = rawBusy && !suppressAnalysis
+  const waitingForAssets = !dictVersion || (resolved !== 'english' && !tokenizerReady)
+  const result = suppressAnalysis || waitingForAssets ? undefined : rawResult
+  const visibleAnalysisError = suppressAnalysis || waitingForAssets ? undefined : analysisError
+  const busy = rawBusy && !suppressAnalysis && !waitingForAssets
   const spotifyView: SpotifyState | undefined =
     spotifyLink && spotify?.link.url !== spotifyLink.url ? { status: 'loading', link: spotifyLink } : spotify
 
