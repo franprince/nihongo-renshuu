@@ -1,4 +1,6 @@
 import { describe, expect, it, mock } from "bun:test"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react"
 import { MobileWordsetModal } from "./mobile-wordset-modal"
@@ -151,5 +153,56 @@ describe("MobileWordsetModal", () => {
         const confirmButton = screen.getByRole("button", { name: "Download" })
         expect(cancelButton).toHaveClass("min-h-11")
         expect(confirmButton).toHaveClass("min-h-11")
+    })
+
+    it("keeps long descriptions inside the scrollable body and both actions accessible on short viewports", () => {
+        const onCancel = mock()
+        const onConfirm = mock()
+        const longMessage =
+            "This downloads the offline Japanese vocabulary dataset (~2MB) so you can keep practicing on mobile connections. ".repeat(20).trim()
+
+        render(
+            <MobileWordsetModal
+                {...baseProps}
+                message={longMessage}
+                onCancel={onCancel}
+                onConfirm={onConfirm}
+            />,
+        )
+
+        const dialog = screen.getByRole("dialog", { name: "Download word list" })
+        expect(dialog).toHaveAccessibleDescription(longMessage)
+        expect(dialog).toHaveClass("overflow-y-auto", "overflow-x-hidden", "overscroll-contain")
+        expect(dialog).not.toHaveClass("overflow-hidden")
+
+        const header = dialog.querySelector("header")
+        const scrollBody = dialog.querySelector(".overflow-y-auto")
+        const footer = dialog.querySelector("footer")
+        const description = screen.getByText(longMessage)
+
+        expect(header).not.toBeNull()
+        expect(scrollBody).not.toBeNull()
+        expect(footer).not.toBeNull()
+
+        expect(header?.contains(description)).toBe(false)
+        expect(scrollBody?.contains(description)).toBe(true)
+        expect(scrollBody).toHaveClass("min-h-0", "flex-1", "overflow-y-auto")
+
+        const cancelButton = screen.getByRole("button", { name: "Cancel" })
+        const confirmButton = screen.getByRole("button", { name: "Download" })
+        expect(footer).toHaveClass("shrink-0")
+        expect(footer?.contains(cancelButton)).toBe(true)
+        expect(footer?.contains(confirmButton)).toBe(true)
+        expect(scrollBody?.contains(cancelButton)).toBe(false)
+        expect(scrollBody?.contains(confirmButton)).toBe(false)
+
+        fireEvent.click(cancelButton)
+        fireEvent.click(confirmButton)
+        expect(onCancel).toHaveBeenCalledTimes(1)
+        expect(onConfirm).toHaveBeenCalledTimes(1)
+
+        const globalsCss = readFileSync(resolve(import.meta.dir, "../../../app/globals.css"), "utf8")
+        expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.mobile-wordset-dialog\s*\{[^}]*overflow-y:\s*auto/)
+        expect(globalsCss).not.toMatch(/\[data-theme\^="notebook"\]\s+\.mobile-wordset-dialog\s*\{[^}]*overflow:\s*hidden/)
     })
 })

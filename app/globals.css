@@ -285,12 +285,12 @@
 [data-theme^="notebook"] .result-sheet { border: 1px dashed color-mix(in srgb, var(--foreground) 28%, transparent); border-radius: 12px; }
 
 [data-theme^="notebook"] .practice-settings,
-[data-theme^="notebook"] .review-deck-dialog,
-[data-theme^="notebook"] .mobile-wordset-dialog { border: 1px solid var(--nb-hair); border-radius: 20px 20px 0 0; box-shadow: 0 24px 60px -20px rgb(34 32 28 / 0.4); overflow: hidden; }
+[data-theme^="notebook"] .review-deck-dialog { border: 1px solid var(--nb-hair); border-radius: 20px 20px 0 0; box-shadow: 0 24px 60px -20px rgb(34 32 28 / 0.4); overflow: hidden; }
 [data-theme^="notebook"] .review-deck-dialog { overflow-x: hidden; overflow-y: auto; }
+[data-theme^="notebook"] .mobile-wordset-dialog { border: 1px solid var(--nb-hair); border-radius: 20px 20px 0 0; box-shadow: 0 24px 60px -20px rgb(34 32 28 / 0.4); overflow-x: hidden; overflow-y: auto; }
 @media (min-width: 640px) {
   [data-theme^="notebook"] .practice-settings,
-  [data-theme^="notebook"] .review-deck-dialog,
+  [data-theme^="notebook"] .review-deck-dialog { border-radius: 20px; }
   [data-theme^="notebook"] .mobile-wordset-dialog { border-radius: 20px; }
 }
 [data-theme^="notebook"] .practice-settings > header,

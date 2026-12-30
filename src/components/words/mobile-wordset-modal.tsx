@@ -57,7 +57,7 @@ export function MobileWordsetModal({
                 <DialogOverlay className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-[2px]" />
                 <DialogContent
                     data-testid="mobile-wordset-modal"
-                    className="mobile-wordset-dialog fixed inset-x-0 bottom-0 z-[101] flex max-h-[92dvh] flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(440px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
+                    className="mobile-wordset-dialog fixed inset-x-0 bottom-0 z-[101] flex max-h-[92dvh] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(440px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
                     onKeyDown={(event) => event.stopPropagation()}
                     onEscapeKeyDown={(event) => {
                         if (cancelDisabled) event.preventDefault()
@@ -71,9 +71,11 @@ export function MobileWordsetModal({
                 >
                     <header className="shrink-0 border-b p-5">
                         <DialogTitle className="font-hand text-2xl font-semibold text-foreground">{title}</DialogTitle>
-                        <DialogDescription className="mt-1 text-sm text-muted-foreground">{message}</DialogDescription>
                     </header>
-                    <div className={cn("min-h-0 overflow-y-auto px-5 space-y-4", (error || busy) && "py-4")}>
+                    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                        <DialogDescription className={cn("text-sm text-muted-foreground", !error && !busy && "!mb-0")}>
+                            {message}
+                        </DialogDescription>
                         <LiveRegion role="alert" className={error ? undefined : "!mb-0"}>
                             {error && <p className="text-sm text-destructive">{error}</p>}
                         </LiveRegion>
