@@ -133,6 +133,8 @@ const SPOTIFY_ERROR_KEYS: Record<SpotifyErrorCode, ReaderTranslationKey> = {
 type Result =
   | {
       kind: 'analysis'
+      query: string
+      resolved: Exclude<Mode, 'auto'>
       text: string
       segments: Segment[]
       lines: ReadingLine[]
@@ -140,6 +142,49 @@ type Result =
       transcriptions?: { hiragana: string; romaji: string }
     }
   | { kind: 'english'; query: string; words: Word[] }
+
+type LockedModeMismatch = Exclude<Mode, 'auto'>
+type InlineLockedModeMismatch = Extract<LockedModeMismatch, 'japanese' | 'romaji'>
+
+const MODE_MISMATCH_COPY: Record<
+  InlineLockedModeMismatch,
+  { title: ReaderTranslationKey; description: ReaderTranslationKey }
+> = {
+  japanese: {
+    title: 'reader.modeMismatch.japaneseTitle',
+    description: 'reader.modeMismatch.japaneseDescription',
+  },
+  romaji: {
+    title: 'reader.modeMismatch.romajiTitle',
+    description: 'reader.modeMismatch.romajiDescription',
+  },
+}
+
+function detectLockedModeMismatch({
+  mode,
+  input,
+  suppressAnalysis,
+  result,
+}: {
+  mode: Mode
+  input: string
+  suppressAnalysis: boolean
+  result: Result | undefined
+}): LockedModeMismatch | undefined {
+  if (mode === 'auto' || suppressAnalysis) return undefined
+  if (mode === 'english') {
+    return result?.kind === 'english' &&
+      result.query === input &&
+      result.words.length === 0 &&
+      detect(result.query) !== 'english'
+      ? 'english'
+      : undefined
+  }
+  if (mode === 'japanese') {
+    return hasJapanese(input) ? undefined : 'japanese'
+  }
+  return hasJapanese(input) || !looksLikeRomaji(input) ? 'romaji' : undefined
+}
 
 const EMPTY_LINES: ReadingLine[] = []
 
@@ -357,6 +402,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     const initial = new URLSearchParams(window.location.search)
     const initialQuery = initial.get('q')
     const initialMode = parseMode(initial.get('m'))
+    const isInitialSpotifyLink = Boolean(
+      initialQuery && classifySpotifyInput(initialQuery.trim()).status === 'valid',
+    )
+    const hydratedMode: Mode = isInitialSpotifyLink ? 'auto' : initialMode
     const initialFrom = initial.get('from')
     const initialKanji = initial.get('kanji')?.trim()
     const cachedLangs = readCachedLanguages()
@@ -365,9 +414,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       changeSource.current = 'discrete'
       setText(initialQuery)
     }
-    if (initialMode !== 'auto') {
+    if (hydratedMode !== 'auto') {
       changeSource.current = 'discrete'
-      setMode(initialMode)
+      setMode(hydratedMode)
     }
     if (initialFrom === 'words' || initialFrom === 'kanji') setFromModule(initialFrom)
     if (initialKanji && [...initialKanji].length === 1) setLinkKanji(initialKanji)
@@ -376,7 +425,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setHistory(readReaderHistory())
     setChoice(readLanguageChoice())
     if (cachedLangs) setLangs(cachedLangs)
-    setIme(disablesIme(initialMode) ? false : readIme())
+    setIme(disablesIme(hydratedMode) ? false : readIme())
     setHydratedSynced(true)
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [])
@@ -413,11 +462,16 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     if (hasInput) closeKanji()
   }, [closeKanji, hasInput])
 
+  const resetModeToAuto = useCallback(() => {
+    setMode((current) => (current === 'auto' ? current : 'auto'))
+  }, [])
+
   const selectDiscreteText = useCallback((next: string) => {
     changeSource.current = 'discrete'
+    resetModeToAuto()
     closeKanji()
     setText(next)
-  }, [closeKanji])
+  }, [closeKanji, resetModeToAuto])
 
   const updateOptions = useCallback((next: DisplayOptions) => {
     setOptions(next)
@@ -554,6 +608,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           if (controller.signal.aborted) return
           setSpotify({ status: 'done', link: spotifyLink, ...info })
           changeSource.current = 'discrete'
+          resetModeToAuto()
           closeKanji()
           setText(info.title)
         } catch (err) {
@@ -571,7 +626,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
         }
       })
     return () => controller.abort()
-  }, [spotifyLink, spotifyRetry, closeKanji])
+  }, [spotifyLink, spotifyRetry, closeKanji, resetModeToAuto])
 
   const latestTextRef = useRef(text)
   useEffect(() => {
@@ -597,7 +652,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
     const classification = classifySpotifyInput(trimmed)
     if (classification.status === 'valid') {
-      setMode((current) => (current === 'auto' ? current : 'auto'))
+      resetModeToAuto()
       lyricsRequest.current?.abort()
       if (spotifyRef.current?.link.url !== classification.link.url) {
         spotifyRef.current = undefined
@@ -621,7 +676,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       spotifyRef.current = undefined
       setSpotify(undefined)
     }
-  }, [closeKanji])
+  }, [closeKanji, resetModeToAuto])
   const handleChipSelect = useCallback((value: string, targetMode: Mode = 'auto', trigger?: EventTarget | null) => {
     const shouldRestore = hasActiveControlFocus(trigger)
     if (mode !== targetMode) handleModeChange(targetMode)
@@ -667,6 +722,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             latestTextRef.current.trim() === requestedFrom
           ) {
             changeSource.current = 'discrete'
+            resetModeToAuto()
             closeKanji()
             setText(text)
           }
@@ -757,6 +813,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           const lyrics = lines.filter((line) => line.text.trim()).length > 1
           next = {
             kind: 'analysis',
+            query: input,
+            resolved,
             text: source,
             segments,
             lines,
@@ -898,9 +956,34 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     spotify.lyrics?.status === 'done' &&
     normalizeTrackText(input) === normalizeTrackText(spotify.lyrics.text)
 
+  const hasCurrentResult = Boolean(
+    result &&
+      (result.kind === 'english'
+        ? resolved === 'english' && result.query === input
+        : resolved !== 'english' && result.query === input && result.resolved === resolved),
+  )
+  const noMatches = result?.kind === 'english' && result.words.length === 0
+  const emptyQueryMode = noMatches ? detect(result.query) : undefined
+  const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
+  const lockedModeMismatch = detectLockedModeMismatch({ mode, input, suppressAnalysis, result })
+  const lockedEnglishMismatch = lockedModeMismatch === 'english'
+  const inlineLockedMismatch: InlineLockedModeMismatch | undefined =
+    lockedModeMismatch === 'japanese' || lockedModeMismatch === 'romaji' ? lockedModeMismatch : undefined
+
+  const canPersistHistory =
+    hydratedSynced &&
+    !suppressAnalysis &&
+    input.length <= MAX_HISTORY_ENTRY_CHARS &&
+    !isLoadedSpotifyLyrics &&
+    !busy &&
+    hasCurrentResult &&
+    !loadError &&
+    !visibleAnalysisError &&
+    !noMatches &&
+    !lockedModeMismatch
+
   useEffect(() => {
-    if (!hydratedSynced || suppressAnalysis) return
-    if (input.length > MAX_HISTORY_ENTRY_CHARS || isLoadedSpotifyLyrics) return
+    if (!canPersistHistory) return
     const timer = setTimeout(() => {
       setHistory((h) => {
         const entry = toHistoryEntry(input, mode)
@@ -910,7 +993,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       })
     }, 2500)
     return () => clearTimeout(timer)
-  }, [hydratedSynced, input, mode, suppressAnalysis, isLoadedSpotifyLyrics])
+  }, [canPersistHistory, input, mode])
 
   const words = useMemo(
     () => (result?.kind === 'analysis' ? result.segments.filter((s) => s.type === 'word') : []),
@@ -1039,10 +1122,6 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     el.focus()
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
   }, [visibleWordCount, keyedWords])
-  const noMatches = result?.kind === 'english' && result.words.length === 0
-  const emptyQueryMode = noMatches ? detect(result.query) : undefined
-  const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
-  const lockedEnglishMismatch = isEnglishEmptyMismatch && mode === 'english'
   const emptyDeeplUrl = noMatches
     ? emptyQueryMode && emptyQueryMode !== 'english'
       ? `https://www.deepl.com/translator#ja/${toTag(target ?? 'EN-US').toLowerCase()}/${encodeURIComponent(
@@ -1058,6 +1137,15 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
     announce(`${t('reader.englishEmpty.title')}. ${t('reader.englishEmpty.description')}`)
   }, [announce, lockedEnglishMismatch, noMatches, resolved, t])
+  useAnnounceStatus(
+    inlineLockedMismatch
+      ? {
+          key: inlineLockedMismatch,
+          message: `${t(MODE_MISMATCH_COPY[inlineLockedMismatch].title)}. ${t(MODE_MISMATCH_COPY[inlineLockedMismatch].description)}`,
+          politeness: 'polite',
+        }
+      : null,
+  )
   useAnnounceStatus(
     invalidSpotify
       ? {
@@ -1448,6 +1536,42 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   <RotateCcw className="size-3.5" aria-hidden="true" />
                   {t("reader.spotify.retry")}
                 </button>
+              </div>
+            </Card>
+          )}
+
+          {inlineLockedMismatch && (
+            <Card className="px-5 py-4">
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                <div className="flex items-start gap-3.5">
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-muted-foreground"
+                  >
+                    <BookOpen className="size-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold leading-snug text-foreground">
+                      {t(MODE_MISMATCH_COPY[inlineLockedMismatch].title)}
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {t(MODE_MISMATCH_COPY[inlineLockedMismatch].description)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const shouldRestore = hasActiveControlFocus(e.currentTarget)
+                      handleModeChange('auto')
+                      restoreFocusToTextarea(shouldRestore)
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:bg-primary/15"
+                  >
+                    <span>{t('reader.englishEmpty.switchToAuto')}</span>
+                  </button>
+                </div>
               </div>
             </Card>
           )}
