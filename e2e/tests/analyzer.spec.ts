@@ -430,6 +430,25 @@ test.describe('Text Analyzer', () => {
         await expect(inlineBar).toHaveAttribute('aria-hidden', 'true')
         await expect(inlineBar).toHaveAttribute('inert', '')
 
+        // Scrolling up just enough for the bottom edge of the inline bar to enter the viewport while focus
+        // is on the dock Manage button must still scroll the clipped inline Manage button fully into view
+        const dockManageBtn = dock.getByRole('button', { name: 'Manage' })
+        await dockManageBtn.focus()
+        await expect(dockManageBtn).toBeFocused()
+        await page.evaluate(() => {
+            const bar = document.querySelector('[data-testid="study-bridge-bar"]')
+            if (!bar) return
+            const barBottomDocY = bar.getBoundingClientRect().bottom + window.scrollY
+            window.scrollTo(0, Math.max(0, Math.floor(barBottomDocY - 6)))
+        })
+        await expect(dock).toHaveCount(0)
+        const inlineManageBtn = inlineBar.getByRole('button', { name: 'Manage' })
+        await expect(inlineManageBtn).toBeFocused()
+        const inlineManageBox = await inlineManageBtn.boundingBox()
+        expect(inlineManageBox).not.toBeNull()
+        expect(inlineManageBox!.y).toBeGreaterThanOrEqual(0)
+        expect(inlineManageBox!.y + inlineManageBox!.height).toBeLessThanOrEqual(800)
+
         // Scrolling back to top hides the dock and clears scroll-padding-bottom
         await page.evaluate(() => window.scrollTo(0, 0))
         await expect(dock).toHaveCount(0)

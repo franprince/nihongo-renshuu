@@ -2230,12 +2230,121 @@ describe("Text Analyzer study bridge & review deck toggles", () => {
       expect(backFocusCalls.length).toBeGreaterThan(0)
       expect(backFocusCalls.at(-1)?.preventScroll).not.toBe(true)
 
-      // Contrast: when the inline bar is partially visible but the target control itself IS fully in the viewport,
-      // focus transfer still preserves preventScroll: true
+      // Partially clipped back link (top < 0, bottom > 0) inside a partially visible inline bar also scrolls into view
+      fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      act(() => {
+        triggerIntersection(inlineBar, false, -120)
+      })
+      const dockForClippedBack = await screen.findByTestId("study-bridge-dock")
+      const dockDismissForClippedBack = within(dockForClippedBack).getByRole("button", {
+        name: "Dismiss storage warning",
+      })
+
+      inlineBar.getBoundingClientRect = () => ({
+        top: -20,
+        bottom: 80,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 100,
+        x: 0,
+        y: -20,
+        toJSON: () => ({}),
+      })
+      backLink.getBoundingClientRect = () => ({
+        top: -12,
+        bottom: 20,
+        left: 20,
+        right: 200,
+        width: 180,
+        height: 32,
+        x: 20,
+        y: -12,
+        toJSON: () => ({}),
+      })
+
+      backFocusCalls.length = 0
+      act(() => {
+        dockDismissForClippedBack.focus()
+      })
+      expect(document.activeElement === dockDismissForClippedBack).toBe(true)
+
+      act(() => {
+        fireEvent.click(dockDismissForClippedBack)
+        triggerIntersection(inlineBar, true, 80)
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+        expect(document.activeElement === backLink).toBe(true)
+      })
+      expect(backFocusCalls.length).toBeGreaterThan(0)
+      expect(backFocusCalls.at(-1)?.preventScroll).not.toBe(true)
+
+      // Scroll-triggered undock to a partially visible inline bar whose target control is still off-screen above
+      // must also omit preventScroll so the browser scrolls the focused control into view
       setMock.restore()
       fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      const inlineWordsLink = within(inlineBar).getByRole("link", { name: "Practice words (1)" })
       const inlineManageBtn = within(inlineBar).getByRole("button", { name: "Manage" })
 
+      act(() => {
+        triggerIntersection(inlineBar, false, -120)
+      })
+      const dockForOffscreenWords = await screen.findByTestId("study-bridge-dock")
+      const dockWordsLink = within(dockForOffscreenWords).getByRole("link", { name: "Practice words (1)" })
+
+      const originalWordsFocus = inlineWordsLink.focus.bind(inlineWordsLink)
+      const wordsFocusCalls: Array<FocusOptions | undefined> = []
+      Object.defineProperty(inlineWordsLink, "focus", {
+        configurable: true,
+        value: (options?: FocusOptions) => {
+          wordsFocusCalls.push(options)
+          originalWordsFocus(options)
+        },
+      })
+
+      inlineBar.getBoundingClientRect = () => ({
+        top: -60,
+        bottom: 40,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: 100,
+        x: 0,
+        y: -60,
+        toJSON: () => ({}),
+      })
+      inlineWordsLink.getBoundingClientRect = () => ({
+        top: -50,
+        bottom: -18,
+        left: 520,
+        right: 660,
+        width: 140,
+        height: 32,
+        x: 520,
+        y: -50,
+        toJSON: () => ({}),
+      })
+
+      act(() => {
+        dockWordsLink.focus()
+      })
+      expect(document.activeElement === dockWordsLink).toBe(true)
+
+      act(() => {
+        triggerIntersection(inlineBar, true, 40)
+      })
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("study-bridge-dock")).toBeNull()
+        expect(document.activeElement === inlineWordsLink).toBe(true)
+      })
+      expect(wordsFocusCalls.length).toBeGreaterThan(0)
+      expect(wordsFocusCalls.at(-1)?.preventScroll).not.toBe(true)
+
+      // Contrast: when the inline bar is partially visible but the target control itself IS fully in the viewport,
+      // focus transfer still preserves preventScroll: true
       act(() => {
         triggerIntersection(inlineBar, false, -120)
       })
