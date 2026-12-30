@@ -274,20 +274,33 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       el.selectionStart === el.selectionEnd
     ) {
       const prev = preloadedRangeRef.current
-      const insertAt = el.selectionEnd - 1
-      if (
-        prev &&
-        prev.ranges.every((r) => Boolean(r.commit)) &&
-        el.value.length === value.length + 1 &&
-        el.value[insertAt] === '\n' &&
-        el.value.slice(0, insertAt) + el.value.slice(insertAt + 1) === value
-      ) {
-        const ranges = prev.ranges.flatMap((r) => {
-          if (r.end <= insertAt) return [r]
-          if (r.start >= insertAt) return [{ ...r, start: r.start + 1, end: r.end + 1 }]
-          return []
-        })
-        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: el.selectionEnd } : undefined
+      const insertEnd = el.selectionEnd
+      const replaceStart = insertEnd - 1
+      const suffixLen = el.value.length - insertEnd
+      const replaceEnd = value.length - suffixLen
+      const isValidReplace =
+        replaceStart >= 0 &&
+        replaceEnd >= replaceStart &&
+        replaceEnd <= value.length &&
+        el.value.slice(0, replaceStart) === value.slice(0, replaceStart) &&
+        el.value[replaceStart] === '\n' &&
+        el.value.slice(insertEnd) === value.slice(replaceEnd)
+      if (prev && isValidReplace) {
+        const delta = insertEnd - replaceEnd
+        const ranges: PreloadedImeSegment[] = []
+        for (const r of prev.ranges) {
+          if (r.end <= replaceStart) {
+            ranges.push(r.commit ? r : { start: r.start, end: r.end, commit: 'cancel' })
+          } else if (r.start >= replaceEnd) {
+            const shifted = { ...r, start: r.start + delta, end: r.end + delta }
+            ranges.push(
+              shifted.commit
+                ? shifted
+                : { start: shifted.start, end: shifted.end, commit: 'cancel' },
+            )
+          }
+        }
+        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: insertEnd } : undefined
       } else {
         preloadedRangeRef.current = undefined
       }
