@@ -81,6 +81,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   className?: string
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
   const pasted = useRef(false)
+  const pasteSelectionRef = useRef<{ start: number; end: number } | null>(null)
   const imeControllerRef = useRef<JapaneseTextareaImeController | null>(null)
   const imeLoadFailedRef = useRef(false)
   const preloadedRangeRef = useRef<PreloadedImeRange | undefined>(undefined)
@@ -128,6 +129,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     pasted.current = false
+    pasteSelectionRef.current = null
     props.onKeyDown?.(e)
     if (!ime) return
     if (imeControllerRef.current) {
@@ -186,7 +188,9 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       native.inputType === 'insertFromPaste' ||
       native.inputType === 'insertFromPasteAsQuotation' ||
       pasted.current
+    const pasteSelection = pasteSelectionRef.current
     pasted.current = false
+    pasteSelectionRef.current = null
     if (ime && imeControllerRef.current) {
       imeControllerRef.current.onChange(e, isPaste)
       return
@@ -326,6 +330,67 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       } else {
         preloadedRangeRef.current = undefined
       }
+    } else if (isPaste && !native.isComposing && el.selectionStart === el.selectionEnd) {
+      const prev = preloadedRangeRef.current
+      const insertEnd = el.selectionEnd
+      let replaceStart = -1
+      let replaceEnd = -1
+      if (
+        prev &&
+        pasteSelection &&
+        pasteSelection.start >= 0 &&
+        pasteSelection.end >= pasteSelection.start &&
+        pasteSelection.end <= value.length &&
+        pasteSelection.start <= insertEnd &&
+        el.value.length - insertEnd === value.length - pasteSelection.end &&
+        el.value.slice(0, pasteSelection.start) === value.slice(0, pasteSelection.start) &&
+        el.value.slice(insertEnd) === value.slice(pasteSelection.end)
+      ) {
+        replaceStart = pasteSelection.start
+        replaceEnd = pasteSelection.end
+      } else if (prev) {
+        const suffixLen = el.value.length - insertEnd
+        const candidateEnd = value.length - suffixLen
+        if (
+          candidateEnd >= 0 &&
+          candidateEnd <= value.length &&
+          el.value.slice(insertEnd) === value.slice(candidateEnd)
+        ) {
+          replaceEnd = candidateEnd
+          if (
+            candidateEnd <= insertEnd &&
+            el.value.slice(0, candidateEnd) === value.slice(0, candidateEnd)
+          ) {
+            replaceStart = candidateEnd
+          } else {
+            let prefix = 0
+            const maxPrefix = Math.min(candidateEnd, insertEnd)
+            while (prefix < maxPrefix && value[prefix] === el.value[prefix]) {
+              prefix++
+            }
+            replaceStart = prefix
+          }
+        }
+      }
+      if (prev && replaceStart >= 0 && replaceEnd >= replaceStart) {
+        const delta = insertEnd - replaceEnd
+        const ranges: PreloadedImeSegment[] = []
+        for (const r of prev.ranges) {
+          if (r.end <= replaceStart) {
+            ranges.push(r.commit ? r : { start: r.start, end: r.end, commit: 'cancel' })
+          } else if (r.start >= replaceEnd) {
+            const shifted = { ...r, start: r.start + delta, end: r.end + delta }
+            ranges.push(
+              shifted.commit
+                ? shifted
+                : { start: shifted.start, end: shifted.end, commit: 'cancel' },
+            )
+          }
+        }
+        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: insertEnd } : undefined
+      } else {
+        preloadedRangeRef.current = undefined
+      }
     } else {
       preloadedRangeRef.current = undefined
     }
@@ -362,7 +427,13 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         onChange={onChange}
         onPaste={(e) => {
           props.onPaste?.(e)
-          if (!e.defaultPrevented) pasted.current = true
+          if (!e.defaultPrevented) {
+            pasted.current = true
+            pasteSelectionRef.current = {
+              start: e.currentTarget.selectionStart,
+              end: e.currentTarget.selectionEnd,
+            }
+          }
         }}
         onKeyDown={onKeyDown}
         onScroll={onScroll}
