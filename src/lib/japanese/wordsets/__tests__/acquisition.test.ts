@@ -408,7 +408,7 @@ describe("acquisition lifecycle", () => {
     const stored = h.entries.get("en") as StoredWordsetEnvelope
     expect(stored).toMatchObject({ format: STORED_WORDSET_FORMAT, version: 2, assetChecksum: fixtureChecksum(dataset(2)) })
     expect(stored.bytes).toBeInstanceOf(Uint8Array)
-    expect(decodeWordsetEnvelope(stored)).toMatchObject(dataset(2))
+    expect(decodeWordsetEnvelope(stored)).toEqual({ ...dataset(2), assetChecksum: fixtureChecksum(dataset(2)) })
     expect(h.events).toContainEqual({ type: "updated", lang: "en" })
     h.metadata.mockImplementation(async () => response(fixtureManifest(dataset(2))))
     const count = h.events.length
@@ -429,8 +429,8 @@ describe("acquisition lifecycle", () => {
     h.fetcher.mockImplementation(async () => response(dataset(2)))
     if (kind === "storage") h.storage.write = async () => { throw new Error("quota") }
     await h.service.revalidate("en", dataset())
-    expect(await h.service.acquire("en")).toMatchObject(dataset())
-    expect(decodeWordsetEnvelope(h.entries.get("en"))).toMatchObject(dataset())
+    expect(await h.service.acquire("en")).toEqual(initial)
+    expect(decodeWordsetEnvelope(h.entries.get("en"))).toEqual(initial)
     expect(h.service.state("en").status).toBe("ready")
     expect(h.events.at(-1)).toMatchObject({ type: "revalidation-failed", error: { kind } })
   })

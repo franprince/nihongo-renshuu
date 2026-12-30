@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { useMobileWordset } from "../use-mobile-wordset"
 import { ConsentRequired, WordsetAcquisition, type WordsetFetch } from "@/lib/japanese/wordsets"
-import { fixtureManifest } from "@/test/wordset-fixture"
+import { fixtureChecksum, fixtureManifest } from "@/test/wordset-fixture"
 import type { WordSets } from "@/types/api"
 import type { Language } from "@/lib/i18n"
 
@@ -136,7 +136,7 @@ describe("mobile Save-Data consent UI", () => {
         expect(result.current.mobileConfirmOpen).toBe(false)
         expect(result.current.gameType).toBe("words")
         expect(h.saved.get("en")).toMatchObject({ format: "compact-bin-v1", version: data.version })
-        expect(await h.service.readCache("en")).toMatchObject(data)
+        expect(await h.service.readCache("en")).toEqual({ ...data, assetChecksum: fixtureChecksum(data) })
     })
     test("cancels a pending download and ignores a late response", async () => {
         const h = harness(true)

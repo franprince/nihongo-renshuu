@@ -1,6 +1,7 @@
 /** Own vocabulary acquisition and bounded LRU filtered cache with update invalidation. */
 import {
   createWordGroupMatcher,
+  isLazyBinaryWordList,
   loadWordSets,
   normalizeLang,
   isMobileDevice,
@@ -35,6 +36,7 @@ type CachedWordPool =
       kind: "lazy"
       lang: DatasetLanguage
       mobile: boolean
+      wordSets: WordSets
       pools: readonly (readonly JapaneseWord[])[]
       totalLength: number
       filter?: WordFilter
@@ -123,6 +125,7 @@ function sampleValidWord(
 }
 
 function fallbackFilterAndDraw(
+  wordSets: WordSets,
   pools: readonly (readonly JapaneseWord[])[],
   filter: WordFilter | undefined,
   matchesGroups: WordGroupMatcher | null,
@@ -130,10 +133,14 @@ function fallbackFilterAndDraw(
   mobile: boolean,
   skipLengthCheck: boolean,
 ): { choice: JapaneseWord | null; poolToCache: JapaneseWord[] } {
-  const filtered = filterWordPools(pools, filter, {
+  const effectivePools = !skipLengthCheck && filter
+    ? getLengthBucketedPools(wordSets, pools, filter)
+    : pools
+  const effectiveSkipLengthCheck = skipLengthCheck || filter !== undefined
+  const filtered = filterWordPools(effectivePools, filter, {
     skipBlacklist: true,
     matchesGroups,
-    skipLengthCheck,
+    skipLengthCheck: effectiveSkipLengthCheck,
     mobile,
   })
   const mayHaveBeenClamped = mobile && filtered.length >= MOBILE_WORDSET_MAX
@@ -141,10 +148,10 @@ function fallbackFilterAndDraw(
   let poolToCache = filtered
   if (choice === null && mayHaveBeenClamped) {
     // A wholly invalid reservoir sample must not leave the full corpus in the mobile cache.
-    poolToCache = filterWordPools(pools, filter, {
+    poolToCache = filterWordPools(effectivePools, filter, {
       skipBlacklist: true,
       matchesGroups,
-      skipLengthCheck,
+      skipLengthCheck: effectiveSkipLengthCheck,
       mobile,
       predicate: word => isWordPlayable(validationMap, word),
     })
@@ -222,6 +229,7 @@ export async function getRandomWord(
     )
     if (sampled !== null) return sampled
     const { choice, poolToCache } = fallbackFilterAndDraw(
+      cached.wordSets,
       cached.pools,
       cached.filter,
       cached.matchesGroups,
@@ -250,8 +258,9 @@ export async function getRandomWord(
   }
 
   const rawPools = selectWordPools(wordSets, type, filter)
-  const pools = getLengthBucketedPools(wordSets, rawPools, filter)
-  const skipLengthCheck = filter !== undefined
+  const hasLazyBinaryPool = rawPools.some(isLazyBinaryWordList)
+  const pools = hasLazyBinaryPool ? rawPools : getLengthBucketedPools(wordSets, rawPools, filter)
+  const skipLengthCheck = !hasLazyBinaryPool && filter !== undefined
   let totalLength = 0
   for (let p = 0; p < pools.length; p += 1) {
     totalLength += pools[p]!.length
@@ -266,6 +275,7 @@ export async function getRandomWord(
         kind: "lazy",
         lang: datasetLang,
         mobile,
+        wordSets,
         pools,
         totalLength,
         filter: filter
@@ -280,6 +290,7 @@ export async function getRandomWord(
   }
 
   const { choice, poolToCache } = fallbackFilterAndDraw(
+    wordSets,
     pools,
     filter,
     matchesGroups,
