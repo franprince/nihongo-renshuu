@@ -160,7 +160,90 @@ const MODE_MISMATCH_COPY: Record<
   },
 }
 
-function detectLockedModeMismatch({
+const LOCKED_ROMAJI_MACRONS: Record<string, string> = {
+  ā: 'aa',
+  ī: 'ii',
+  ū: 'uu',
+  ē: 'ee',
+  ō: 'ou',
+  â: 'aa',
+  î: 'ii',
+  û: 'uu',
+  ê: 'ee',
+  ô: 'ou',
+}
+// Hepburn/wāpuro syllable (including tch gemination and loanword v), syllabic n, or double consonant.
+const LOCKED_ROMAJI_SYLLABLE = new RegExp(
+  "(?:(?:[kgsztdnhbpmr]y?|ch|sh|j|jy|ts|f|w|y|v)?[aeiou]|n(?:'(?=[aeiouy]|$))?|t(?=ch)|([kgsztdhbpmrfjcv])(?=\\1))",
+  'y',
+)
+const PARTIAL_ROMAJI_ONSET = /^(?:[kgsztdnhbpmrfwyjcv]|ch|sh|ts|tc|tch|[kgsztdnhbpmr]y|jy)$/
+// Common English words that also parse as valid romaji syllables; only consulted when another word is clearly non-romaji.
+const AMBIGUOUS_ENGLISH_ROMAJI_WORDS = new Set([
+  'a', 'i', 'an', 'am', 'are', 'be', 'do', 'go', 'he', 'hi', 'in', 'me', 'no', 'on', 'see', 'so', 'to', 'too', 'we', 'you',
+  'can', 'man', 'men', 'one', 'run', 'sun', 'ten', 'two', 'yes', 'here', 'more', 'name', 'same', 'some', 'time', 'home',
+  'make', 'take', 'came', 'date', 'hate', 'late', 'rate', 'mate', 'wake', 'bake', 'cake', 'fake', 'lake', 'have', 'save',
+  'wave', 'give', 'live', 'move', 'done', 'gone', 'none', 'bone', 'tone', 'zone', 'mine', 'nine', 'fine', 'line', 'wine',
+  'side', 'ride', 'wide', 'hide', 'hope', 'note', 'vote', 'code', 'mode', 'node', 'role', 'page', 'base', 'case', 'face',
+  'race', 'pace', 'safe', 'bare', 'care', 'dare', 'fare', 'rare', 'hire', 'fire', 'wire', 'tire', 'pure', 'sure', 'cute',
+  'huge', 'tube', 'rule', 'rude',
+])
+
+type LockedRomajiWordMatch = 'full' | 'partial' | 'invalid'
+
+function classifyLockedRomajiWord(word: string, allowPartialEnd: boolean): LockedRomajiWordMatch {
+  if (!word) return 'invalid'
+  LOCKED_ROMAJI_SYLLABLE.lastIndex = 0
+  while (LOCKED_ROMAJI_SYLLABLE.lastIndex < word.length) {
+    const index = LOCKED_ROMAJI_SYLLABLE.lastIndex
+    if (!LOCKED_ROMAJI_SYLLABLE.test(word)) {
+      return allowPartialEnd && PARTIAL_ROMAJI_ONSET.test(word.slice(index)) ? 'partial' : 'invalid'
+    }
+  }
+  return 'full'
+}
+
+function isClearlyEnglishForRomajiMode(input: string): boolean {
+  const hasTrailingLetter = /[a-zāīūēōâîûêô]$/i.test(input)
+  const words = input
+    .toLowerCase()
+    .replace(/[āīūēōâîûêô]/g, (c) => LOCKED_ROMAJI_MACRONS[c]!)
+    .split(/[^a-z']+/)
+    .map((word) => word.replace(/^'+|'+$/g, ''))
+    .filter(Boolean)
+
+  if (words.length === 0) return false
+
+  let invalidCount = 0
+  let distinctRomajiCount = 0
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    const isLast = i === words.length - 1
+    const match = classifyLockedRomajiWord(word, isLast && hasTrailingLetter)
+    if (match === 'full') {
+      if (!AMBIGUOUS_ENGLISH_ROMAJI_WORDS.has(word)) {
+        distinctRomajiCount++
+      }
+    } else if (match === 'invalid') {
+      invalidCount++
+    }
+  }
+
+  return invalidCount > 0 && (distinctRomajiCount === 0 || invalidCount > distinctRomajiCount)
+}
+
+function detectInlineLockedMismatch(
+  mode: Mode,
+  input: string,
+): InlineLockedModeMismatch | undefined {
+  if (!input || mode === 'auto' || mode === 'english') return undefined
+  if (mode === 'japanese') {
+    return hasJapanese(input) ? undefined : 'japanese'
+  }
+  return hasJapanese(input) || isClearlyEnglishForRomajiMode(input) ? 'romaji' : undefined
+}
+
+function detectLockedEnglishMismatch({
   mode,
   input,
   suppressAnalysis,
@@ -170,20 +253,14 @@ function detectLockedModeMismatch({
   input: string
   suppressAnalysis: boolean
   result: Result | undefined
-}): LockedModeMismatch | undefined {
-  if (mode === 'auto' || suppressAnalysis) return undefined
-  if (mode === 'english') {
-    return result?.kind === 'english' &&
+}): boolean {
+  if (mode !== 'english' || suppressAnalysis) return false
+  return Boolean(
+    result?.kind === 'english' &&
       result.query === input &&
       result.words.length === 0 &&
-      detect(result.query) !== 'english'
-      ? 'english'
-      : undefined
-  }
-  if (mode === 'japanese') {
-    return hasJapanese(input) ? undefined : 'japanese'
-  }
-  return hasJapanese(input) || !looksLikeRomaji(input) ? 'romaji' : undefined
+      detect(result.query) !== 'english',
+  )
 }
 
 const EMPTY_LINES: ReadingLine[] = []
@@ -469,8 +546,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       setIme(false)
       writeJson(READER_STORAGE_KEYS.ime, false)
     }
+    const trimmed = text.trim()
+    const nextInlineMismatch =
+      trimmed && classifySpotifyInput(trimmed).status === 'none'
+        ? detectInlineLockedMismatch(next, trimmed)
+        : undefined
     const nextResolved = next === 'auto' ? detect(text) : next
-    if (nextResolved !== 'english' && !tokenizerReady) {
+    if (nextInlineMismatch || (nextResolved !== 'english' && !tokenizerReady)) {
       clearAnalysisState()
     }
     if (hasInput) closeKanji()
@@ -534,13 +616,15 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     spotifyInput.status === 'shortened' || spotifyInput.status === 'malformed'
       ? spotifyInput.status
       : undefined
-  // Empty input or a Spotify link (valid or invalid) shows no analysis; derived here rather than reset from an effect.
-  const suppressAnalysis = !input || Boolean(spotifyLink) || Boolean(invalidSpotify)
+  const baseSuppressAnalysis = !input || Boolean(spotifyLink) || Boolean(invalidSpotify)
+  const inlineLockedMismatch = baseSuppressAnalysis ? undefined : detectInlineLockedMismatch(mode, input)
+  // Empty input, a Spotify link (valid or invalid), or an inline locked-mode mismatch shows no analysis; derived here rather than reset from an effect.
+  const suppressAnalysis = baseSuppressAnalysis || Boolean(inlineLockedMismatch)
   const needsKanji = Boolean(linkKanji) || Boolean(kanji)
   const needsCore = ime || !suppressAnalysis
-  const needsTokenizer = ime || (Boolean(input) && !spotifyLink && !invalidSpotify && resolved !== 'english')
+  const needsTokenizer = ime || (!suppressAnalysis && resolved !== 'english')
   // In Auto mode, the tab of the detected input type is tinted.
-  const detected = mode === 'auto' && input && !spotifyLink && !invalidSpotify ? resolved : undefined
+  const detected = mode === 'auto' && !suppressAnalysis ? resolved : undefined
 
   // Load lightweight kanji metadata first when inspecting a kanji or opening a ?kanji= deep link.
   useEffect(() => {
@@ -695,16 +779,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       spotifyRef.current = undefined
       setSpotify(undefined)
     }
+    const nextInlineMismatch =
+      classification.status === 'none' ? detectInlineLockedMismatch(mode, trimmed) : undefined
     const nextResolved = mode === 'auto' ? detect(next) : mode
-    if (nextResolved !== 'english' && !tokenizerReady) {
+    if (nextInlineMismatch || (nextResolved !== 'english' && !tokenizerReady)) {
       clearAnalysisState()
     }
   }, [clearAnalysisState, closeKanji, mode, resetModeToAuto, tokenizerReady])
   const handleChipSelect = useCallback((value: string, targetMode: Mode = 'auto', trigger?: EventTarget | null) => {
     const shouldRestore = hasActiveControlFocus(trigger)
     if (mode !== targetMode) handleModeChange(targetMode)
+    const trimmed = value.trim()
+    const nextInlineMismatch =
+      trimmed && classifySpotifyInput(trimmed).status === 'none'
+        ? detectInlineLockedMismatch(targetMode, trimmed)
+        : undefined
     const nextResolved = targetMode === 'auto' ? detect(value) : targetMode
-    if (nextResolved !== 'english' && !tokenizerReady) {
+    if (nextInlineMismatch || (nextResolved !== 'english' && !tokenizerReady)) {
       clearAnalysisState()
     }
     handleTextChange(value, 'discrete')
@@ -994,10 +1085,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const noMatches = result?.kind === 'english' && result.words.length === 0
   const emptyQueryMode = noMatches ? detect(result.query) : undefined
   const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
-  const lockedModeMismatch = detectLockedModeMismatch({ mode, input, suppressAnalysis, result })
-  const lockedEnglishMismatch = lockedModeMismatch === 'english'
-  const inlineLockedMismatch: InlineLockedModeMismatch | undefined =
-    lockedModeMismatch === 'japanese' || lockedModeMismatch === 'romaji' ? lockedModeMismatch : undefined
+  const lockedEnglishMismatch = detectLockedEnglishMismatch({ mode, input, suppressAnalysis, result })
+  const lockedModeMismatch: LockedModeMismatch | undefined =
+    inlineLockedMismatch ?? (lockedEnglishMismatch ? 'english' : undefined)
 
   const canPersistHistory =
     hydratedSynced &&

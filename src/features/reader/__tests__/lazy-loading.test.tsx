@@ -1486,17 +1486,17 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     })
   })
 
-  it('clears stale English results and shows AnalysisLoadingCard when switching to Japanese or Romaji while warmUp is pending', async () => {
-    setUrl('http://localhost/analyzer?q=remember&m=english')
+  it('clears stale English results and shows AnalysisLoadingCard when switching to matching Romaji or Japanese while warmUp is pending', async () => {
+    setUrl('http://localhost/analyzer?q=sushi&m=english')
     mockLanguages()
     spyOn(dictionary, 'loadCore').mockResolvedValue(sampleMeta)
     spyOn(dictionary, 'loadRest').mockResolvedValue(0)
     spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([
       {
         id: 1,
-        kanji: ['覚える'],
-        kana: ['おぼえる'],
-        senses: [{ pos: ['verb'], glosses: ['to remember'], notes: [] }],
+        kanji: ['寿司'],
+        kana: ['すし'],
+        senses: [{ pos: ['noun'], glosses: ['vinegared rice dish'], notes: [] }],
         common: true,
         jlpt: 'N5',
       },
@@ -1533,25 +1533,26 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('to remember')).toBeInTheDocument()
+      expect(screen.getByText('vinegared rice dish')).toBeInTheDocument()
     })
     expect(warmUpSpy).not.toHaveBeenCalled()
 
-    // Switch to Japanese while Kuromoji warmUp is still pending: stale English card clears and skeleton renders.
-    await act(async () => {
-      fireEvent.click(screen.getByRole('radio', { name: 'Japanese' }))
-    })
-    await waitFor(() => {
-      expect(warmUpSpy).toHaveBeenCalledTimes(1)
-      expect(screen.queryByText('to remember') === null).toBe(true)
-      expect(container.querySelector('section[aria-busy="true"]')?.textContent).toContain('Loading the dictionary')
-    })
-
-    // Switching to Romaji while warmUp is still pending keeps stale English hidden and skeleton visible.
+    // Switch to Romaji while Kuromoji warmUp is still pending: stale English card clears and skeleton renders.
     await act(async () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Romaji' }))
     })
-    expect(screen.queryByText('to remember') === null).toBe(true)
+    await waitFor(() => {
+      expect(warmUpSpy).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
+      expect(container.querySelector('section[aria-busy="true"]')?.textContent).toContain('Loading the dictionary')
+    })
+
+    // Switching to Japanese with Japanese script while warmUp is still pending keeps stale English hidden and skeleton visible.
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Text to read'), { target: { value: 'すし' } })
+      fireEvent.click(screen.getByRole('radio', { name: 'Japanese' }))
+    })
+    expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
     expect(container.querySelector('section[aria-busy="true"]')?.textContent).toContain('Loading the dictionary')
 
     await act(async () => {
@@ -1559,21 +1560,21 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     })
     await waitFor(() => {
       expect(container.querySelector('section[aria-busy="true"]') === null).toBe(true)
-      expect(screen.queryByText('to remember') === null).toBe(true)
+      expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
     })
   })
 
   it('keeps stale English results hidden when warmUp fails after an English lookup', async () => {
-    setUrl('http://localhost/analyzer?q=remember&m=english')
+    setUrl('http://localhost/analyzer?q=sushi&m=english')
     mockLanguages()
     spyOn(dictionary, 'loadCore').mockResolvedValue(sampleMeta)
     spyOn(dictionary, 'loadRest').mockResolvedValue(0)
     spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([
       {
         id: 1,
-        kanji: ['覚える'],
-        kana: ['おぼえる'],
-        senses: [{ pos: ['verb'], glosses: ['to remember'], notes: [] }],
+        kanji: ['寿司'],
+        kana: ['すし'],
+        senses: [{ pos: ['noun'], glosses: ['vinegared rice dish'], notes: [] }],
         common: true,
         jlpt: 'N5',
       },
@@ -1589,11 +1590,11 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('to remember')).toBeInTheDocument()
+      expect(screen.getByText('vinegared rice dish')).toBeInTheDocument()
     })
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('radio', { name: 'Japanese' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Romaji' }))
     })
 
     await waitFor(() => {
@@ -1601,7 +1602,7 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
     })
     expect(container.querySelector('section[aria-busy="true"]') === null).toBe(true)
-    expect(screen.queryByText('to remember') === null).toBe(true)
+    expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
   })
 
   it('preserves ?q=&kanji= deep-linked kanji after analysis completes and clears it on mode switch with active text', async () => {
