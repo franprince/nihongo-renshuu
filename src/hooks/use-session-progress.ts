@@ -72,7 +72,7 @@ export function useSessionProgress<Question = never>({
     }, [onPersistMastered, recordAnsweredKey])
     const review = useMistakeReview<Question>(state.sessionId, questionKey, {
         onPersistMissed: handlePersistMissed,
-        onPersistMastered: onPersistMastered ? handlePersistMastered : undefined,
+        onPersistMastered: handlePersistMastered,
     })
     const { clearReview, setReview } = review
     const reviewing = !!review.review
@@ -178,7 +178,7 @@ export function useSessionProgress<Question = never>({
         ...state,
         reviewQuestions: review.review?.questions,
         onQuestionMissed: playMode === "session" || onPersistMissed ? review.onQuestionMissed : undefined,
-        onQuestionCorrect: review.review && onPersistMastered ? review.onQuestionCorrect : undefined,
+        onQuestionCorrect: review.review ? review.onQuestionCorrect : undefined,
         reviewing,
         reviewSource: review.review?.source,
         reviewItemSource: review.review?.itemSource,

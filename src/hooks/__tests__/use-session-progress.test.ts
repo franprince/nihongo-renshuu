@@ -227,6 +227,33 @@ describe("useSessionProgress syncDeckReview", () => {
         expect(result.current.reviewQuestions).toEqual(["m1", "m2"])
     })
 
+    it("records correctly-answered keys even without onPersistMastered so removing an answered card preserves session and progress", () => {
+        const { result } = renderHook(() =>
+            useSessionProgress<string>({
+                defaultTargetCount: 5,
+                basePoints: 1,
+                questionKey: q => q,
+            }),
+        )
+        act(() => result.current.startReviewWith(["c1", "c2"], "deck", "saved"))
+        const reviewSessionId = result.current.sessionId
+
+        expect(result.current.onQuestionCorrect).toBeDefined()
+        act(() => {
+            result.current.handleSessionEvent({ type: "answer-submitted", sessionId: reviewSessionId, questionId: 1, correct: true })
+            result.current.onQuestionCorrect?.("c1")
+        })
+
+        // Removing the correctly-answered c1 from storage must not reset the active review even when onPersistMastered is omitted
+        let restarted = false
+        act(() => result.current.syncDeckReview(["c2"], { onRestart: () => { restarted = true } }))
+        expect(restarted).toBe(false)
+        expect(result.current.sessionId).toBe(reviewSessionId)
+        expect(result.current.answeredCount).toBe(1)
+        expect(result.current.correctCount).toBe(1)
+        expect(result.current.reviewQuestions).toEqual(["c1", "c2"])
+    })
+
     it("ignores missed items removed from storage while still restarting when an unanswered item is removed", () => {
         const persistedMissed: string[] = []
         const { result } = renderHook(() =>
