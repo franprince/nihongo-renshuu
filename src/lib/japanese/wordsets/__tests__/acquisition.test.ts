@@ -311,7 +311,7 @@ describe("acquisition lifecycle", () => {
     expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
     expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
-    expect(await h.service.readCache("en")).toMatchObject(dataset())
+    expect(await h.service.readCache("en")).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
     expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
     expect(h.service.state("en")).toMatchObject({ lang: "en", status: "ready", persistence: "memory", warning: { kind: "storage" } })
     expect(h.confirmation).not.toHaveBeenCalledWith("en", true)
@@ -407,7 +407,7 @@ describe("acquisition lifecycle", () => {
     expect(service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
     expect(fetcher).toHaveBeenCalledTimes(2)
     expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
-    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toMatchObject(full)
+    expect(await service.acquire("en", { verifyCache: true, tier: "full" })).toEqual({ ...full, assetChecksum: fixtureChecksum(full) })
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
   test("concurrent mobile acquire for full tier without consent requires confirmation without downloading full tier", async () => {
@@ -585,7 +585,7 @@ describe("acquisition lifecycle", () => {
     expect(confirmation).toHaveBeenCalledWith("en", true)
     expect(await service.acquire("en")).toMatchObject(full)
     expect(await service.acquire("en", { tier: "full" })).toMatchObject(full)
-    expect(await service.readCache("en")).toMatchObject(full)
+    expect(await service.readCache("en")).toEqual({ ...full, assetChecksum: fixtureChecksum(full) })
     const stored = entries.get("en") as StoredWordsetEnvelope
     expect(stored.tier).toBe("full")
     expect(stored.assetChecksum).toBe(manifest.datasets.en.checksum)
@@ -696,8 +696,8 @@ describe("acquisition lifecycle", () => {
     await durable.promise
     expect(h.confirmation).toHaveBeenCalledWith("en", true)
     expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
-    expect(await h.service.readCache("en")).toMatchObject(dataset())
-    expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+    expect(await h.service.readCache("en")).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
+    expect(await h.service.acquire("en", { verifyCache: true })).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
     expect(h.fetcher).toHaveBeenCalledTimes(1)
   })
   test.each([true, false])("cancelled prime while deferred acquire write is pending on mobile=%s completes and confirms the deferred write", async mobile => {
@@ -736,7 +736,7 @@ describe("acquisition lifecycle", () => {
     expect(h.storage.write).toHaveBeenCalledTimes(1)
     expect(h.confirmation).toHaveBeenCalledWith("en", true)
     expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
-    expect(await h.service.readCache("en")).toMatchObject(dataset(1))
+    expect(await h.service.readCache("en")).toEqual({ ...dataset(1), assetChecksum: fixtureChecksum(dataset(1)) })
     expect(await h.service.acquire("en")).toMatchObject(dataset(1))
   })
   test.each([true, false])("background storage failure on mobile=%s retains in-memory data, clears confirmation, and emits diagnostic", async mobile => {
@@ -877,8 +877,8 @@ describe("acquisition lifecycle", () => {
       expect(h.entries.has("en")).toBe(true)
       expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
       expect(h.confirmation).toHaveBeenCalledWith("en", true)
-      expect(await h.service.readCache("en")).toMatchObject(dataset())
-      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(await h.service.readCache("en")).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
+      expect(await h.service.acquire("en", { verifyCache: true })).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
       expect(h.fetcher).toHaveBeenCalledTimes(1)
     },
   )
@@ -1017,8 +1017,8 @@ describe("acquisition lifecycle", () => {
       expect(h.entries.has("en")).toBe(true)
       expect(h.service.state("en")).toEqual({ lang: "en", status: "ready", persistence: "durable" })
       expect(h.confirmation.mock.calls.at(-1)).toEqual(["en", true])
-      expect(await h.service.readCache("en")).toMatchObject(dataset())
-      expect(await h.service.acquire("en", { verifyCache: true })).toMatchObject(dataset())
+      expect(await h.service.readCache("en")).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
+      expect(await h.service.acquire("en", { verifyCache: true })).toEqual({ ...dataset(), assetChecksum: fixtureChecksum(dataset()) })
       expect(h.fetcher).toHaveBeenCalledTimes(1)
     },
   )
@@ -1085,7 +1085,7 @@ describe("acquisition lifecycle", () => {
       expect(await primePromise).toMatchObject(dataset(2))
       // The newly primed backup must still be present and readable in IndexedDB.
       expect(h.entries.has("en")).toBe(true)
-      expect(await h.service.readCache("en")).toMatchObject(dataset(2))
+      expect(await h.service.readCache("en")).toEqual(dataset(2))
     },
   )
   test("mobile acquire requiring consent awaits commit and rejects on storage failure without confirming", async () => {
@@ -1532,7 +1532,7 @@ describe("acquisition lifecycle", () => {
     const stored = h.entries.get("en") as StoredWordsetEnvelope
     expect(stored).toMatchObject({ format: STORED_WORDSET_FORMAT, version: 2, assetChecksum: fixtureChecksum(dataset(2)) })
     expect(stored.bytes).toBeInstanceOf(Uint8Array)
-    expect(decodeWordsetEnvelope(stored)).toMatchObject(dataset(2))
+    expect(decodeWordsetEnvelope(stored)).toEqual({ ...dataset(2), assetChecksum: fixtureChecksum(dataset(2)) })
     expect(h.events).toContainEqual({ type: "updated", lang: "en" })
     h.metadata.mockImplementation(async () => response(fixtureManifest(dataset(2))))
     const count = h.events.length
@@ -1553,8 +1553,8 @@ describe("acquisition lifecycle", () => {
     h.fetcher.mockImplementation(async () => response(dataset(2)))
     if (kind === "storage") h.storage.write = async () => { throw new Error("quota") }
     await h.service.revalidate("en", dataset())
-    expect(await h.service.acquire("en")).toMatchObject(dataset())
-    expect(decodeWordsetEnvelope(h.entries.get("en"))).toMatchObject(dataset())
+    expect(await h.service.acquire("en")).toEqual(initial)
+    expect(decodeWordsetEnvelope(h.entries.get("en"))).toEqual(initial)
     expect(h.service.state("en").status).toBe("ready")
     expect(h.events.at(-1)).toMatchObject({ type: "revalidation-failed", error: { kind } })
   })

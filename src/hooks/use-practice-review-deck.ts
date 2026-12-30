@@ -125,7 +125,7 @@ export function usePracticeReviewDeck<Question>({
 
   const bannerProps: ReviewDeckBannerProps = {
     count: deck.count,
-    reviewing: session.reviewing && !session.sessionComplete,
+    reviewing: session.reviewing && session.reviewSource === "deck" && !session.sessionComplete,
     reviewSource: session.reviewItemSource,
     inProgress,
     onStartReview: startDeckReview,

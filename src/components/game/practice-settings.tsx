@@ -4,7 +4,7 @@ import { memo, useCallback, useState, type ReactNode } from "react"
 import { PracticeSettingsTrigger } from "./practice-settings-trigger"
 import { SessionSection } from "@/components/game/session-settings-section"
 import { hasSubjectSettingsChanged, type CommonPracticeSettings } from "@/lib/practice-preferences"
-import { pacingChangeRestartsSession } from "@/lib/core/game-session"
+import { pacingChangeCompletesSession, pacingChangeRestartsSession } from "@/lib/core/game-session"
 
 const PracticeSettingsDialog = dynamic(
   () => import("./practice-settings-dialog").then((m) => m.PracticeSettingsDialog),
@@ -12,27 +12,29 @@ const PracticeSettingsDialog = dynamic(
 )
 const preloadPracticeSettingsDialog = () => { import("./practice-settings-dialog").catch(() => {}) }
 
-function PracticeSettingsInner<Settings extends CommonPracticeSettings>({ settings, onApply, hasActiveSession = false, reviewing = false, children }: {
+function PracticeSettingsInner<Settings extends CommonPracticeSettings>({ settings, onApply, hasActiveSession = false, reviewing = false, answeredCount = 0, children }: {
   settings: Settings
   onApply: (settings: Settings) => void
   hasActiveSession?: boolean
   reviewing?: boolean
+  answeredCount?: number | (() => number)
   children: (draft: Settings, update: (next: Partial<Settings>) => void) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const openDialog = useCallback(() => setOpen(true), [])
   const closeDialog = useCallback(() => setOpen(false), [])
   return <><PracticeSettingsTrigger onClick={openDialog} onPreload={preloadPracticeSettingsDialog} />
-    {open && <SettingsDraft settings={settings} onApply={onApply} hasActiveSession={hasActiveSession} reviewing={reviewing} onClose={closeDialog}>{children}</SettingsDraft>}
+    {open && <SettingsDraft settings={settings} onApply={onApply} hasActiveSession={hasActiveSession} reviewing={reviewing} answeredCount={answeredCount} onClose={closeDialog}>{children}</SettingsDraft>}
   </>
 }
 
 export const PracticeSettings = memo(PracticeSettingsInner) as typeof PracticeSettingsInner
-function SettingsDraft<Settings extends CommonPracticeSettings>({ settings, onApply, hasActiveSession, reviewing, onClose, children }: {
+function SettingsDraft<Settings extends CommonPracticeSettings>({ settings, onApply, hasActiveSession, reviewing, answeredCount, onClose, children }: {
   settings: Settings
   onApply: (settings: Settings) => void
   hasActiveSession: boolean
   reviewing: boolean
+  answeredCount: number | (() => number)
   onClose: () => void
   children: (draft: Settings, update: (next: Partial<Settings>) => void) => ReactNode
 }) {
@@ -41,10 +43,13 @@ function SettingsDraft<Settings extends CommonPracticeSettings>({ settings, onAp
   const changed = JSON.stringify(draft) !== JSON.stringify(settings)
   const pacingChanged = draft.playMode !== settings.playMode || draft.targetCount !== settings.targetCount
   const restarts = hasSubjectSettingsChanged(settings, draft) || (pacingChanged && pacingChangeRestartsSession({ reviewing, playMode: settings.playMode }, draft.playMode))
+  const resolvedAnsweredCount = typeof answeredCount === "function" ? answeredCount() : answeredCount
+  const completesEarly = !restarts && pacingChanged && pacingChangeCompletesSession({ reviewing, playMode: settings.playMode, answeredCount: resolvedAnsweredCount }, draft.playMode, draft.targetCount)
   return <PracticeSettingsDialog
     open
     onOpenChange={onClose}
     showRestartNotice={hasActiveSession && restarts}
+    showEarlyCompleteNotice={hasActiveSession && completesEarly}
     onApply={() => { if (changed) onApply(draft); onClose() }}
   >
     {children(draft, update)}

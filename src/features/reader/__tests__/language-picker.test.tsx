@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { I18nProvider } from "@/lib/i18n"
 import { LanguagePicker, targetOf, type LanguageChoice } from "../components/LanguagePicker"
 import { FALLBACK_LANGUAGES, resetLanguageCacheForTests } from "../lib/languages"
@@ -169,14 +170,16 @@ describe("LanguagePicker", () => {
     ]
 
     for (const { lang, label, emptyText } of cases) {
-      const { unmount } = render(
+      const { container, unmount } = render(
         <I18nProvider initialLang={lang}>
-          <LanguagePicker
-            languages={FALLBACK_LANGUAGES}
-            detected="EN-US"
-            choice={{ mode: "auto" }}
-            onChoice={() => {}}
-          />
+          <LiveAnnouncerProvider>
+            <LanguagePicker
+              languages={FALLBACK_LANGUAGES}
+              detected="EN-US"
+              choice={{ mode: "auto" }}
+              onChoice={() => {}}
+            />
+          </LiveAnnouncerProvider>
         </I18nProvider>
       )
 
@@ -184,8 +187,20 @@ describe("LanguagePicker", () => {
       fireEvent.focus(input)
       fireEvent.change(input, { target: { value: "klingon" } })
 
-      const emptyMessage = await screen.findByText(emptyText)
+      const emptyMessage = await screen.findByText(emptyText, { selector: "p" })
       expect(emptyMessage).toBeInTheDocument()
+      expect(emptyMessage).not.toHaveAttribute("role")
+      expect(emptyMessage).not.toHaveAttribute("aria-live")
+      const inlineStatuses = Array.from(container.querySelectorAll('[role="status"]')).filter(
+        (el) => !el.closest("[data-live-announcer]")
+      )
+      expect(inlineStatuses).toHaveLength(0)
+      await waitFor(() => {
+        const politeSlots = Array.from(
+          document.querySelectorAll('[data-live-announcer] [role="status"]')
+        ).map((slot) => slot.textContent)
+        expect(politeSlots).toEqual([emptyText, ""])
+      })
       expect(screen.queryByRole("listbox")).toBeNull()
       expect(input).toHaveAttribute("aria-expanded", "false")
       expect(input).not.toHaveAttribute("aria-controls")
@@ -193,7 +208,7 @@ describe("LanguagePicker", () => {
 
       // Editing the query immediately recovers matching results without refocusing.
       fireEvent.change(input, { target: { value: "espanol" } })
-      expect(screen.queryByText(emptyText)).toBeNull()
+      expect(screen.queryByText(emptyText, { selector: "p" })).toBeNull()
       const options = screen.getAllByRole("option")
       expect(options.length).toBeGreaterThan(0)
       expect(options[0]!.textContent).toContain("Español")

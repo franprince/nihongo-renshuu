@@ -32,7 +32,7 @@ export function IconButton({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40 ${className}`}
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40 sm:size-8 ${className}`}
     >
       {children}
     </button>
@@ -159,12 +159,14 @@ export function Card({
 
 /** A pressable chip; its text names what it shows, so it needs no separate label. */
 export function ToggleChip({
+  ref,
   pressed,
   onChange,
   children,
   label,
   title,
 }: {
+  ref?: Ref<HTMLButtonElement>
   pressed: boolean
   onChange: (v: boolean) => void
   children: ReactNode
@@ -173,12 +175,13 @@ export function ToggleChip({
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       aria-pressed={pressed}
       aria-label={label}
       title={title ?? label}
       onClick={() => onChange(!pressed)}
-      className={`inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition ${
+      className={`inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium transition sm:h-8 sm:min-h-8 ${
         pressed
           ? 'bg-primary-soft text-primary-soft-foreground'
           : 'text-muted-foreground hover:bg-secondary hover:text-foreground'

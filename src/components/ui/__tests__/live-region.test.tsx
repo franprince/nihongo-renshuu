@@ -344,6 +344,35 @@ describe("Accessible live announcements across components", () => {
     expect(announced).toContain("Session complete. 5 Target · 100% Accuracy")
   })
 
+  it("displays and announces answeredCount instead of targetCount when a session ends early", () => {
+    const { container, getByRole } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <SessionSummaryCard
+            title="Session complete"
+            targetLabel="Completed"
+            accuracyLabel="Accuracy"
+            answeredCount={7}
+            targetCount={5}
+            accuracy={71}
+            missedCount={2}
+            onRestart={mock()}
+            onSwitchToInfinite={mock()}
+            restartLabel="Restart session"
+            switchLabel="Switch to Infinite"
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    const summary = getByRole("region", { name: "Session complete" })
+    expect(summary.textContent).toContain("7 Completed")
+    expect(summary.textContent).toContain("71% Accuracy")
+    expect(summary.textContent).toContain("2 items to review")
+    const announced = politeSlots(container).map(slot => slot.textContent)
+    expect(announced).toContain("Session complete. 7 Completed · 71% Accuracy")
+  })
+
   it("announces ResultDisplay expectedAnswer with expectedSubtext cleanly and preserves lang tags", () => {
     const { container } = render(
       <I18nProvider initialLang="en">

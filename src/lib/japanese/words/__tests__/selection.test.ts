@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { FILTERED_WORD_CACHE_MAX, getRandomWord, handleWordsetUpdate } from "../selection"
 import { wordsetAcquisition } from "../../wordsets"
-import { COMPACT_WORDSET_V2_FORMAT, decodeCompactWordset } from "../../wordsets/build"
+import {
+    COMPACT_WORDSET_V2_FORMAT,
+    decodeBinaryWordsetLazy,
+    decodeCompactWordset,
+    encodeBinaryWordset,
+} from "../../wordsets/build"
 import kanaDictionary from "../../shared/kanaDictionary.json"
 import * as kanaDictionaryLoader from "../../shared/kana-dictionary-loader"
 import type { JapaneseWord } from "@/types/japanese"
@@ -458,6 +463,110 @@ describe("vocabulary selection contract", () => {
         // Unmatched sparse filter returns null cleanly without materializing groups
         const unmatched = await getRandomWord("custom", { selectedGroups: ["h15_a"], minLength: 5, maxLength: 6 }, "en")
         expect(unmatched).toBeNull()
+    })
+    test("regression: drawing 10 practice words from a lazy binary wordset materializes only probed indices and preserves WeakMap identity", async () => {
+        const total = 2000
+        const hiraganaWords = Array.from({ length: total }, (_, i) => ({
+            kana: i === total - 1 ? "ぱぴぷ" : "あいう",
+            type: "hiragana" as const,
+            meaning: `word-${i}`,
+        }))
+        const binaryBytes = encodeBinaryWordset({
+            version: 1,
+            hiraganaWords,
+            katakanaWords: [{ kana: "アイウ", type: "katakana", meaning: "kata" }],
+        })
+        const lazyWordSets = decodeBinaryWordsetLazy(binaryBytes)
+        const { random } = supply(lazyWordSets)
+
+        const originalDecode = TextDecoder.prototype.decode
+        let decodeCalls = 0
+        const decodeSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+            decodeCalls += 1
+            return originalDecode.call(this, input, options)
+        })
+        restores.push(() => decodeSpy.mockRestore())
+
+        const allHiraganaGroups = Object.keys(kanaDictionary.hiragana)
+        const filter = { selectedGroups: allHiraganaGroups, minLength: 3, maxLength: 3 }
+        const drawn: JapaneseWord[] = []
+        for (let i = 0; i < 10; i += 1) {
+            random.mockReturnValueOnce((i * 17) / total)
+            const picked = await getRandomWord("hiragana", filter, "en")
+            expect(picked).not.toBeNull()
+            drawn.push(picked!)
+        }
+
+        // Only the 10 probed words (2 slices each: kana + meaning) should have been decoded, not all 2,000.
+        expect(decodeCalls).toBe(20)
+
+        // Drawing an already-materialized index reuses the exact same object reference (WeakMap cache hit).
+        decodeCalls = 0
+        random.mockReturnValueOnce(0)
+        const repeated = await getRandomWord("hiragana", filter, "en")
+        expect(repeated).toBe(drawn[0]!)
+        expect(decodeCalls).toBe(0)
+
+        // Strict Custom filter that misses rejection probes falls back to filterWordPools cleanly.
+        random.mockReturnValue(0)
+        const rare = await getRandomWord("custom", { selectedGroups: ["h15_a"], minLength: 3, maxLength: 3 }, "en")
+        expect(rare?.kana).toBe("ぱぴぷ")
+    })
+    test("regression: narrow Custom full-scan fallback bulk-decodes kana without decoding meaning or kanji of discarded words", async () => {
+        handleWordsetUpdate({ type: "updated", lang: "en" })
+        const hiraTotal = 2000
+        const kataTotal = 100
+        const hiraganaWords = Array.from({ length: hiraTotal }, (_, i) => ({
+            kana: i === hiraTotal - 1 ? "ぱぴぷ" : "あいう",
+            type: "hiragana" as const,
+            meaning: i === hiraTotal - 1 ? "rare-meaning" : `discarded-meaning-${i}`,
+            kanji: i === hiraTotal - 1 ? "稀" : `漢字${i}`,
+        }))
+        const katakanaWords = Array.from({ length: kataTotal }, (_, i) => ({
+            kana: "アイウ",
+            type: "katakana" as const,
+            meaning: `kata-discarded-${i}`,
+            kanji: `片${i}`,
+        }))
+        const binaryBytes = encodeBinaryWordset({
+            version: 1,
+            hiraganaWords,
+            katakanaWords,
+        })
+        const lazyWordSets = decodeBinaryWordsetLazy(binaryBytes)
+        const preMaterialized = lazyWordSets.hiraganaWords[500]!
+        const { random } = supply(lazyWordSets)
+        // Always probe index 0 ("あいう") so rejection sampling exhausts 128 attempts and falls back to full scan.
+        random.mockReturnValue(0)
+
+        const originalDecode = TextDecoder.prototype.decode
+        const decodedTexts: string[] = []
+        const decodeSpy = spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: TextDecoder, input, options) {
+            const text = originalDecode.call(this, input, options)
+            decodedTexts.push(text)
+            return text
+        })
+        restores.push(() => decodeSpy.mockRestore())
+
+        const picked = await getRandomWord("custom", { selectedGroups: ["h15_a"], minLength: 3, maxLength: 3 }, "en")
+        expect(picked).toBe(lazyWordSets.hiraganaWords[hiraTotal - 1]!)
+        expect(picked?.kana).toBe("ぱぴぷ")
+
+        // Bulk kana decode keeps total TextDecoder calls small (not 2,100+ per-word decodes).
+        expect(decodedTexts.length).toBeLessThan(100)
+        // Discarded words must NEVER have their meaning or kanji decoded.
+        expect(decodedTexts.some(t => t.includes("discarded-meaning-") || t.includes("kata-discarded-"))).toBe(false)
+        expect(decodedTexts.some(t => t.includes("漢字") || t.includes("片"))).toBe(false)
+        // Only the drawn word's meaning was decoded (by isWordPlayable); its kanji remains lazy until read.
+        expect(decodedTexts).toContain("rare-meaning")
+        expect(decodedTexts).not.toContain("稀")
+        expect(Object.getOwnPropertyDescriptor(picked!, "kanji")?.get).toBeTypeOf("function")
+        expect(Object.getOwnPropertyDescriptor(lazyWordSets.hiraganaWords[10]!, "meaning")?.get).toBeTypeOf("function")
+        expect(Object.getOwnPropertyDescriptor(lazyWordSets.hiraganaWords[10]!, "kanji")?.get).toBeTypeOf("function")
+
+        // Object identity is preserved across sparse -> dense promotion.
+        expect(lazyWordSets.hiraganaWords[500]).toBe(preMaterialized)
+        expect(picked?.kanji).toBe("稀")
     })
     test("regression: narrow viewport uses rejection sampling without scanning the full corpus", async () => {
         let groupReads = 0

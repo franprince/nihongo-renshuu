@@ -20,6 +20,7 @@ const REMEMBER_WORD: dictionary.Word = {
 
 let restoreMocks: () => void
 let searchEnglishSpy: ReturnType<typeof spyOn>
+let tokenizeSpy: ReturnType<typeof spyOn>
 let fetchSpotifyInfoSpy: ReturnType<typeof spyOn>
 
 beforeEach(() => {
@@ -32,6 +33,23 @@ beforeEach(() => {
     query.trim().toLowerCase() === 'to remember' ? [REMEMBER_WORD] : [],
   )
   const warm = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+  tokenizeSpy = spyOn(tokenizer, 'tokenize').mockImplementation(async (source: string) => [
+    {
+      word_id: 1,
+      word_type: 'KNOWN',
+      word_position: 1,
+      surface_form: source,
+      pos: '名詞',
+      pos_detail_1: '一般',
+      pos_detail_2: '*',
+      pos_detail_3: '*',
+      conjugated_type: '*',
+      conjugated_form: '*',
+      basic_form: source,
+      reading: source,
+      pronunciation: source,
+    } as never,
+  ])
   const langs = spyOn(languages, 'detectLanguages').mockResolvedValue({
     languages: [],
     translationConfigured: false,
@@ -48,6 +66,7 @@ beforeEach(() => {
     rest.mockRestore()
     searchEnglishSpy.mockRestore()
     warm.mockRestore()
+    tokenizeSpy.mockRestore()
     langs.mockRestore()
     fetchSpotifyInfoSpy.mockRestore()
   }
@@ -221,6 +240,216 @@ describe('English lookup empty-state guidance', () => {
       expect(screen.getByText('to remember; to memorize')).toBeInTheDocument()
       expect(screen.queryByText('No matches in the English dictionary')).toBeNull()
     })
+  })
+
+  it('shows locked-mode recovery for Japanese input in English mode, fixes DeepL URL, and preserves text on Switch to Auto', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'English' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+
+    const heading = await screen.findByText('English mode is active')
+    expect(heading.closest('[role="status"]')).toBeNull()
+    expect(screen.getByText(/Switch to Auto mode to analyze this text/, { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try English example' })).toBeNull()
+    expect(screen.getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(announced()).toContain('English mode is active')
+      expect(announced()).not.toContain('No matches in the English dictionary')
+    })
+
+    const deepl = screen.getByRole('link', { name: 'Open in DeepL' })
+    expect(deepl).toHaveAttribute(
+      'href',
+      `https://www.deepl.com/translator#ja/en-us/${encodeURIComponent('私は本を読みます')}`,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Switch to Auto' }))
+    expect(textarea).toHaveValue('私は本を読みます')
+    expect(screen.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('私は本を読みます')
+      expect(screen.queryByText('English mode is active')).toBeNull()
+    })
+    expect(announced()).not.toContain('No matches in the English dictionary')
+  })
+
+  it('shows Spanish locked-mode recovery for romaji input in English mode and converts romaji for DeepL', async () => {
+    const user = userEvent.setup()
+    renderReader('es')
+
+    await user.click(screen.getByRole('radio', { name: 'Inglés' }))
+    const textarea = screen.getByLabelText('Texto para leer')
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
+
+    await screen.findByText('El modo Inglés está activo')
+    expect(screen.queryByRole('button', { name: 'Probar ejemplo en inglés' })).toBeNull()
+    await waitFor(() => expect(announced()).toContain('El modo Inglés está activo'))
+
+    const deepl = screen.getByRole('link', { name: 'Abrir en DeepL' })
+    expect(deepl).toHaveAttribute(
+      'href',
+      `https://www.deepl.com/translator#ja/es/${encodeURIComponent('わたしはすしがたべたい')}`,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar a Automático' }))
+    expect(textarea).toHaveValue('watashi wa sushi ga tabetai')
+    expect(screen.getByRole('radio', { name: 'Automático' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしがたべたい')
+      expect(screen.queryByText('El modo Inglés está activo')).toBeNull()
+    })
+  })
+
+  it('retains standard English empty card, Try English example, and en/ja DeepL link for unmatched English phrases in English mode', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'English' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'xyzzy nonexistent phrase' } })
+
+    await screen.findByText('No matches in the English dictionary')
+    expect(screen.queryByRole('button', { name: 'Switch to Auto' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try English example' })).toBeInTheDocument()
+    const deepl = screen.getByRole('link', { name: 'Open in DeepL' })
+    expect(deepl).toHaveAttribute(
+      'href',
+      'https://www.deepl.com/translator#en/ja/xyzzy%20nonexistent%20phrase',
+    )
+  })
+
+  it('preserves ?m=english deep-link mode and renders Japanese locked-mode recovery copy in ja locale', async () => {
+    const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
+    win.happyDOM?.setURL(`http://localhost/analyzer?m=english&q=${encodeURIComponent('tabetai')}`)
+    renderReader('ja')
+
+    await screen.findByText('英語モードが選択されています')
+    expect(screen.getByRole('radio', { name: '英語' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('button', { name: '自動モードに切り替え' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '英語の例を試す' })).toBeNull()
+    const deepl = screen.getByRole('link', { name: 'DeepLで開く' })
+    expect(deepl).toHaveAttribute(
+      'href',
+      `https://www.deepl.com/translator#ja/en/${encodeURIComponent('たべたい')}`,
+    )
+  })
+})
+
+describe('Symmetric locked-mode mismatch recovery for Japanese and Romaji modes', () => {
+  it('shows inline recovery banner for English or Romaji text in locked Japanese mode and re-analyzes on Switch to Auto', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Japanese' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'to remember' } })
+
+    const heading = await screen.findByText('Japanese mode is active')
+    expect(heading.closest('[role="status"]')).toBeNull()
+    expect(heading.closest('[aria-live]')).toBeNull()
+    expect(screen.getByText(/Japanese mode expects Japanese script/, { selector: 'p' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(announced()).toContain('Japanese mode is active')
+    })
+
+    const switchButton = screen.getByRole('button', { name: 'Switch to Auto' })
+    expect(switchButton.closest('[role="status"]')).toBeNull()
+    expect(switchButton.closest('[aria-live]')).toBeNull()
+
+    await user.click(switchButton)
+    expect(textarea).toHaveValue('to remember')
+    expect(screen.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(searchEnglishSpy).toHaveBeenCalledWith('to remember')
+      expect(screen.getByText('to remember; to memorize')).toBeInTheDocument()
+      expect(screen.queryByText('Japanese mode is active')).toBeNull()
+    })
+  })
+
+  it('shows inline recovery banner for Romaji input in locked Japanese mode and switches to Auto without clearing text', async () => {
+    const user = userEvent.setup()
+    renderReader('es')
+
+    await user.click(screen.getByRole('radio', { name: 'Japonés' }))
+    const textarea = screen.getByLabelText('Texto para leer')
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
+
+    await screen.findByText('El modo Japonés está activo')
+    await waitFor(() => expect(announced()).toContain('El modo Japonés está activo'))
+
+    tokenizeSpy.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Cambiar a Automático' }))
+    expect(textarea).toHaveValue('watashi wa sushi ga tabetai')
+    expect(screen.getByRole('radio', { name: 'Automático' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしがたべたい')
+      expect(screen.queryByText('El modo Japonés está activo')).toBeNull()
+    })
+  })
+
+  it('shows inline recovery banner for English prose in locked Romaji mode and re-analyzes in Auto mode', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'to remember' } })
+
+    const heading = await screen.findByText('Romaji mode is active')
+    expect(heading.closest('[role="status"]')).toBeNull()
+    expect(heading.closest('[aria-live]')).toBeNull()
+    expect(screen.getByText(/Romaji mode converts Latin syllables into kana/, { selector: 'p' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(announced()).toContain('Romaji mode is active')
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Switch to Auto' }))
+    expect(textarea).toHaveValue('to remember')
+    expect(screen.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(searchEnglishSpy).toHaveBeenCalledWith('to remember')
+      expect(screen.getByText('to remember; to memorize')).toBeInTheDocument()
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    })
+  })
+
+  it('shows localized Japanese mismatch banner for Japanese script in locked Romaji mode', async () => {
+    const user = userEvent.setup()
+    renderReader('ja')
+
+    await user.click(screen.getByRole('radio', { name: 'ローマ字' }))
+    const textarea = screen.getByLabelText('解析するテキスト')
+    fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+
+    await screen.findByText('ローマ字モードが選択されています')
+    await waitFor(() => expect(announced()).toContain('ローマ字モードが選択されています'))
+
+    tokenizeSpy.mockClear()
+    await user.click(screen.getByRole('button', { name: '自動モードに切り替え' }))
+    expect(textarea).toHaveValue('私は本を読みます')
+    expect(screen.getByRole('radio', { name: '自動' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('私は本を読みます')
+      expect(screen.queryByText('ローマ字モードが選択されています')).toBeNull()
+    })
+  })
+
+  it('does not show a mismatch banner when input matches locked Japanese or Romaji mode', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    const textarea = screen.getByLabelText('Text to read')
+
+    await user.click(screen.getByRole('radio', { name: 'Japanese' }))
+    fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+    expect(screen.queryByText('Japanese mode is active')).toBeNull()
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
   })
 })
 

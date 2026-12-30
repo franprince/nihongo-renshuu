@@ -66,6 +66,19 @@ export function pacingChangeRestartsSession({ reviewing, playMode }: { reviewing
     return reviewing || (playMode === "infinite" && nextPlayMode === "session")
 }
 
+export function pacingChangeCompletesSession(
+    { reviewing, playMode, answeredCount }: { reviewing: boolean; playMode: PlayMode; answeredCount: number },
+    nextPlayMode?: PlayMode,
+    nextTargetCount?: number,
+): boolean {
+    if (answeredCount <= 0) return false
+    if (pacingChangeRestartsSession({ reviewing, playMode }, nextPlayMode)) return false
+    const resolvedPlayMode = nextPlayMode ?? playMode
+    if (resolvedPlayMode !== "session") return false
+    if (nextTargetCount === undefined || !validTarget(nextTargetCount)) return false
+    return nextTargetCount <= answeredCount
+}
+
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
     switch (event.type) {
         case "summary-opened": {
