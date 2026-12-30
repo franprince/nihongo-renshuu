@@ -184,36 +184,39 @@ export function JapaneseTextareaIme({
     if (!preloaded) return
     const { value: currentValue, update: currentUpdate, startConversionFor: currentStartConversionFor } = latestRef.current
     const el = textareaRef.current
-    const lastRange = preloaded.ranges[preloaded.ranges.length - 1]
-    const caretAt = el?.selectionStart ?? -1
-    const caretMatches =
-      !!el &&
-      el.selectionStart === el.selectionEnd &&
-      (caretAt === preloaded.caret ||
-        (!!lastRange?.commit && caretAt >= 0 && caretAt <= currentValue.length))
     if (
       !el ||
       preloaded.ranges.length === 0 ||
       preloaded.caret < 0 ||
-      preloaded.caret > currentValue.length ||
-      !caretMatches
+      preloaded.caret > currentValue.length
     ) {
       return
     }
+    let activeRange: PreloadedImeSegment | undefined
     let prevEnd = 0
-    for (let i = 0; i < preloaded.ranges.length; i++) {
-      const range = preloaded.ranges[i]!
-      const isLast = i === preloaded.ranges.length - 1
+    for (const range of preloaded.ranges) {
       if (
         range.start < prevEnd ||
         range.end <= range.start ||
-        range.end > preloaded.caret ||
-        (!isLast && !range.commit) ||
-        (isLast && !range.commit && preloaded.caret !== range.end)
+        range.end > currentValue.length
       ) {
         return
       }
+      if (!range.commit) {
+        if (activeRange || preloaded.caret !== range.end) {
+          return
+        }
+        activeRange = range
+      }
       prevEnd = range.end
+    }
+    const caretAt = el.selectionStart
+    const caretMatches =
+      el.selectionStart === el.selectionEnd &&
+      (caretAt === preloaded.caret ||
+        (!activeRange && caretAt >= 0 && caretAt <= currentValue.length))
+    if (!caretMatches) {
+      return
     }
     let workingValue = currentValue
     let offset = 0
@@ -232,15 +235,9 @@ export function JapaneseTextareaIme({
         const kana = finish(next.value.slice(start, next.caret))
         workingValue = next.value.slice(0, start) + kana + next.value.slice(next.caret)
         delta = kana.length - (end - start)
-        nextPending = undefined
-        nextComposition = undefined
-        shouldConvert = false
       } else if (range.commit === 'cancel') {
         workingValue = next.value
         delta = next.caret - end
-        nextPending = undefined
-        nextComposition = undefined
-        shouldConvert = false
       } else {
         workingValue = next.value
         delta = next.caret - end
