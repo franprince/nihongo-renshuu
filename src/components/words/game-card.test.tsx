@@ -72,9 +72,13 @@ describe("Words GameCard", () => {
 
     const analyzerLink = screen.getByRole("link", { name: /Inspect in Analyzer/i })
     expect(analyzerLink.getAttribute("href")).toBe("/analyzer?q=%E6%84%9B&from=words&kanji=%E6%84%9B")
+    expect(analyzerLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(analyzerLink).not.toHaveClass("h-8")
     const jishoLink = screen.getByRole("link", { name: /Jisho/i })
     expect(jishoLink.getAttribute("href")).toBe("https://jisho.org/search/%E6%84%9B")
     expect(jishoLink.getAttribute("target")).toBe("_blank")
+    expect(jishoLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(jishoLink).not.toHaveClass("h-8")
   })
 
   it("invokes onQuestionCorrect when a reviewed word is answered correctly", async () => {

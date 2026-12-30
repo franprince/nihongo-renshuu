@@ -30,19 +30,19 @@ const VARIANT_CLASSES: Record<
   }
 > = {
   default: {
-    base: "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
+    base: "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition sm:h-8 sm:min-h-8",
     saved: "border-primary bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft",
     unsaved: "border-border bg-card/80 text-foreground hover:bg-secondary",
     icon: "size-3.5",
   },
   icon: {
-    base: "inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition",
+    base: "inline-flex size-11 shrink-0 items-center justify-center rounded-lg transition sm:size-8",
     saved: "bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft",
     unsaved: "text-muted-foreground hover:bg-primary-soft hover:text-primary-soft-foreground",
     icon: "size-4",
   },
   pill: {
-    base: "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-left text-xs font-medium transition",
+    base: "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-left text-xs font-medium transition sm:min-h-8",
     saved: "border-primary bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft",
     unsaved: "border-border bg-card text-muted-foreground hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground",
     icon: "size-3.5 shrink-0",

@@ -182,7 +182,7 @@ export const KanjiDetails = memo(function KanjiDetails({
                 onClick={handleBack}
                 aria-label={t('reader.kanji.backTo', { char: previousKanji })}
                 title={t('reader.kanji.backTo', { char: previousKanji })}
-                className="mr-auto inline-flex h-8 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-secondary"
+                className="mr-auto inline-flex min-h-11 items-center gap-1 rounded-full border border-border bg-background px-3 text-xs font-medium text-foreground transition hover:border-primary hover:bg-secondary sm:h-8 sm:min-h-8 sm:px-2.5"
               >
                 <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span lang="ja" className="font-hand text-sm leading-none">{previousKanji}</span>
@@ -222,7 +222,7 @@ export const KanjiDetails = memo(function KanjiDetails({
           {kanjiDeck.count > 0 && (
             <Link
               href="/kanji?review=1"
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-8"
             >
               <span>{tCore('reviewDeck.practiceSavedKanji')}</span>
               <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
