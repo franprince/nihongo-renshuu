@@ -68,6 +68,17 @@ function savePicks(c: Conversion) {
 /** Finishes the romaji still waiting for a letter: a final n becomes ん. */
 const finish = (kana: string) => toKana(kana)
 
+export interface JapaneseTextareaImeProps {
+  value: string
+  onValueChange: (value: string, source?: TextChangeSource) => void
+  textareaRef: RefObject<HTMLTextAreaElement | null>
+  className: string
+  controllerRef: MutableRefObject<JapaneseTextareaImeController | null>
+  preloadedRangeRef: MutableRefObject<PreloadedImeRange | undefined>
+  onAriaChange: (aria: JapaneseTextareaImeAria) => void
+  onLoadError?: () => void
+}
+
 export function JapaneseTextareaIme({
   value,
   onValueChange,
@@ -76,15 +87,7 @@ export function JapaneseTextareaIme({
   controllerRef,
   preloadedRangeRef,
   onAriaChange,
-}: {
-  value: string
-  onValueChange: (value: string, source?: TextChangeSource) => void
-  textareaRef: RefObject<HTMLTextAreaElement | null>
-  className: string
-  controllerRef: MutableRefObject<JapaneseTextareaImeController | null>
-  preloadedRangeRef: MutableRefObject<PreloadedImeRange | undefined>
-  onAriaChange: (aria: JapaneseTextareaImeAria) => void
-}) {
+}: JapaneseTextareaImeProps) {
   const { t } = useI18n()
   const announce = useAnnounce()
   const pending = useRef<Pending | undefined>(undefined)

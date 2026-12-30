@@ -6,9 +6,11 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type ComponentType,
   type KeyboardEvent,
   type RefObject,
   type TextareaHTMLAttributes,
@@ -17,22 +19,35 @@ import {
 import type {
   JapaneseTextareaImeAria,
   JapaneseTextareaImeController,
+  JapaneseTextareaImeProps,
   PreloadedImeRange,
 } from './JapaneseTextareaIme'
 
 type JapaneseTextareaImeModule = typeof import('./JapaneseTextareaIme')
+type ImeLoadStatus = 'idle' | 'pending' | 'loaded' | 'failed'
 
-function MissingJapaneseTextareaIme(): null {
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+function MissingJapaneseTextareaIme({ onLoadError }: Partial<JapaneseTextareaImeProps>): null {
+  useIsomorphicLayoutEffect(() => {
+    onLoadError?.()
+  }, [onLoadError])
   return null
 }
 
 const defaultJapaneseTextareaImeImporter = () => import('./JapaneseTextareaIme')
 let japaneseTextareaImeImporter: () => Promise<JapaneseTextareaImeModule> = defaultJapaneseTextareaImeImporter
+let imeLoadStatus: ImeLoadStatus = 'idle'
 
-export function loadJapaneseTextareaIme() {
+export function loadJapaneseTextareaIme(): Promise<ComponentType<JapaneseTextareaImeProps>> {
+  imeLoadStatus = 'pending'
   return japaneseTextareaImeImporter()
-    .then((m) => m.JapaneseTextareaIme)
+    .then((m) => {
+      imeLoadStatus = 'loaded'
+      return m.JapaneseTextareaIme
+    })
     .catch((err) => {
+      imeLoadStatus = 'failed'
       console.error('Failed to load JapaneseTextareaIme module', err)
       return MissingJapaneseTextareaIme
     })
@@ -42,6 +57,7 @@ let JapaneseTextareaIme = dynamic(loadJapaneseTextareaIme, { ssr: false })
 
 export function setJapaneseTextareaImeLoaderForTests(loader?: () => Promise<JapaneseTextareaImeModule>) {
   japaneseTextareaImeImporter = loader ?? defaultJapaneseTextareaImeImporter
+  imeLoadStatus = 'idle'
   JapaneseTextareaIme = dynamic(loadJapaneseTextareaIme, { ssr: false })
 }
 
@@ -65,11 +81,13 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>) {
   const pasted = useRef(false)
   const imeControllerRef = useRef<JapaneseTextareaImeController | null>(null)
+  const imeLoadFailedRef = useRef(false)
   const preloadedRangeRef = useRef<PreloadedImeRange | undefined>(undefined)
   const [imeAria, setImeAria] = useState<JapaneseTextareaImeAria>({ hasListbox: false })
 
   useEffect(() => {
     if (!ime) {
+      imeLoadFailedRef.current = false
       preloadedRangeRef.current = undefined
     }
   }, [ime])
@@ -81,6 +99,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   }, [])
 
   const handleImeError = useCallback(() => {
+    imeLoadFailedRef.current = true
     imeControllerRef.current = null
     preloadedRangeRef.current = undefined
     setImeAria((prev) => (prev.hasListbox || prev.activeDescendant !== undefined ? { hasListbox: false } : prev))
@@ -92,6 +111,10 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     if (!ime) return
     if (imeControllerRef.current) {
       imeControllerRef.current.onKeyDown(e)
+      return
+    }
+    if (imeLoadFailedRef.current || imeLoadStatus === 'failed') {
+      preloadedRangeRef.current = undefined
       return
     }
     if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
@@ -120,8 +143,12 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       imeControllerRef.current.onChange(e, isPaste)
       return
     }
+    if (!ime || imeLoadFailedRef.current || imeLoadStatus === 'failed') {
+      preloadedRangeRef.current = undefined
+      onValueChange(el.value, isPaste ? 'discrete' : 'typing')
+      return
+    }
     if (
-      ime &&
       !isPaste &&
       native.inputType === 'insertText' &&
       !native.isComposing &&
@@ -149,7 +176,6 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         }
       }
     } else if (
-      ime &&
       !isPaste &&
       (native.inputType === 'insertLineBreak' || (native.inputType === 'insertText' && native.data === '\n')) &&
       !native.isComposing &&
@@ -169,7 +195,6 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         preloadedRangeRef.current = undefined
       }
     } else if (
-      ime &&
       !isPaste &&
       native.inputType === 'deleteContentBackward' &&
       !native.isComposing &&
@@ -230,6 +255,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
             controllerRef={imeControllerRef}
             preloadedRangeRef={preloadedRangeRef}
             onAriaChange={handleImeAriaChange}
+            onLoadError={handleImeError}
           />
         </ErrorBoundary>
       )}

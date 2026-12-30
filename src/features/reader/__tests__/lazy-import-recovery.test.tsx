@@ -353,6 +353,114 @@ describe('ReaderApp lazy dynamic import failure recovery', () => {
     }
   })
 
+  it('allows Enter to insert a newline and advance the cursor after typing ASCII when the lazy IME import rejects', async () => {
+    const user = userEvent.setup()
+    const textareaMod = await importFreshJapaneseTextarea()
+    const FreshJapaneseTextarea = textareaMod.JapaneseTextarea
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    textareaMod.setJapaneseTextareaImeLoaderForTests(() =>
+      Promise.reject(new Error('ChunkLoadError: JapaneseTextareaIme failed')),
+    )
+
+    function TextareaHarness() {
+      const [value, setValue] = useState('前後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <FreshJapaneseTextarea
+          aria-label="Japanese text"
+          value={value}
+          onValueChange={setValue}
+          ime={true}
+          textareaRef={ref}
+        />
+      )
+    }
+
+    try {
+      render(<TextareaHarness />, { wrapper: Wrapper })
+
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalled()
+      })
+
+      const textarea = screen.getByLabelText('Japanese text') as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.keyboard('neko')
+      expect(textarea.value).toBe('前neko後')
+      expect(textarea.selectionStart).toBe(5)
+      expect(textarea.selectionEnd).toBe(5)
+
+      await user.keyboard('{Enter}')
+      expect(textarea.value).toBe('前neko\n後')
+      expect(textarea.selectionStart).toBe(6)
+      expect(textarea.selectionEnd).toBe(6)
+
+      await user.keyboard('ki')
+      expect(textarea.value).toBe('前neko\nki後')
+      expect(textarea.selectionStart).toBe(8)
+      expect(textarea.selectionEnd).toBe(8)
+    } finally {
+      textareaMod.setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
+  it('allows Enter to insert a newline when ASCII was typed while IME load was pending and the import then rejects', async () => {
+    const user = userEvent.setup()
+    const textareaMod = await importFreshJapaneseTextarea()
+    const FreshJapaneseTextarea = textareaMod.JapaneseTextarea
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let rejectImeLoad!: (err: Error) => void
+    textareaMod.setJapaneseTextareaImeLoaderForTests(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectImeLoad = reject
+        }),
+    )
+
+    function TextareaHarness() {
+      const [value, setValue] = useState('前後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <FreshJapaneseTextarea
+          aria-label="Japanese text"
+          value={value}
+          onValueChange={setValue}
+          ime={true}
+          textareaRef={ref}
+        />
+      )
+    }
+
+    try {
+      render(<TextareaHarness />, { wrapper: Wrapper })
+
+      const textarea = screen.getByLabelText('Japanese text') as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.keyboard('neko')
+      expect(textarea.value).toBe('前neko後')
+      expect(textarea.selectionStart).toBe(5)
+      expect(textarea.selectionEnd).toBe(5)
+
+      rejectImeLoad(new Error('ChunkLoadError: delayed IME failure'))
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalled()
+      })
+
+      await user.keyboard('{Enter}')
+      expect(textarea.value).toBe('前neko\n後')
+      expect(textarea.selectionStart).toBe(6)
+      expect(textarea.selectionEnd).toBe(6)
+    } finally {
+      textareaMod.setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
   it('isolates a JapaneseTextareaIme render crash inside its local ErrorBoundary so typing continues without losing content', async () => {
     const user = userEvent.setup()
     const textareaMod = await importFreshJapaneseTextarea()
@@ -397,8 +505,12 @@ describe('ReaderApp lazy dynamic import failure recovery', () => {
       expect(textarea).toHaveValue('日本語')
 
       await user.click(textarea)
-      await user.type(textarea, 'テスト')
-      expect(textarea).toHaveValue('日本語テスト')
+      await user.type(textarea, 'neko')
+      expect(textarea.value).toBe('日本語neko')
+      await user.keyboard('{Enter}')
+      expect(textarea.value).toBe('日本語neko\n')
+      expect(textarea.selectionStart).toBe(8)
+      expect(textarea.selectionEnd).toBe(8)
     } finally {
       textareaMod.setJapaneseTextareaImeLoaderForTests()
     }
