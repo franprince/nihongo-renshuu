@@ -209,45 +209,62 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       el.selectionStart === el.selectionEnd
     ) {
       const insertLen = native.data.length
-      const insertStart = el.selectionEnd - insertLen
-      const isPureInsert = el.value.length === value.length + insertLen
+      const insertEnd = el.selectionEnd
+      const insertStart = insertEnd - insertLen
+      const suffixLen = el.value.length - insertEnd
+      const replaceStart = insertStart
+      const replaceEnd = value.length - suffixLen
+      const isValidReplace =
+        replaceStart >= 0 &&
+        replaceEnd >= replaceStart &&
+        replaceEnd <= value.length &&
+        el.value.slice(0, replaceStart) === value.slice(0, replaceStart) &&
+        el.value.slice(replaceStart, insertEnd) === native.data &&
+        el.value.slice(insertEnd) === value.slice(replaceEnd)
+      const isPureInsert = isValidReplace && replaceEnd === replaceStart
       const prev = preloadedRangeRef.current
       const activeIndex = prev ? prev.ranges.findIndex((r) => !r.commit) : -1
       const active = activeIndex >= 0 ? prev!.ranges[activeIndex] : undefined
       if (prev && isPureInsert && active && active.end === insertStart && prev.caret === insertStart) {
         const ranges = prev.ranges.map((r, i) => {
-          if (i === activeIndex) return { start: r.start, end: el.selectionEnd }
+          if (i === activeIndex) return { start: r.start, end: insertEnd }
           return r.start >= insertStart ? { ...r, start: r.start + insertLen, end: r.end + insertLen } : r
         })
         preloadedRangeRef.current = {
           ranges,
-          caret: el.selectionEnd,
+          caret: insertEnd,
         }
-      } else if (prev && isPureInsert && activeIndex === -1) {
+      } else if (prev && isValidReplace) {
+        const delta = insertEnd - replaceEnd
         const ranges: PreloadedImeSegment[] = []
         let inserted = false
         for (const r of prev.ranges) {
-          if (r.end <= insertStart) {
-            ranges.push(r)
-          } else if (r.start >= insertStart) {
+          if (r.end <= replaceStart) {
+            ranges.push(r.commit ? r : { start: r.start, end: r.end, commit: 'cancel' })
+          } else if (r.start >= replaceEnd) {
             if (!inserted) {
-              ranges.push({ start: insertStart, end: el.selectionEnd })
+              ranges.push({ start: insertStart, end: insertEnd })
               inserted = true
             }
-            ranges.push({ ...r, start: r.start + insertLen, end: r.end + insertLen })
+            const shifted = { ...r, start: r.start + delta, end: r.end + delta }
+            ranges.push(
+              shifted.commit
+                ? shifted
+                : { start: shifted.start, end: shifted.end, commit: 'cancel' },
+            )
           }
         }
         if (!inserted) {
-          ranges.push({ start: insertStart, end: el.selectionEnd })
+          ranges.push({ start: insertStart, end: insertEnd })
         }
         preloadedRangeRef.current = {
           ranges,
-          caret: el.selectionEnd,
+          caret: insertEnd,
         }
       } else {
         preloadedRangeRef.current = {
-          ranges: [{ start: insertStart, end: el.selectionEnd }],
-          caret: el.selectionEnd,
+          ranges: [{ start: insertStart, end: insertEnd }],
+          caret: insertEnd,
         }
       }
     } else if (
