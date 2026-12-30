@@ -1774,6 +1774,8 @@ export function SpotifySource({
   const dismissButtonRef = useRef<HTMLButtonElement>(null)
   const pendingLyricsFocusRef = useRef(false)
   const pendingRetryFocusRef = useRef(false)
+  const prevStatusRef = useRef(state.status)
+  const loadingDismissFocusedRef = useRef(false)
   const cancelFocusRestoreRef = useRef<(() => void) | null>(null)
   const lyrics = state.status === 'done' && state.link.kind === 'track' ? (state.lyrics ?? { status: 'idle' as const }) : undefined
 
@@ -1806,24 +1808,41 @@ export function SpotifySource({
   }, [lyrics?.status, fallbackFocusTarget])
 
   useEffect(() => {
-    if (!pendingRetryFocusRef.current) return
+    const prevStatus = prevStatusRef.current
+    prevStatusRef.current = state.status
+
     if (state.status === 'loading') {
-      pendingRetryFocusRef.current = false
+      if (!pendingRetryFocusRef.current) return
       cancelFocusRestoreRef.current?.()
       cancelFocusRestoreRef.current = scheduleFocusRestore([
         loadingDismissButtonRef,
         fallbackFocusTarget,
       ])
-    } else if (state.status === 'done') {
+      return
+    }
+
+    const wasLoadingDismissFocused = prevStatus === 'loading' && loadingDismissFocusedRef.current
+    loadingDismissFocusedRef.current = false
+
+    const shouldRestoreFromRetry = pendingRetryFocusRef.current
+    if (shouldRestoreFromRetry) {
       pendingRetryFocusRef.current = false
+    }
+
+    if (wasLoadingDismissFocused || (shouldRestoreFromRetry && prevStatus === 'loading')) {
+      cancelFocusRestoreRef.current?.()
+      cancelFocusRestoreRef.current = scheduleFocusRestore([
+        dismissButtonRef,
+        openSpotifyLinkRef,
+        fallbackFocusTarget,
+      ])
+    } else if (shouldRestoreFromRetry && state.status === 'done') {
       cancelFocusRestoreRef.current?.()
       cancelFocusRestoreRef.current = scheduleFocusRestore([
         openSpotifyLinkRef,
         dismissButtonRef,
         fallbackFocusTarget,
       ])
-    } else if (state.status !== 'error') {
-      pendingRetryFocusRef.current = false
     }
   }, [state.status, fallbackFocusTarget])
 
@@ -1865,6 +1884,15 @@ export function SpotifySource({
             ref={loadingDismissButtonRef}
             type="button"
             onClick={onDismiss}
+            onFocus={() => {
+              loadingDismissFocusedRef.current = true
+              pendingRetryFocusRef.current = false
+            }}
+            onBlur={(e) => {
+              if (e.currentTarget.isConnected) {
+                loadingDismissFocusedRef.current = false
+              }
+            }}
             aria-label={t('reader.spotify.dismiss')}
             title={t('reader.spotify.dismiss')}
             className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"

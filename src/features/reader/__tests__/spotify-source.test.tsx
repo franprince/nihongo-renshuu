@@ -230,6 +230,129 @@ describe('SpotifySource', () => {
     })
   })
 
+  it('preserves focus on the final Dismiss button after retry finishes loading and respects external focus', async () => {
+    const externalButton = document.createElement('button')
+    externalButton.type = 'button'
+    externalButton.textContent = 'External control'
+    document.body.appendChild(externalButton)
+
+    try {
+      const { rerender } = render(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      // 1. Complete transition: error -> Retry -> loading (temporary Dismiss) -> done (final Dismiss).
+      const retryButton = screen.getByRole('button', { name: 'Retry' })
+      retryButton.focus()
+      fireEvent.click(retryButton)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadingDismiss = screen.getByRole('button', { name: 'Dismiss' })
+      await waitFor(() => {
+        expect(document.activeElement === loadingDismiss).toBe(true)
+      })
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song()} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const finalDismiss = screen.getByRole('button', { name: 'Dismiss' })
+      expect(finalDismiss === loadingDismiss).toBe(false)
+      await waitFor(() => {
+        expect(document.activeElement === finalDismiss).toBe(true)
+      })
+
+      // 2. Retry that fails again: error -> Retry -> loading -> error (final Dismiss keeps focus).
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const retryAgain = screen.getByRole('button', { name: 'Retry' })
+      retryAgain.focus()
+      fireEvent.click(retryAgain)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadingDismissAgain = screen.getByRole('button', { name: 'Dismiss' })
+      await waitFor(() => {
+        expect(document.activeElement === loadingDismissAgain).toBe(true)
+      })
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const errorDismiss = screen.getByRole('button', { name: 'Dismiss' })
+      expect(errorDismiss === loadingDismissAgain).toBe(false)
+      await waitFor(() => {
+        expect(document.activeElement === errorDismiss).toBe(true)
+      })
+
+      // 3. Respect external focus: if user moves focus away from temporary Dismiss before loading settles, do not steal it.
+      const retryWithExternalFocus = screen.getByRole('button', { name: 'Retry' })
+      retryWithExternalFocus.focus()
+      fireEvent.click(retryWithExternalFocus)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadingDismissThird = screen.getByRole('button', { name: 'Dismiss' })
+      await waitFor(() => {
+        expect(document.activeElement === loadingDismissThird).toBe(true)
+      })
+
+      externalButton.focus()
+      expect(document.activeElement === externalButton).toBe(true)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song()} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+      expect(document.activeElement === externalButton).toBe(true)
+    } finally {
+      externalButton.remove()
+    }
+  })
+
   it('says when no lyrics were found and lets the user retry after an error', async () => {
     const { rerender } = render(withI18n(<SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} />))
     expect(screen.getByText('No lyrics found', { selector: '.ink-card span' })).toBeInTheDocument()
