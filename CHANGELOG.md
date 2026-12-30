@@ -1,3 +1,28 @@
+# [3.35.0](https://github.com/franprince/nihongo-renshuu/compare/v3.34.0...v3.35.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* **reader:** announce empty language searches with useAnnounceStatus ([#453](https://github.com/franprince/nihongo-renshuu/issues/453)) ([732b2d2](https://github.com/franprince/nihongo-renshuu/commit/732b2d28168557f865f06efcaa2c997924c2bafb))
+* **reader:** reset input mode to Auto on Spotify entry and recovery ([#431](https://github.com/franprince/nihongo-renshuu/issues/431)) ([10158c8](https://github.com/franprince/nihongo-renshuu/commit/10158c80920763bb7ef174e97fba9d1e29554488))
+* **reader:** restore keyboard focus on unmounting reader action buttons ([#458](https://github.com/franprince/nihongo-renshuu/issues/458)) ([53dbd8c](https://github.com/franprince/nihongo-renshuu/commit/53dbd8c2a5cffc1885e2257660b0b0a90d82056b))
+* **reader:** track DeepL provenance and show untranslated state for skipped text ([#447](https://github.com/franprince/nihongo-renshuu/issues/447)) ([81ac1fe](https://github.com/franprince/nihongo-renshuu/commit/81ac1fee5d0682e0bedacb6c50d64ca3c93aac5d))
+* **review-deck:** track all answered keys during deck review sync ([#459](https://github.com/franprince/nihongo-renshuu/issues/459)) ([b18fa52](https://github.com/franprince/nihongo-renshuu/commit/b18fa52a764f60a3b3ac247197898d796635e0c1))
+* scope review deck labels and vocabulary guards to deck source ([#448](https://github.com/franprince/nihongo-renshuu/issues/448)) ([29f828e](https://github.com/franprince/nihongo-renshuu/commit/29f828e05d11d34532137e2911e912845e15bee9))
+
+
+### Features
+
+* **practice:** add shared PracticeStatusCard primitive ([#449](https://github.com/franprince/nihongo-renshuu/issues/449)) ([f58c403](https://github.com/franprince/nihongo-renshuu/commit/f58c4037f039298cfc60c3f8294321563b66f27a))
+* **reader:** add bounded kanji history stack and Back button to KanjiDetails ([#441](https://github.com/franprince/nihongo-renshuu/issues/441)) ([717d1f9](https://github.com/franprince/nihongo-renshuu/commit/717d1f9f19a8f961a0b3249c9cb9f55e9a837231))
+* **reader:** add mismatch-aware empty-state recovery in English mode ([#445](https://github.com/franprince/nihongo-renshuu/issues/445)) ([94837bc](https://github.com/franprince/nihongo-renshuu/commit/94837bc33b8b2aa626399bbf5478070e1c4cab2b))
+
+
+### Performance Improvements
+
+* **ci:** reuse the Next build and run Chromium with two workers ([#464](https://github.com/franprince/nihongo-renshuu/issues/464)) ([d61a8c5](https://github.com/franprince/nihongo-renshuu/commit/d61a8c5513e8a253072fdf25206e5a2ac0ea4709))
+* **review-deck:** cache parsed decks by raw storage string and read once per toggle ([#421](https://github.com/franprince/nihongo-renshuu/issues/421)) ([7d80839](https://github.com/franprince/nihongo-renshuu/commit/7d80839bc3c50a655e39bb58c1b30446417a5b86))
+
 # [3.34.0](https://github.com/franprince/nihongo-renshuu/compare/v3.33.0...v3.34.0) (2026-12-29)
 
 
