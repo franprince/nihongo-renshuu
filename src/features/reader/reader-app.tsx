@@ -1382,10 +1382,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   </button>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      const shouldRestore = hasActiveControlFocus(e.currentTarget)
+                    onClick={() => {
                       handleTextChange('', 'discrete')
-                      restoreFocusToTextarea(shouldRestore)
+                      textarea.current?.focus()
                     }}
                     className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-primary/10 hover:text-foreground"
                   >

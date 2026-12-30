@@ -1,5 +1,5 @@
 import { ExternalLink, Info, RotateCcw } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { LangText } from '@/components/ui/lang-text'
 import { useAnnounceStatus } from '@/components/ui/live-region'
 import { scheduleFocusRestore } from '@/lib/a11y/focus'
@@ -209,11 +209,6 @@ export const TranslationContent = memo(function TranslationContent({
 }) {
   const { t } = useI18n()
   const containerRef = useRef<HTMLDivElement>(null)
-  const cancelFocusRestoreRef = useRef<(() => void) | null>(null)
-
-  useEffect(() => () => {
-    cancelFocusRestoreRef.current?.()
-  }, [])
 
   useAnnounceStatus(
     translation?.status === 'loading'
@@ -290,12 +285,19 @@ export const TranslationContent = memo(function TranslationContent({
               onClick={(event) => {
                 const hadFocus =
                   typeof document !== 'undefined' && document.activeElement === event.currentTarget
+                // Some callers (LyricsView) unmount this whole block while retrying, so remember its
+                // ancestors and use the closest one that is still on the page.
+                const candidates: HTMLElement[] = []
+                let ancestor: HTMLElement | null = containerRef.current
+                while (ancestor && ancestor !== document.body) {
+                  candidates.push(ancestor)
+                  ancestor = ancestor.parentElement
+                }
                 onRetry()
                 if (!hadFocus) return
-                cancelFocusRestoreRef.current?.()
-                cancelFocusRestoreRef.current = scheduleFocusRestore(() => {
-                  const el = containerRef.current
-                  if (!el || !el.isConnected) return null
+                scheduleFocusRestore(() => {
+                  const el = candidates.find((candidate) => candidate.isConnected)
+                  if (!el) return null
                   if (!el.hasAttribute('tabindex')) {
                     el.setAttribute('tabindex', '-1')
                     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })

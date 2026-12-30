@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { scheduleFocusRestore } from '@/lib/a11y/focus'
 import { I18nProvider } from '@/lib/i18n'
+import { LyricsView } from '../components/LyricsView'
 import { TranslationContent, type Translation } from '../components/SentenceView'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
@@ -139,6 +140,53 @@ describe('TranslationContent retry focus handoff', () => {
     expect(document.activeElement === external).toBe(true)
     expect(wrapper).not.toHaveAttribute('tabindex')
   })
+
+  it('keeps focus in the lyrics card when Retry unmounts the whole translation error block', async () => {
+    const lines = [{ text: '本を読む', segments: [] }]
+    const options = { furigana: true, romaji: false }
+    const language = { languages: [], choice: { mode: 'auto' as const }, onChoice: () => {} }
+
+    function LyricsRetryHarness() {
+      const [translation, setTranslation] = useState<Translation | undefined>({
+        status: 'error',
+        code: 'timeout',
+        retryable: true,
+      })
+      return (
+        <Wrapper>
+          <button type="button">External control</button>
+          <LyricsView
+            text="本を読む"
+            lines={lines}
+            translation={translation}
+            options={options}
+            onOptions={() => {}}
+            language={language}
+            onSelect={() => {}}
+            onKanji={() => {}}
+            onRetryTranslation={() => setTranslation(undefined)}
+          />
+        </Wrapper>
+      )
+    }
+
+    render(<LyricsRetryHarness />)
+
+    const retryButton = screen.getByRole('button', { name: 'Retry' })
+    const card = retryButton.closest('section')
+    expect(card).not.toBeNull()
+
+    retryButton.focus()
+    fireEvent.click(retryButton)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(document.activeElement === card).toBe(true)
+    })
+
+    screen.getByRole('button', { name: 'External control' }).focus()
+    expect(card).not.toHaveAttribute('tabindex')
+  })
 })
 
 describe('ReaderApp unmounting action focus restoration', () => {
@@ -263,6 +311,22 @@ describe('ReaderApp unmounting action focus restoration', () => {
       expect(textarea).toHaveValue('')
       expect(document.activeElement === textarea).toBe(true)
     })
+  })
+
+  it('focuses the textarea on invalid-Spotify Clear even when the click did not focus the button', async () => {
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'https://spotify.link/abc123' } })
+    const bannerClearBtn = screen.getAllByRole('button', { name: 'Clear' }).find((btn) => !btn.hasAttribute('aria-label'))
+    expect(bannerClearBtn).toBeDefined()
+
+    // Safari does not focus buttons on pointer clicks.
+    expect(document.activeElement === bannerClearBtn).toBe(false)
+    fireEvent.click(bannerClearBtn!)
+
+    expect(textarea).toHaveValue('')
+    expect(document.activeElement === textarea).toBe(true)
   })
 
   it('does not steal focus when an unmounting button is clicked while focus is outside it', async () => {
