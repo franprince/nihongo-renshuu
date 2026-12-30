@@ -160,6 +160,74 @@ const MODE_MISMATCH_COPY: Record<
   },
 }
 
+const LOCKED_ROMAJI_MACRONS: Record<string, string> = {
+  ā: 'aa',
+  ī: 'ii',
+  ū: 'uu',
+  ē: 'ee',
+  ō: 'ou',
+  â: 'aa',
+  î: 'ii',
+  û: 'uu',
+  ê: 'ee',
+  ô: 'ou',
+}
+// Hepburn/wāpuro syllable (including tch gemination and loanword v), syllabic n, or double consonant.
+const LOCKED_ROMAJI_SYLLABLE = new RegExp(
+  "(?:(?:[kgsztdnhbpmr]y?|ch|sh|j|jy|ts|f|w|y|v)?[aeiou]|n(?:'(?=[aeiouy]|$))?|t(?=ch)|([kgsztdhbpmrfjcv])(?=\\1))",
+  'y',
+)
+const PARTIAL_ROMAJI_ONSET = /^(?:[kgsztdnhbpmrfwyjcv]|ch|sh|ts|tc|tch|[kgsztdnhbpmr]y|jy)$/
+// Common English words that also parse as valid romaji syllables; only consulted when another word is clearly non-romaji.
+const AMBIGUOUS_ENGLISH_ROMAJI_WORDS = new Set([
+  'a', 'i', 'an', 'am', 'are', 'be', 'do', 'go', 'he', 'hi', 'in', 'me', 'no', 'on', 'see', 'so', 'to', 'too', 'we', 'you',
+  'can', 'man', 'men', 'one', 'run', 'sun', 'ten', 'two', 'yes', 'here', 'more', 'name', 'same', 'some', 'time', 'home',
+  'make', 'take', 'came', 'date', 'hate', 'late', 'rate', 'mate', 'wake', 'bake', 'cake', 'fake', 'lake', 'have', 'save',
+  'wave', 'give', 'live', 'move', 'done', 'gone', 'none', 'bone', 'tone', 'zone', 'mine', 'nine', 'fine', 'line', 'wine',
+  'side', 'ride', 'wide', 'hide', 'hope', 'note', 'vote', 'code', 'mode', 'node', 'role', 'page', 'base', 'case', 'face',
+  'race', 'pace', 'safe', 'bare', 'care', 'dare', 'fare', 'rare', 'hire', 'fire', 'wire', 'tire', 'pure', 'sure', 'cute',
+  'huge', 'tube', 'rule', 'rude',
+])
+
+function isLockedRomajiWord(word: string, allowPartialEnd: boolean): boolean {
+  if (!word) return false
+  LOCKED_ROMAJI_SYLLABLE.lastIndex = 0
+  while (LOCKED_ROMAJI_SYLLABLE.lastIndex < word.length) {
+    if (!LOCKED_ROMAJI_SYLLABLE.test(word)) {
+      return allowPartialEnd && PARTIAL_ROMAJI_ONSET.test(word.slice(LOCKED_ROMAJI_SYLLABLE.lastIndex))
+    }
+  }
+  return true
+}
+
+function isClearlyEnglishForRomajiMode(input: string): boolean {
+  const hasTrailingLetter = /[a-zāīūēōâîûêô]$/i.test(input)
+  const words = input
+    .toLowerCase()
+    .replace(/[āīūēōâîûêô]/g, (c) => LOCKED_ROMAJI_MACRONS[c]!)
+    .split(/[^a-z']+/)
+    .map((word) => word.replace(/^'+|'+$/g, ''))
+    .filter(Boolean)
+
+  if (words.length === 0) return false
+
+  let invalidCount = 0
+  let distinctRomajiCount = 0
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    const isLast = i === words.length - 1
+    if (isLockedRomajiWord(word, isLast && hasTrailingLetter)) {
+      if (!AMBIGUOUS_ENGLISH_ROMAJI_WORDS.has(word)) {
+        distinctRomajiCount++
+      }
+    } else {
+      invalidCount++
+    }
+  }
+
+  return invalidCount > 0 && (distinctRomajiCount === 0 || invalidCount > distinctRomajiCount)
+}
+
 function detectInlineLockedMismatch(
   mode: Mode,
   input: string,
@@ -168,7 +236,7 @@ function detectInlineLockedMismatch(
   if (mode === 'japanese') {
     return hasJapanese(input) ? undefined : 'japanese'
   }
-  return hasJapanese(input) || !looksLikeRomaji(input) ? 'romaji' : undefined
+  return hasJapanese(input) || isClearlyEnglishForRomajiMode(input) ? 'romaji' : undefined
 }
 
 function detectLockedEnglishMismatch({

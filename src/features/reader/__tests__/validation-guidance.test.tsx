@@ -613,6 +613,95 @@ describe('Symmetric locked-mode mismatch recovery for Japanese and Romaji modes'
     fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
     expect(screen.queryByText('Romaji mode is active')).toBeNull()
   })
+
+  it('analyzes valid Hepburn romaji like matcha in locked Romaji mode without showing a mismatch banner', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'matcha' } })
+
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalled()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+  })
+
+  it('analyzes Romaji sentences containing digits or foreign names in locked Romaji mode without suppression', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+
+    fireEvent.change(textarea, { target: { value: 'watashi wa 3 ji ni ikimasu' } })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしは3じにいきます')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+
+    tokenizeSpy.mockClear()
+    fireEvent.change(textarea, { target: { value: 'Alice wa gakusei desu' } })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalled()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+  })
+
+  it('preserves existing result cards during partial consonant typing in locked Romaji mode while still suppressing clear English', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi' } })
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすし')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    })
+
+    // Mid-word trailing consonants while typing must not clear existing cards or flash the mismatch banner.
+    for (const partial of ['watashi wa sush', 'watashi wa sushi o t', 'watashi wa sushi o tabem']) {
+      fireEvent.change(textarea, { target: { value: partial } })
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    }
+
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi o tabemasu' } })
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしをたべます')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+
+    // Clear English prose must still be suppressed and clear cards in locked Romaji mode.
+    tokenizeSpy.mockClear()
+    translateSpy.mockClear()
+    translateLinesSpy.mockClear()
+    fireEvent.change(textarea, { target: { value: 'I love you' } })
+    expect(screen.getByText('Romaji mode is active')).toBeInTheDocument()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+
+    await new Promise((r) => setTimeout(r, 350))
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe('Reader transient status and error announcements', () => {
