@@ -425,13 +425,11 @@ test.describe('Text Analyzer', () => {
         await expect(textarea).toHaveValue('watashi')
 
         // Direct English URL with saved reader-ime=true loads with Kana IME off, 0 storage writes, and 0 Kuromoji dict fetches.
-        await page.evaluate(() => localStorage.setItem('reader-ime', 'true'))
-        // Unload the prior analyzer document on a same-origin route so in-flight Kuromoji fetches from Romaji mode cannot leak into dictRequests.
-        await page.goto('/api/health')
         const dictRequests: string[] = []
         page.on('response', (res) => {
             if (res.url().includes('/reader/dict/')) dictRequests.push(res.url())
         })
+        await page.evaluate(() => localStorage.setItem('reader-ime', 'true'))
         await page.goto('/analyzer?q=remember&m=english')
         await expect(englishRadio).toHaveAttribute('aria-checked', 'true')
         await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
