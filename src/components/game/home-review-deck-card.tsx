@@ -55,7 +55,7 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
                 asChild
                 variant="outline"
                 size="sm"
-                className="min-h-9 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground"
+                className="min-h-11 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-9"
               >
                 <Link href="/words?review=1">
                   {t("reviewDeck.practiceWords", { count: wordsCount })}
@@ -69,8 +69,8 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
                 size="sm"
                 className={
                   wordsCount === 0
-                    ? "min-h-9 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground"
-                    : "min-h-9 text-xs font-semibold"
+                    ? "min-h-11 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-9"
+                    : "min-h-11 text-xs font-semibold sm:min-h-9"
                 }
               >
                 <Link href="/kanji?review=1">
@@ -82,7 +82,7 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
               type="button"
               variant="outline"
               size="sm"
-              className="min-h-9 text-xs font-semibold"
+              className="min-h-11 text-xs font-semibold sm:min-h-9"
               onClick={() => setManagerOpen(true)}
               onPointerEnter={preloadReviewDeckManagerDialog}
               onPointerDown={preloadReviewDeckManagerDialog}

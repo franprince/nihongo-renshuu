@@ -140,6 +140,39 @@ describe("Words settings drafts", () => {
         expect(screen.getByText(en["practice.restartNotice"])).toBeTruthy()
     })
 
+    it("shows earlyCompleteNotice when lowering targetCount to or below answeredCount and clears it on longer targets, Infinite, or restart edits", () => {
+        render(
+            <I18nProvider initialLang="en">
+                <WordsSettingsOverlay {...base} open onOpenChange={mock()} onApply={mock()} hasActiveSession answeredCount={7} />
+            </I18nProvider>,
+        )
+        const dialog = screen.getByRole("dialog")
+        const statusRegion = dialog.querySelector('footer [role="status"]')
+        expect(statusRegion?.textContent).toBe("")
+
+        fireEvent.click(screen.getByRole("button", { name: "5" }))
+        expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+        expect(screen.queryByText(en["practice.restartNotice"])).toBeNull()
+
+        // Selecting 10, 20, 50, or Infinite clears the early-completion notice
+        for (const label of ["10", "20", "50", "Infinite"]) {
+            fireEvent.click(screen.getByRole("button", { name: "5" }))
+            expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+            fireEvent.click(screen.getByRole("button", { name: label }))
+            expect(screen.queryByText(en["practice.earlyCompleteNotice"])).toBeNull()
+            if (label === "Infinite") {
+                fireEvent.click(screen.getByRole("button", { name: "Session" }))
+            }
+        }
+
+        // Changing a subject setting while 5 is selected switches to restartNotice
+        fireEvent.click(screen.getByRole("button", { name: "5" }))
+        expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+        fireEvent.click(screen.getByRole("radio", { name: /katakana/i }))
+        expect(statusRegion?.textContent).toContain(en["practice.restartNotice"])
+        expect(screen.queryByText(en["practice.earlyCompleteNotice"])).toBeNull()
+    })
+
     it("mounts custom filters directly beneath Subject and before Exercise and Session", () => {
         render(
             <I18nProvider initialLang="en">

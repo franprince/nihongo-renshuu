@@ -48,6 +48,11 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     ...(reviewDeck && { questionKey: keyOf, onPersistMissed, onPersistMastered: removeMissedFromDeck }),
   })
   const { resetSession, updatePacing } = session
+  const answeredCountRef = useRef(session.answeredCount)
+  useEffect(() => {
+    answeredCountRef.current = session.answeredCount
+  }, [session.answeredCount])
+  const getAnsweredCount = useCallback(() => answeredCountRef.current, [])
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
   const restart = useCallback(() => {
     resetDismissal()
@@ -104,6 +109,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
       settings={settings}
       hasActiveSession={session.answeredCount > 0 && !session.sessionComplete}
       reviewing={session.reviewing}
+      answeredCount={getAnsweredCount}
       onApply={handleApplySettings}
     >
       {renderSettingsContent}

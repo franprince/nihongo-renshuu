@@ -21,3 +21,9 @@
 
 Scope limits: Chromium only; narrow-viewport checks do not emulate physical
 devices. Service workers are blocked. Runner timings are not an INP benchmark.
+
+## CI runtime follow-up
+
+- [x] Verify lint and types together, build once, check head CSS and run 2,031 unit tests.
+- [x] Run Chromium with two workers and retries off. The original mobile navigation matrix timed out after 30 seconds. Split it by language and rerun all 45 combinations twice. The other 170 scenarios passed in the full run.
+- [x] Confirm the headless shell installation plan and discovery of 173 tests. The PR Verify job exercises the combined suite.
