@@ -105,6 +105,22 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     setImeAria((prev) => (prev.hasListbox || prev.activeDescendant !== undefined ? { hasListbox: false } : prev))
   }, [])
 
+  const cancelPreloadedComposition = () => {
+    if (!ime || imeControllerRef.current) return
+    if (imeLoadFailedRef.current || imeLoadStatus === 'failed') {
+      preloadedRangeRef.current = undefined
+      return
+    }
+    const preloaded = preloadedRangeRef.current
+    const last = preloaded?.ranges[preloaded.ranges.length - 1]
+    if (preloaded && last && !last.commit) {
+      preloadedRangeRef.current = {
+        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: 'cancel' }],
+        caret: preloaded.caret,
+      }
+    }
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     pasted.current = false
     props.onKeyDown?.(e)
@@ -140,10 +156,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         e.key === 'ArrowUp' ||
         (!atEnd && e.key === 'ArrowDown'))
     ) {
-      preloadedRangeRef.current = {
-        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: 'cancel' }],
-        caret: preloaded.caret,
-      }
+      cancelPreloadedComposition()
     }
   }
 
@@ -290,11 +303,19 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         onScroll={onScroll}
         onMouseDown={(e) => {
           props.onMouseDown?.(e)
-          imeControllerRef.current?.onMouseDown()
+          if (imeControllerRef.current) {
+            imeControllerRef.current.onMouseDown()
+          } else {
+            cancelPreloadedComposition()
+          }
         }}
         onBlur={(e) => {
           props.onBlur?.(e)
-          imeControllerRef.current?.onBlur()
+          if (imeControllerRef.current) {
+            imeControllerRef.current.onBlur()
+          } else {
+            cancelPreloadedComposition()
+          }
         }}
         role={ime ? 'combobox' : props.role}
         aria-haspopup={ime ? 'listbox' : props['aria-haspopup']}
