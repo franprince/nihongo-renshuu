@@ -136,4 +136,47 @@ describe('KanjiDetails unknown kanji fallback', () => {
       strokesSpy.mockRestore()
     }
   })
+
+  it('replaces the fallback notice with kanji details when loadKanji finishes and restores it on resetDictionary', async () => {
+    dictionary.resetDictionary()
+    const strokesSpy = spyOn(dictionary, 'getStrokes').mockResolvedValue(undefined)
+    const rawKanji = [
+      ['人', ['person'], ['ジン'], ['ひと'], 2, 1, 'N5'],
+    ]
+    const meta: dictionary.Meta = { words: 'test-words', kanji: 'test-kanji' }
+
+    vi.stubGlobal('fetch', (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return new Response(JSON.stringify(rawKanji))
+      if (url.endsWith('meta.json')) return new Response(JSON.stringify(meta))
+      return new Response('{}')
+    }) as typeof fetch)
+
+    try {
+      await act(async () => {
+        render(<KanjiDetails char="人" onKanji={() => {}} />)
+      })
+
+      expect(screen.getByText('Details are not available for this character.')).toBeInTheDocument()
+      expect(screen.queryByText('person')).toBeNull()
+
+      await act(async () => {
+        await dictionary.loadKanji()
+      })
+
+      expect(screen.getByText('person')).toBeInTheDocument()
+      expect(screen.getByText('JLPT N5')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Save to review/i })).toBeInTheDocument()
+      expect(screen.queryByText('Details are not available for this character.')).toBeNull()
+
+      act(() => {
+        dictionary.resetDictionary()
+      })
+
+      expect(screen.getByText('Details are not available for this character.')).toBeInTheDocument()
+      expect(screen.queryByText('person')).toBeNull()
+    } finally {
+      strokesSpy.mockRestore()
+    }
+  })
 })

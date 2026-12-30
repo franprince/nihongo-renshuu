@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, RotateCcw, X } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
 import { useAnnounce } from '@/components/ui/live-region'
@@ -9,7 +9,7 @@ import { useI18n as useCoreI18n } from '@/lib/i18n'
 import { useReviewDeck } from '@/hooks/use-review-deck'
 import { createKanjiReviewEntry } from '@/lib/review-deck-analyzer'
 import { useReaderI18n as useI18n } from '../i18n'
-import { getKanji, getStrokes, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
+import { getKanji, getKanjiVersion, getStrokes, subscribeKanji, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
 import { hepburn, toRomaji } from '../lib/japanese'
 import { Badge, IconButton, SpeakButton } from './ui'
 
@@ -117,10 +117,12 @@ export const KanjiDetails = memo(function KanjiDetails({
   const backButtonRef = useRef<HTMLButtonElement | null>(null)
   const pendingNavigationFocusRef = useRef(false)
   const kanjiDeck = useReviewDeck('kanji')
+  const kanjiVersion = useSyncExternalStore(subscribeKanji, getKanjiVersion, getKanjiVersion)
   const k = useMemo(() => {
     void dictVersion
+    void kanjiVersion
     return getKanji(char)
-  }, [char, dictVersion])
+  }, [char, dictVersion, kanjiVersion])
   const warmExamples = useMemo(() => {
     void dictVersion
     return wordsWithKanjiIfReady(char)
