@@ -35,7 +35,7 @@ const MAX_PICKS = 500
 type Range = { start: number; end: number }
 type Conversion = { start: number; phrases: (Phrase & { chosen: number })[]; active: number }
 
-export type PreloadedImeSegment = { start: number; end: number; commit?: 'enter' | 'cancel' }
+export type PreloadedImeSegment = { start: number; end: number; commit?: 'enter' | 'cancel'; convert?: boolean }
 export type PreloadedImeRange = { ranges: PreloadedImeSegment[]; caret: number }
 export type JapaneseTextareaImeAria = { hasListbox: boolean; activeDescendant?: string }
 export interface JapaneseTextareaImeController {
@@ -126,16 +126,63 @@ export function JapaneseTextareaIme({
     caret.current = undefined
   }, [value, textareaRef])
 
+  const startConversionFor = (workingValue: string, target: Range, currentValue = workingValue) => {
+    const kana = finish(workingValue.slice(target.start, target.end))
+    const base = workingValue.slice(0, target.start) + kana + workingValue.slice(target.end)
+    const range = { start: target.start, end: target.start + kana.length }
+    if (base !== currentValue) update(base, range.end)
+    setComposition(range)
+    pending.current = undefined
+    const id = ++request.current
+    setConverting(true)
+    announce(t('reader.ime.converting'))
+    convertKana(kana).then(
+      (phrases) => {
+        if (id !== request.current || !mountedRef.current) return
+        if (!phrases.length) {
+          setConverting(false)
+          return
+        }
+        const picks = loadPicks()
+        const c: Conversion = {
+          start: range.start,
+          active: 0,
+          phrases: phrases.map((p) => ({ ...p, chosen: Math.max(0, p.candidates.indexOf(picks[p.reading] ?? '')) })),
+        }
+        setConverting(false)
+        setConversion(c)
+        const text = spelling(c)
+        const nextValue = base.slice(0, range.start) + text + base.slice(range.end)
+        if (nextValue !== base) {
+          caret.current = { value: nextValue, at: range.start + text.length }
+        } else if (caret.current && caret.current.value !== nextValue) {
+          caret.current = undefined
+        }
+        onValueChange(nextValue)
+      },
+      () => {
+        if (id !== request.current || !mountedRef.current) return
+        setConverting(false)
+        setConversion(undefined)
+      },
+    )
+  }
+
+  const startConversion = () => {
+    if (!composition) return
+    startConversionFor(value, composition)
+  }
+
   // Adopt any printable ASCII typed while this lazy IME chunk was still loading.
-  const latestRef = useRef({ value, update })
+  const latestRef = useRef({ value, update, startConversionFor })
   useIsomorphicLayoutEffect(() => {
-    latestRef.current = { value, update }
+    latestRef.current = { value, update, startConversionFor }
   })
   useIsomorphicLayoutEffect(() => {
     const preloaded = preloadedRangeRef.current
     preloadedRangeRef.current = undefined
     if (!preloaded) return
-    const { value: currentValue, update: currentUpdate } = latestRef.current
+    const { value: currentValue, update: currentUpdate, startConversionFor: currentStartConversionFor } = latestRef.current
     const el = textareaRef.current
     const lastRange = preloaded.ranges[preloaded.ranges.length - 1]
     const caretAt = el?.selectionStart ?? -1
@@ -172,6 +219,7 @@ export function JapaneseTextareaIme({
     let offset = 0
     let nextPending: Pending | undefined
     let nextComposition: Range | undefined
+    let shouldConvert = false
     for (const range of preloaded.ranges) {
       const start = range.start + offset
       const end = range.end + offset
@@ -184,22 +232,29 @@ export function JapaneseTextareaIme({
         offset += kana.length - (end - start)
         nextPending = undefined
         nextComposition = undefined
+        shouldConvert = false
       } else if (range.commit === 'cancel') {
         workingValue = next.value
         offset += next.caret - end
         nextPending = undefined
         nextComposition = undefined
+        shouldConvert = false
       } else {
         workingValue = next.value
         offset += next.caret - end
         nextPending = next.pending
         nextComposition = { start, end: next.caret }
+        shouldConvert = Boolean(range.convert)
       }
     }
-    pending.current = nextPending
-    setComposition(nextComposition)
-    if (workingValue !== currentValue) {
-      currentUpdate(workingValue, caretAt + offset)
+    if (shouldConvert && nextComposition) {
+      currentStartConversionFor(workingValue, nextComposition, currentValue)
+    } else {
+      pending.current = nextPending
+      setComposition(nextComposition)
+      if (workingValue !== currentValue) {
+        currentUpdate(workingValue, caretAt + offset)
+      }
     }
   }, [preloadedRangeRef, textareaRef])
 
@@ -218,45 +273,6 @@ export function JapaneseTextareaIme({
     const end = conversion.start + spelling(conversion).length
     setConversion(next)
     update(value.slice(0, next.start) + spelling(next) + value.slice(end), next.start + spelling(next).length)
-  }
-
-  const startConversion = () => {
-    if (!composition) return
-    const kana = finish(value.slice(composition.start, composition.end))
-    const base = value.slice(0, composition.start) + kana + value.slice(composition.end)
-    const range = { start: composition.start, end: composition.start + kana.length }
-    if (base !== value) update(base, range.end)
-    setComposition(range)
-    pending.current = undefined
-    const id = ++request.current
-    setConverting(true)
-    announce(t('reader.ime.converting'))
-    convertKana(kana).then(
-      (phrases) => {
-        if (id !== request.current || !mountedRef.current) return
-        if (!phrases.length) {
-          setConverting(false)
-          return
-        }
-        const picks = loadPicks()
-        const c: Conversion = {
-          start: range.start,
-          active: 0,
-          phrases: phrases.map((p) => ({ ...p, chosen: Math.max(0, p.candidates.indexOf(picks[p.reading] ?? '')) })),
-        }
-        setConverting(false)
-        setConversion(c)
-        const text = spelling(c)
-        const nextValue = base.slice(0, range.start) + text + base.slice(range.end)
-        caret.current = nextValue !== base ? { value: nextValue, at: range.start + text.length } : undefined
-        onValueChange(nextValue)
-      },
-      () => {
-        if (id !== request.current || !mountedRef.current) return
-        setConverting(false)
-        setConversion(undefined)
-      },
-    )
   }
 
   const choose = (index: number) => {

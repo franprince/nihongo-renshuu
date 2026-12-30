@@ -115,7 +115,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const last = preloaded?.ranges[preloaded.ranges.length - 1]
     if (preloaded && last && !last.commit) {
       preloadedRangeRef.current = {
-        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: 'cancel' }],
+        ranges: [...preloaded.ranges.slice(0, -1), { start: last.start, end: last.end, commit: 'cancel' }],
         caret: preloaded.caret,
       }
     }
@@ -138,10 +138,20 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     const last = preloaded?.ranges[preloaded.ranges.length - 1]
     const el = e.currentTarget
     const atEnd = !!last && !last.commit && el.selectionStart === last.end && el.selectionEnd === last.end
-    if (atEnd && e.key === 'Enter') {
+    if (last?.convert && !last.commit && (e.key === ' ' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      return
+    }
+    if (atEnd && ((e.key === ' ' && !e.shiftKey) || e.key === 'ArrowDown')) {
       e.preventDefault()
       preloadedRangeRef.current = {
-        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: 'enter' }],
+        ranges: [...preloaded.ranges.slice(0, -1), { ...last, convert: true }],
+        caret: last.end,
+      }
+    } else if (atEnd && e.key === 'Enter') {
+      e.preventDefault()
+      preloadedRangeRef.current = {
+        ranges: [...preloaded.ranges.slice(0, -1), { start: last.start, end: last.end, commit: 'enter' }],
         caret: last.end,
       }
     } else if (

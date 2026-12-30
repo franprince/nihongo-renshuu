@@ -31,7 +31,7 @@ import type { Language } from '../lib/languages'
 import { vi } from './vi'
 
 type WorkerReply = { id: number; phrases?: { reading: string; candidates: string[] }[] }
-type PendingConvert = { id: number; resolve: (phrases: { reading: string; candidates: string[] }[]) => void }
+type PendingConvert = { id: number; convert: string; resolve: (phrases: { reading: string; candidates: string[] }[]) => void }
 
 let pendingConverts: PendingConvert[] = []
 
@@ -42,6 +42,7 @@ class MockTokenizerWorker {
     if (message.convert !== undefined) {
       pendingConverts.push({
         id: message.id,
+        convert: message.convert,
         resolve: (phrases) => {
           this.onmessage?.({ data: { id: message.id, phrases } } as MessageEvent<WorkerReply>)
         },
@@ -1023,6 +1024,218 @@ describe('JapaneseTextarea accessibility', () => {
       expect(textarea.selectionStart).toBe(7)
       expect(textarea.selectionEnd).toBe(7)
       expect(document.querySelector('[data-ime="compose"]')).toBeNull()
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
+  it('preserves a Space kanji conversion request during delayed IME load without inserting a space and opens candidates with restored caret', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeSpaceConvertHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('前後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeSpaceConvertHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+      expect(document.activeElement).toBe(textarea)
+      expect(textarea.selectionStart).toBe(1)
+      expect(textarea.selectionEnd).toBe(1)
+
+      // Type romaji with a trailing "n" and press Space before the lazy IME chunk resolves.
+      await user.keyboard('kan')
+      expect(textarea).toHaveValue('前kan後')
+      expect(textarea.selectionStart).toBe(4)
+      expect(textarea.selectionEnd).toBe(4)
+
+      await user.keyboard(' ')
+      expect(textarea).toHaveValue('前kan後')
+      expect(textarea.selectionStart).toBe(4)
+      expect(textarea.selectionEnd).toBe(4)
+
+      // Resolve the lazy IME module: "kan" finishes to "かん" and immediately requests kanji conversion.
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      await waitFor(() => {
+        expect(textarea).toHaveValue('前かん後')
+        expect(pendingConverts).toHaveLength(1)
+      })
+      expect(pendingConverts[0]!.convert).toBe('かん')
+      expect(textarea.selectionStart).toBe(3)
+      expect(textarea.selectionEnd).toBe(3)
+
+      act(() => {
+        pendingConverts[0]!.resolve([{ reading: 'かん', candidates: ['漢', '感', 'かん'] }])
+      })
+
+      const listbox = await screen.findByRole('listbox', { name: 'Conversions' })
+      expect(textarea).toHaveValue('前漢後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+      expect(textarea).toHaveAttribute('aria-expanded', 'true')
+      expect(textarea).toHaveAttribute('aria-controls', 'ime-candidates')
+      expect(textarea).toHaveAttribute('aria-activedescendant', 'ime-candidate-0')
+      const options = Array.from(listbox.querySelectorAll('[role="option"]'))
+      expect(options.map((o) => o.textContent)).toEqual(['1.漢', '2.感', '3.かん'])
+      expect(options[0]).toHaveAttribute('aria-selected', 'true')
+
+      // Stepping to the next candidate with Space and committing with Enter preserves the caret.
+      await user.keyboard(' ')
+      expect(textarea).toHaveValue('前感後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+      expect(textarea).toHaveAttribute('aria-activedescendant', 'ime-candidate-1')
+
+      await user.keyboard('{Enter}')
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(textarea).toHaveValue('前感後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
+  it('preserves an ArrowDown kanji conversion request during delayed IME load without moving the caret and opens candidates with restored caret', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeArrowDownConvertHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('前\n後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeArrowDownConvertHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+      expect(document.activeElement).toBe(textarea)
+      expect(textarea.selectionStart).toBe(1)
+      expect(textarea.selectionEnd).toBe(1)
+
+      // Type romaji on line 1 and press ArrowDown before the lazy IME chunk resolves.
+      // ArrowDown must be prevented so the caret does not move to line 2.
+      await user.keyboard('ka')
+      expect(textarea).toHaveValue('前ka\n後')
+      expect(textarea.selectionStart).toBe(3)
+      expect(textarea.selectionEnd).toBe(3)
+
+      const arrowDownNotPrevented = fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      expect(arrowDownNotPrevented).toBe(false)
+      expect(textarea).toHaveValue('前ka\n後')
+      expect(textarea.selectionStart).toBe(3)
+      expect(textarea.selectionEnd).toBe(3)
+
+      // Resolve the lazy IME module: "ka" converts to "か" and immediately requests kanji conversion.
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      await waitFor(() => {
+        expect(textarea).toHaveValue('前か\n後')
+        expect(pendingConverts).toHaveLength(1)
+      })
+      expect(pendingConverts[0]!.convert).toBe('か')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+
+      act(() => {
+        pendingConverts[0]!.resolve([{ reading: 'か', candidates: ['火', '蚊', 'か'] }])
+      })
+
+      const listbox = await screen.findByRole('listbox', { name: 'Conversions' })
+      expect(textarea).toHaveValue('前火\n後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+      expect(textarea).toHaveAttribute('aria-expanded', 'true')
+      expect(textarea).toHaveAttribute('aria-controls', 'ime-candidates')
+      expect(textarea).toHaveAttribute('aria-activedescendant', 'ime-candidate-0')
+      const options = Array.from(listbox.querySelectorAll('[role="option"]'))
+      expect(options.map((o) => o.textContent)).toEqual(['1.火', '2.蚊', '3.か'])
+      expect(options[0]).toHaveAttribute('aria-selected', 'true')
+
+      // Stepping to the next candidate with ArrowDown and committing with Enter keeps the caret on line 1.
+      await user.keyboard('{ArrowDown}')
+      expect(textarea).toHaveValue('前蚊\n後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+      expect(textarea).toHaveAttribute('aria-activedescendant', 'ime-candidate-1')
+
+      await user.keyboard('{Enter}')
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(textarea).toHaveValue('前蚊\n後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
     } finally {
       setJapaneseTextareaImeLoaderForTests()
     }
