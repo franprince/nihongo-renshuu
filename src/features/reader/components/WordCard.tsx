@@ -1,12 +1,12 @@
 import { ArrowRight, ChevronDown } from 'lucide-react'
-import { memo, useContext, useMemo, useState, type ReactNode } from 'react'
+import { memo, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
 import { createWordReviewQuestion } from '@/lib/review-deck-analyzer'
 import type { WordQuestion } from '@/lib/japanese/words'
 import { useReaderI18n as useI18n } from '../i18n'
 import type { Segment } from '../lib/analyze'
-import { getKanji, type Word } from '../lib/dictionary'
+import { getKanji, getKanjiVersion, subscribeKanji, type Word } from '../lib/dictionary'
 import { furigana, hepburn, isKanji, type FuriganaPart } from '../lib/japanese'
 import { ActiveKanji } from './active-kanji'
 import { Badge, Card, Ruby, SpeakButton } from './ui'
@@ -93,11 +93,12 @@ export function KanjiHint({ wide, panelOpen = false }: { wide: boolean; panelOpe
 export function KanjiChips({ text, extra = '', onKanji }: { text: string; extra?: string; onKanji: (c: string) => void }) {
   const { t } = useI18n()
   const active = useContext(ActiveKanji)
-  // Kanji from `extra` (another spelling of the word) only appear when KANJIDIC has them.
-  const chars = useMemo(
-    () => [...new Set([...text].filter(isKanji).concat([...extra].filter((c) => isKanji(c) && getKanji(c))))],
-    [text, extra],
-  )
+  const kanjiVersion = useSyncExternalStore(subscribeKanji, getKanjiVersion, getKanjiVersion)
+  // Only characters present in KANJIDIC appear as interactive chips.
+  const chars = useMemo(() => {
+    void kanjiVersion
+    return [...new Set([...text, ...extra].filter((c) => isKanji(c) && Boolean(getKanji(c))))]
+  }, [text, extra, kanjiVersion])
   if (!chars.length) return null
   return (
     <div className="flex flex-wrap gap-1.5">

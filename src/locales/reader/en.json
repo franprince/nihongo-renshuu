@@ -77,6 +77,7 @@
   "reader.kanji.onyomi": "On'yomi",
   "reader.kanji.kunyomi": "Kun'yomi",
   "reader.kanji.wordsWith": "Words with {char}",
+  "reader.kanji.unavailable": "Details are not available for this character.",
   "reader.language.groupLabel": "Translation language",
   "reader.language.english": "English",
   "reader.language.other": "Other language",

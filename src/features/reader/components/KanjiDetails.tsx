@@ -195,7 +195,7 @@ export const KanjiDetails = memo(function KanjiDetails({
               </IconButton>
             )}
           </div>
-          {k && (
+          {k ? (
             <>
               <p className="font-hand text-lg font-medium leading-snug">
                 <LangText lang="en">{k.meanings.join(', ')}</LangText>
@@ -209,6 +209,8 @@ export const KanjiDetails = memo(function KanjiDetails({
                 {k.jlpt && <Badge tone="accent">JLPT {k.jlpt}</Badge>}
               </div>
             </>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t('reader.kanji.unavailable')}</p>
           )}
         </div>
       </div>
