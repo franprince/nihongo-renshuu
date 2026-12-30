@@ -190,7 +190,7 @@ export function JapaneseTextareaIme({
       !!el &&
       el.selectionStart === el.selectionEnd &&
       (caretAt === preloaded.caret ||
-        (!!lastRange?.commit && caretAt >= lastRange.end && caretAt <= currentValue.length))
+        (!!lastRange?.commit && caretAt >= 0 && caretAt <= currentValue.length))
     if (
       !el ||
       preloaded.ranges.length === 0 ||
@@ -217,6 +217,7 @@ export function JapaneseTextareaIme({
     }
     let workingValue = currentValue
     let offset = 0
+    let caretDelta = 0
     let nextPending: Pending | undefined
     let nextComposition: Range | undefined
     let shouldConvert = false
@@ -226,26 +227,33 @@ export function JapaneseTextareaIme({
       const typed = workingValue.slice(start, end)
       if (!convertible(typed)) continue
       const next = imeInput(workingValue, end, typed, undefined)
+      let delta: number
       if (range.commit === 'enter') {
         const kana = finish(next.value.slice(start, next.caret))
         workingValue = next.value.slice(0, start) + kana + next.value.slice(next.caret)
-        offset += kana.length - (end - start)
+        delta = kana.length - (end - start)
         nextPending = undefined
         nextComposition = undefined
         shouldConvert = false
       } else if (range.commit === 'cancel') {
         workingValue = next.value
-        offset += next.caret - end
+        delta = next.caret - end
         nextPending = undefined
         nextComposition = undefined
         shouldConvert = false
       } else {
         workingValue = next.value
-        offset += next.caret - end
+        delta = next.caret - end
         nextPending = next.pending
         nextComposition = { start, end: next.caret }
         shouldConvert = Boolean(range.convert)
       }
+      if (caretAt >= range.end) {
+        caretDelta += delta
+      } else if (caretAt > range.start) {
+        caretDelta += Math.max(range.start - caretAt, delta)
+      }
+      offset += delta
     }
     if (shouldConvert && nextComposition) {
       currentStartConversionFor(workingValue, nextComposition, currentValue)
@@ -253,7 +261,7 @@ export function JapaneseTextareaIme({
       pending.current = nextPending
       setComposition(nextComposition)
       if (workingValue !== currentValue) {
-        currentUpdate(workingValue, caretAt + offset)
+        currentUpdate(workingValue, caretAt + caretDelta)
       }
     }
   }, [preloadedRangeRef, textareaRef])
