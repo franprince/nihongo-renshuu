@@ -287,7 +287,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
       <WordsSearchParamsSync onBeginnerPreset={applyBeginnerPreset} onAutoReview={startDeckReview} onResolved={markSearchParamsReady} />
     </Suspense>
     {settingsOpen && (
-      <WordsSettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} mode={settings.mode} gameType={gameType} playMode={currentPlayMode} targetCount={session.settingsTargetCount} filter={filter} onApply={apply} characterGroups={characterGroups} hasActiveSession={session.answeredCount > 0 && !session.sessionComplete} reviewing={session.reviewing} />
+      <WordsSettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} mode={settings.mode} gameType={gameType} playMode={currentPlayMode} targetCount={session.settingsTargetCount} filter={filter} onApply={apply} characterGroups={characterGroups} hasActiveSession={session.answeredCount > 0 && !session.sessionComplete} reviewing={session.reviewing} answeredCount={session.answeredCount} />
     )}
     {managerOpen && <LazyReviewDeckManagerDialog {...dialogProps} />}
     {session.summaryOpen
