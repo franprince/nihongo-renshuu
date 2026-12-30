@@ -48,26 +48,21 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Typecheck
-        run: bun run typecheck
+      - name: Typecheck and lint
+        run: bun run --parallel typecheck lint
 
-      - name: Lint
-        run: bun run lint
-
-      - name: Reader data
-        run: bun run reader:data
+      # The production build generates the reader data used by the unit tests.
+      - name: Build
+        run: bun run build
 
       - name: Unit tests
         run: bun run test:unit
-
-      - name: Build
-        run: bun run build
 
       - name: Audit head CSS
         run: bun run check:head-css
 
       - name: Install Chromium
-        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+        run: node node_modules/@playwright/test/cli.js install --with-deps --only-shell chromium
 
       - name: Browser tests
         run: bun run test:e2e

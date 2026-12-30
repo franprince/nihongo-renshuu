@@ -56,7 +56,7 @@ test.describe('Header module navigation, theme trigger, and stacked subtitles', 
         await expect(page.getByRole('button', { name: `${ja['themes.prefix']}: ${ja['themes.notebook.label']}`, exact: true })).toBeVisible()
     })
 
-    test('fits mobile 360x800, 375x812, and 390x844 viewports without nav overflow in es, en, and ja', async ({ page }) => {
+    test.describe('mobile navigation without overflow', () => {
         const viewports = [
             { width: 360, height: 800 },
             { width: 375, height: 812 },
@@ -69,36 +69,38 @@ test.describe('Header module navigation, theme trigger, and stacked subtitles', 
         ] as const
 
         for (const locale of locales) {
-            await page.addInitScript(lang => {
-                localStorage.setItem('kana-words-lang', lang)
-            }, locale.code)
+            test(`fits 360x800, 375x812 and 390x844 in ${locale.code}`, async ({ page }) => {
+                await page.addInitScript(lang => {
+                    localStorage.setItem('kana-words-lang', lang)
+                }, locale.code)
 
-            for (const viewport of viewports) {
-                await page.setViewportSize(viewport)
-                for (const route of INNER_ROUTES) {
-                    await page.goto(route.href)
-                    const nav = page.getByRole('navigation', { name: locale.dict['nav.modules'] })
-                    await expect(nav).toBeVisible()
+                for (const viewport of viewports) {
+                    await page.setViewportSize(viewport)
+                    for (const route of INNER_ROUTES) {
+                        await page.goto(route.href)
+                        const nav = page.getByRole('navigation', { name: locale.dict['nav.modules'] })
+                        await expect(nav).toBeVisible()
 
-                    const metrics = await nav.evaluate(el => ({
-                        scrollWidth: el.scrollWidth,
-                        clientWidth: el.clientWidth,
-                        navRight: el.getBoundingClientRect().right,
-                        docFits: document.documentElement.scrollWidth <= innerWidth,
-                    }))
-                    expect(metrics.docFits).toBe(true)
-                    expect(metrics.scrollWidth).toBe(metrics.clientWidth)
+                        const metrics = await nav.evaluate(el => ({
+                            scrollWidth: el.scrollWidth,
+                            clientWidth: el.clientWidth,
+                            navRight: el.getBoundingClientRect().right,
+                            docFits: document.documentElement.scrollWidth <= innerWidth,
+                        }))
+                        expect(metrics.docFits).toBe(true)
+                        expect(metrics.scrollWidth).toBe(metrics.clientWidth)
 
-                    const lastTab = nav.getByRole('link', { name: locale.lastLabel, exact: true })
-                    const lastBox = await lastTab.boundingBox()
-                    expect(lastBox).not.toBeNull()
-                    expect(lastBox!.height).toBeGreaterThanOrEqual(44)
-                    expect(lastBox!.x + lastBox!.width).toBeLessThanOrEqual(metrics.navRight + 1)
+                        const lastTab = nav.getByRole('link', { name: locale.lastLabel, exact: true })
+                        const lastBox = await lastTab.boundingBox()
+                        expect(lastBox).not.toBeNull()
+                        expect(lastBox!.height).toBeGreaterThanOrEqual(44)
+                        expect(lastBox!.x + lastBox!.width).toBeLessThanOrEqual(metrics.navRight + 1)
 
-                    await expect(page.locator('[data-scroll-fade="left"]')).toHaveCount(0)
-                    await expect(page.locator('[data-scroll-fade="right"]')).toHaveCount(0)
+                        await expect(page.locator('[data-scroll-fade="left"]')).toHaveCount(0)
+                        await expect(page.locator('[data-scroll-fade="right"]')).toHaveCount(0)
+                    }
                 }
-            }
+            })
         }
     })
 
