@@ -588,8 +588,11 @@ test.describe('Text Analyzer', () => {
                 // Unmatched query keeps the dropdown open with the muted empty-state message and clears active option.
                 await combobox.fill('klingon')
                 await expect(listbox).toHaveCount(0)
-                const emptyMsg = page.getByText('No matching languages')
+                const emptyMsg = page.getByRole('group', { name: 'Translation language' }).getByText('No matching languages')
                 await expect(emptyMsg).toBeVisible()
+                await expect(
+                    page.locator('[data-live-announcer] [role="status"]').filter({ hasText: 'No matching languages' }),
+                ).toHaveCount(1)
                 await expect(combobox).toHaveAttribute('aria-expanded', 'false')
 
                 const emptyBox = await emptyMsg.locator('..').boundingBox()

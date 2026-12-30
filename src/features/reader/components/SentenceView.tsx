@@ -1,7 +1,8 @@
 import { ExternalLink, Info, RotateCcw } from 'lucide-react'
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { LangText } from '@/components/ui/lang-text'
 import { useAnnounceStatus } from '@/components/ui/live-region'
+import { scheduleFocusRestore } from '@/lib/a11y/focus'
 import { useReaderI18n as useI18n, type ReaderTranslationKey } from '../i18n'
 import type { Segment } from '../lib/analyze'
 import type { Provider } from '../lib/translate'
@@ -119,6 +120,7 @@ const TRANSLATION_ERROR_KEYS: Record<TranslationErrorCode, ReaderTranslationKey>
 export type Translation =
   | { status: 'loading' }
   | { status: 'done'; value: string; provider: Provider; lines?: string[]; groups?: TranslationGroup[] }
+  | { status: 'untranslated' }
   | { status: 'unavailable' }
   | { status: 'error'; code: TranslationErrorCode; retryable?: boolean }
 
@@ -163,7 +165,7 @@ export const TranslationLinks = memo(function TranslationLinks({ text, target }:
           rel="noreferrer"
           aria-label={t('reader.translation.openIn', { provider: name! })}
           title={t('reader.translation.openIn', { provider: name! })}
-          className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground sm:h-8 sm:min-h-8 sm:px-2"
         >
           {short}
           <ExternalLink className="size-3" />
@@ -206,23 +208,33 @@ export const TranslationContent = memo(function TranslationContent({
   onRetry?: () => void
 }) {
   const { t } = useI18n()
+  const containerRef = useRef<HTMLDivElement>(null)
 
   useAnnounceStatus(
     translation?.status === 'loading'
       ? { key: 'loading', message: t('reader.translation.translating'), politeness: 'polite' }
-      : translation?.status === 'unavailable'
-        ? { key: 'unavailable', message: t('reader.translation.unavailable'), politeness: 'polite' }
-        : translation?.status === 'error' && translation.code
-          ? { key: `error:${translation.code}`, message: t(TRANSLATION_ERROR_KEYS[translation.code]), politeness: 'assertive' }
-          : null,
+      : translation?.status === 'untranslated'
+        ? { key: 'untranslated', message: t('reader.translation.untranslated'), politeness: 'polite' }
+        : translation?.status === 'unavailable'
+          ? { key: 'unavailable', message: t('reader.translation.unavailable'), politeness: 'polite' }
+          : translation?.status === 'error' && translation.code
+            ? { key: `error:${translation.code}`, message: t(TRANSLATION_ERROR_KEYS[translation.code]), politeness: 'assertive' }
+            : null,
   )
 
-  const unavailableUrls = useMemo(
-    () => (translation?.status === 'unavailable' && text ? externalTranslationUrls(text, target) : null),
-    [translation?.status, text, target],
+  const infoNotice =
+    translation?.status === 'unavailable'
+      ? t('reader.translation.unavailable')
+      : translation?.status === 'untranslated'
+        ? t('reader.translation.untranslated')
+        : null
+
+  const infoUrls = useMemo(
+    () => (infoNotice && text ? externalTranslationUrls(text, target) : null),
+    [infoNotice, text, target],
   )
   return (
-    <div className="min-h-7">
+    <div ref={containerRef} className="min-h-7">
       {translation?.status === 'loading' && (
         <div>
           <Skeleton widths={skeleton} className="py-1" />
@@ -236,15 +248,15 @@ export const TranslationContent = memo(function TranslationContent({
           {attribution && <> <ProviderBadge provider={translation.provider} /></>}
         </p>
       )}
-      {translation?.status === 'unavailable' && (
+      {infoNotice && (
         <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-secondary/60 px-4 py-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
             <Info className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span>{t("reader.translation.unavailable")}</span>
+            <span>{infoNotice}</span>
           </div>
-          {unavailableUrls && (
+          {infoUrls && (
             <div className="flex flex-wrap items-center gap-2">
-              {unavailableUrls.map(({ name, href }) => (
+              {infoUrls.map(({ name, href }) => (
                 <a
                   key={name}
                   href={href}
@@ -252,7 +264,7 @@ export const TranslationContent = memo(function TranslationContent({
                   rel="noreferrer"
                   aria-label={t("reader.translation.openIn", { provider: name })}
                   title={t("reader.translation.openIn", { provider: name })}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary sm:min-h-8"
                 >
                   <span>{name}</span>
                   <ExternalLink className="size-3 text-muted-foreground" aria-hidden="true" />
@@ -270,8 +282,30 @@ export const TranslationContent = memo(function TranslationContent({
           {translation.retryable !== false && onRetry && (
             <button
               type="button"
-              onClick={onRetry}
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-2.5 text-xs font-medium text-foreground transition hover:bg-secondary"
+              onClick={(event) => {
+                const hadFocus =
+                  typeof document !== 'undefined' && document.activeElement === event.currentTarget
+                // Some callers (LyricsView) unmount this whole block while retrying, so remember its
+                // ancestors and use the closest one that is still on the page.
+                const candidates: HTMLElement[] = []
+                let ancestor: HTMLElement | null = containerRef.current
+                while (ancestor && ancestor !== document.body) {
+                  candidates.push(ancestor)
+                  ancestor = ancestor.parentElement
+                }
+                onRetry()
+                if (!hadFocus) return
+                scheduleFocusRestore(() => {
+                  const el = candidates.find((candidate) => candidate.isConnected)
+                  if (!el) return null
+                  if (!el.hasAttribute('tabindex')) {
+                    el.setAttribute('tabindex', '-1')
+                    el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
+                  }
+                  return el
+                })
+              }}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-3 text-xs font-medium text-foreground transition hover:bg-secondary sm:h-7 sm:min-h-7 sm:px-2.5"
             >
               <RotateCcw className="size-3" aria-hidden="true" />
               {t("reader.spotify.retry")}
@@ -328,7 +362,9 @@ export const Transcriptions = memo(function Transcriptions({ text, hiragana, rom
         <div className="-mx-2.5 flex flex-wrap items-center justify-between gap-1">
           <LanguagePicker {...language} />
           <div className="flex items-center">
-            {translation?.status !== 'unavailable' && <TranslationLinks text={text} target={language.target} />}
+            {translation?.status !== 'unavailable' && translation?.status !== 'untranslated' && (
+              <TranslationLinks text={text} target={language.target} />
+            )}
             {translation?.status === 'done' && <CopyButton text={translation.value} label={t("reader.translation.copy")} />}
           </div>
         </div>

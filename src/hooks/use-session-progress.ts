@@ -46,7 +46,7 @@ export function useSessionProgress<Question = never>({
         (question: Question) => (questionKey ? questionKey(question) : JSON.stringify(question)),
         [questionKey],
     )
-    const masteredKeysRef = useRef<{ sessionId: number; keys: Set<string> }>({
+    const answeredKeysRef = useRef<{ sessionId: number; keys: Set<string> }>({
         sessionId: state.sessionId,
         keys: new Set(),
     })
@@ -55,17 +55,24 @@ export function useSessionProgress<Question = never>({
         reviewing: boolean
         review: ReturnType<typeof useMistakeReview<Question>>["review"]
     }>({ state, reviewing: false, review: null })
-    const handlePersistMastered = useCallback((question: Question) => {
+    const recordAnsweredKey = useCallback((question: Question) => {
         const currentSessionId = latestSessionRef.current.state.sessionId
-        if (masteredKeysRef.current.sessionId !== currentSessionId) {
-            masteredKeysRef.current = { sessionId: currentSessionId, keys: new Set() }
+        if (answeredKeysRef.current.sessionId !== currentSessionId) {
+            answeredKeysRef.current = { sessionId: currentSessionId, keys: new Set() }
         }
-        masteredKeysRef.current.keys.add(resolveQuestionKey(question))
+        answeredKeysRef.current.keys.add(resolveQuestionKey(question))
+    }, [resolveQuestionKey])
+    const handlePersistMissed = useCallback((question: Question) => {
+        recordAnsweredKey(question)
+        onPersistMissed?.(question)
+    }, [onPersistMissed, recordAnsweredKey])
+    const handlePersistMastered = useCallback((question: Question) => {
+        recordAnsweredKey(question)
         onPersistMastered?.(question)
-    }, [onPersistMastered, resolveQuestionKey])
+    }, [onPersistMastered, recordAnsweredKey])
     const review = useMistakeReview<Question>(state.sessionId, questionKey, {
-        onPersistMissed,
-        onPersistMastered: onPersistMastered ? handlePersistMastered : undefined,
+        onPersistMissed: handlePersistMissed,
+        onPersistMastered: handlePersistMastered,
     })
     const { clearReview, setReview } = review
     const reviewing = !!review.review
@@ -125,15 +132,15 @@ export function useSessionProgress<Question = never>({
         const { state: currentState, review: currentReview } = latestSessionRef.current
         if (!currentReview || currentReview.source !== "deck" || currentState.sessionComplete) return
         const activeKeys = new Set(activeQuestions.map(resolveQuestionKey))
-        const masteredKeys =
-            masteredKeysRef.current.sessionId === currentState.sessionId
-                ? masteredKeysRef.current.keys
+        const answeredKeys =
+            answeredKeysRef.current.sessionId === currentState.sessionId
+                ? answeredKeysRef.current.keys
                 : null
-        const hasRemovedUnmastered = currentReview.questions.some((question) => {
+        const hasRemovedUnanswered = currentReview.questions.some((question) => {
             const key = resolveQuestionKey(question)
-            return !activeKeys.has(key) && !masteredKeys?.has(key)
+            return !activeKeys.has(key) && !answeredKeys?.has(key)
         })
-        if (!hasRemovedUnmastered) return
+        if (!hasRemovedUnanswered) return
         const remaining = currentReview.questions.filter((question) =>
             activeKeys.has(resolveQuestionKey(question)),
         )
@@ -157,17 +164,22 @@ export function useSessionProgress<Question = never>({
         missedCount: review.missedQuestions.length,
         onReview: startReview,
         title: translate("sessionCompleteTitle"),
-        targetLabel: translate("sessionTargetLabel"),
+        targetLabel: translate("sessionCompletedLabel"),
         accuracyLabel: translate("sessionAccuracyLabel"),
+        answeredCount,
         targetCount, accuracy,
-        restartLabel: translate("sessionRestart"),
+        restartLabel: translate(
+            review.review?.source === "deck" || defaultPlayMode === "infinite"
+                ? "reviewDeck.exitReview"
+                : "sessionRestart",
+        ),
         switchLabel: translate("sessionSwitchToInfinite"),
     }
     return {
         ...state,
         reviewQuestions: review.review?.questions,
         onQuestionMissed: playMode === "session" || onPersistMissed ? review.onQuestionMissed : undefined,
-        onQuestionCorrect: review.review && onPersistMastered ? review.onQuestionCorrect : undefined,
+        onQuestionCorrect: review.review ? review.onQuestionCorrect : undefined,
         reviewing,
         reviewSource: review.review?.source,
         reviewItemSource: review.review?.itemSource,

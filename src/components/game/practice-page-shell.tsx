@@ -48,6 +48,11 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     ...(reviewDeck && { questionKey: keyOf, onPersistMissed, onPersistMastered: removeMissedFromDeck }),
   })
   const { resetSession, updatePacing } = session
+  const answeredCountRef = useRef(session.answeredCount)
+  useEffect(() => {
+    answeredCountRef.current = session.answeredCount
+  }, [session.answeredCount])
+  const getAnsweredCount = useCallback(() => answeredCountRef.current, [])
   const [focusCardOnMount, setFocusCardOnMount] = useState(false)
   const restart = useCallback(() => {
     resetDismissal()
@@ -91,18 +96,20 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     ),
     [renderSubjectSettings, t],
   )
-  const cardSessionProps: PracticeCardSessionProps<Question> = { sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent, isFinalQuestion: session.isFinalQuestion, awaitingSummary: session.awaitingSummary, onViewSummary: session.openSummary, reviewQuestions: session.reviewQuestions, onQuestionMissed: session.onQuestionMissed, onQuestionCorrect: session.onQuestionCorrect, disableNext: session.summaryOpen, focusOnMount: focusCardOnMount }
+  const isDeckReview = session.reviewing && session.reviewSource === "deck"
+  const cardSessionProps: PracticeCardSessionProps<Question> = { sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent, isFinalQuestion: session.isFinalQuestion, awaitingSummary: session.awaitingSummary, onViewSummary: session.openSummary, reviewQuestions: session.reviewQuestions, reviewSource: session.reviewSource, onQuestionMissed: session.onQuestionMissed, onQuestionCorrect: session.onQuestionCorrect, disableNext: session.summaryOpen, focusOnMount: focusCardOnMount }
   return <GamePageLayout
     kicker={kicker}
     title={t(titleKey)}
-    subtitle={t(session.reviewing ? (reviewSubtitleKey ?? subtitleKey) : subtitleKey)}
-    configuration={formatConfiguration(settings, t, session.reviewing)}
+    subtitle={t(isDeckReview ? (reviewSubtitleKey ?? subtitleKey) : subtitleKey)}
+    configuration={formatConfiguration(settings, t, isDeckReview)}
     progress={<SessionProgress {...session} />}
     topbarContent={reviewDeck && <ReviewDeckBanner {...bannerProps} />}
     settingsTrigger={<PracticeSettings
       settings={settings}
       hasActiveSession={session.answeredCount > 0 && !session.sessionComplete}
       reviewing={session.reviewing}
+      answeredCount={getAnsweredCount}
       onApply={handleApplySettings}
     >
       {renderSettingsContent}
@@ -115,7 +122,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); session.resetSession(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={() => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); session.resetSession("infinite") }}
+          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); session.resetSession("infinite") }}
         />
       : renderGameCard(cardSessionProps, settings)}
   </GamePageLayout>

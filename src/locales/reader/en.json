@@ -68,6 +68,7 @@
   "reader.kanjiHint.wide": "Click a kanji to see it in the panel",
   "reader.kanjiHint.narrow": "Tap a kanji for its details",
   "reader.kanji.label": "Kanji {char}",
+  "reader.kanji.backTo": "Back to {char}",
   "reader.kanji.showInPanel": "Show {char} in the kanji panel",
   "reader.kanji.strokeOrderOf": "Stroke order of {char}",
   "reader.kanji.replayStrokeOrder": "Replay stroke order",
@@ -90,6 +91,7 @@
   "reader.ime.instructions": "Type romaji for kana, then Space or ↓ for kanji",
   "reader.otherPlaceholder": "Other...",
   "reader.translation.unavailable": "Automatic translation is unavailable here.",
+  "reader.translation.untranslated": "Automatic translation needs more Japanese text.",
   "reader.copyFailed": "Could not copy",
   "reader.copyBlocked": "Copy blocked",
   "reader.pasteUnavailable": "Paste unavailable — use Ctrl/Cmd+V",
@@ -126,5 +128,12 @@
   "reader.spotify.invalid.tryExample": "Try example song",
   "reader.englishEmpty.title": "No matches in the English dictionary",
   "reader.englishEmpty.description": "Dictionary lookup searches English meanings only (JMdict). Try an English word or phrase, or translate this text in DeepL.",
-  "reader.englishEmpty.tryExample": "Try English example"
+  "reader.englishEmpty.tryExample": "Try English example",
+  "reader.englishEmpty.lockedTitle": "English mode is active",
+  "reader.englishEmpty.lockedDescription": "English mode searches English meanings only (JMdict). Switch to Auto mode to analyze this text without losing what you entered.",
+  "reader.englishEmpty.switchToAuto": "Switch to Auto",
+  "reader.modeMismatch.japaneseTitle": "Japanese mode is active",
+  "reader.modeMismatch.japaneseDescription": "Japanese mode expects Japanese script (kana or kanji). Switch to Auto mode to analyze this text without losing what you entered.",
+  "reader.modeMismatch.romajiTitle": "Romaji mode is active",
+  "reader.modeMismatch.romajiDescription": "Romaji mode converts Latin syllables into kana. Switch to Auto mode to analyze this text without losing what you entered."
 }

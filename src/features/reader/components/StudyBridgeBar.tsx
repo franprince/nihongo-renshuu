@@ -106,20 +106,20 @@ const STUDY_BRIDGE_ACTIONS_STYLES: Record<
     container: "ml-auto flex flex-wrap items-center gap-2.5",
     summary: "text-xs font-medium text-muted-foreground",
     wordsLink:
-      "inline-flex min-h-8 items-center rounded-lg border border-primary bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft",
+      "inline-flex min-h-11 items-center rounded-lg border border-primary bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:min-h-8",
     kanjiLinkBase:
-      "inline-flex min-h-8 items-center rounded-lg border px-3 py-1.5 text-xs transition",
-    manageButton: "h-auto min-h-8 rounded-lg px-3 py-1.5 text-xs font-semibold",
+      "inline-flex min-h-11 items-center rounded-lg border px-3 py-1.5 text-xs transition sm:min-h-8",
+    manageButton: "h-auto min-h-11 rounded-lg px-3 py-1.5 text-xs font-semibold sm:min-h-8",
   },
   dock: {
     container: "flex flex-wrap items-center justify-center gap-2 sm:gap-2.5",
     summary: "whitespace-nowrap pr-0.5 text-xs font-medium text-muted-foreground",
     wordsLink:
-      "inline-flex min-h-8 items-center whitespace-nowrap rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft",
+      "inline-flex min-h-11 items-center whitespace-nowrap rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:min-h-8",
     kanjiLinkBase:
-      "inline-flex min-h-8 items-center whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs transition",
+      "inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs transition sm:min-h-8",
     manageButton:
-      "h-auto min-h-8 rounded-full bg-secondary/40 px-3.5 py-1.5 text-xs font-semibold hover:bg-secondary",
+      "h-auto min-h-11 rounded-full bg-secondary/40 px-3.5 py-1.5 text-xs font-semibold hover:bg-secondary sm:min-h-8",
   },
 }
 
@@ -561,7 +561,7 @@ export function StudyBridgeBar({
                   <Link
                     ref={backLinkRef}
                     href={`/${fromModule}`}
-                    className="inline-flex min-h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+                    className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground sm:min-h-8"
                   >
                     <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>

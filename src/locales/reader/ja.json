@@ -68,6 +68,7 @@
   "reader.kanjiHint.wide": "漢字をクリックするとパネルに表示されます",
   "reader.kanjiHint.narrow": "漢字をタップすると詳細が表示されます",
   "reader.kanji.label": "漢字「{char}」",
+  "reader.kanji.backTo": "「{char}」に戻る",
   "reader.kanji.showInPanel": "漢字パネルで「{char}」を表示",
   "reader.kanji.strokeOrderOf": "「{char}」の書き順",
   "reader.kanji.replayStrokeOrder": "書き順を再生",
@@ -90,6 +91,7 @@
   "reader.ime.instructions": "ローマ字でかなを入力し、スペースまたは↓で漢字に変換",
   "reader.otherPlaceholder": "その他…",
   "reader.translation.unavailable": "ここでは自動翻訳を利用できません。",
+  "reader.translation.untranslated": "自動翻訳にはもう少し日本語のテキストが必要です。",
   "reader.copyFailed": "コピーできませんでした",
   "reader.copyBlocked": "コピーがブロックされました",
   "reader.pasteUnavailable": "貼り付けできません。Ctrl/Cmd+V を使ってください",
@@ -126,5 +128,12 @@
   "reader.spotify.invalid.tryExample": "サンプル曲を試す",
   "reader.englishEmpty.title": "英語辞書で一致する項目がありません",
   "reader.englishEmpty.description": "辞書検索は英語の意味（JMdict）のみを対象としています。英語の単語やフレーズを試すか、DeepLでこのテキストを翻訳してください。",
-  "reader.englishEmpty.tryExample": "英語の例を試す"
+  "reader.englishEmpty.tryExample": "英語の例を試す",
+  "reader.englishEmpty.lockedTitle": "英語モードが選択されています",
+  "reader.englishEmpty.lockedDescription": "英語モードは英語の意味（JMdict）のみを検索します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。",
+  "reader.englishEmpty.switchToAuto": "自動モードに切り替え",
+  "reader.modeMismatch.japaneseTitle": "日本語モードが選択されています",
+  "reader.modeMismatch.japaneseDescription": "日本語モードではかなや漢字を含むテキストを解析します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。",
+  "reader.modeMismatch.romajiTitle": "ローマ字モードが選択されています",
+  "reader.modeMismatch.romajiDescription": "ローマ字モードではローマ字をかなに変換して解析します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。"
 }
