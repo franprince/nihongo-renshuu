@@ -773,4 +773,78 @@ describe("PracticePageShell review deck", () => {
       loadSpy.mockRestore()
     }
   })
+
+  it("preserves feedback and session progress when clicking inline Remove from review on a missed non-final card", async () => {
+    const mockKanji: KanjiEntry[] = [
+      { char: "日", reading: "ひ", meaning_en: "sun", jlpt: "jlpt-n5" },
+      { char: "月", reading: "つき", meaning_en: "moon", jlpt: "jlpt-n5" },
+      { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" },
+    ]
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockResolvedValue(mockKanji)
+    saveReviewItem("kanji", mockKanji[0]!, "saved", 1)
+    saveReviewItem("kanji", mockKanji[1]!, "saved", 2)
+
+    try {
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang="en">
+              <LiveAnnouncerProvider>
+                <KanjiPracticeClient />
+              </LiveAnnouncerProvider>
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+      })
+      expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+      // Miss the first non-final card by choosing the wrong reading so inline feedback and Remove from review appear
+      const wrongOption = await screen.findByRole("button", { name: "みず mizu water" })
+      await act(async () => {
+        fireEvent.click(wrongOption)
+      })
+      expect(screen.getByText("1 rounds left")).toBeTruthy()
+      const removeButton = screen.getByRole("button", { name: "Remove from review" })
+      expect(screen.getByRole("button", { name: "Next Kanji" })).toBeTruthy()
+
+      // Clicking inline Remove from review removes the missed card from storage without resetting feedback or progress
+      await act(async () => {
+        fireEvent.click(removeButton)
+      })
+      expect(readReviewDeck("kanji")).toHaveLength(1)
+      expect(screen.getByRole("button", { name: "Save to review" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Next Kanji" })).toBeTruthy()
+      expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+      // Repeated inline toggle on the same missed card also preserves feedback and progress
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Remove from review" }))
+      })
+      expect(readReviewDeck("kanji")).toHaveLength(1)
+      expect(screen.getByRole("button", { name: "Next Kanji" })).toBeTruthy()
+      expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+      // Advance to the second card and complete the review session
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Next Kanji" }))
+      })
+      const secondWrongOption = await screen.findByRole("button", { name: "みず mizu water" })
+      await act(async () => {
+        fireEvent.click(secondWrongOption)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
+      })
+      expect(screen.getByRole("heading", { level: 2, name: "Session complete" })).toBeTruthy()
+    } finally {
+      loadSpy.mockRestore()
+    }
+  })
 })
