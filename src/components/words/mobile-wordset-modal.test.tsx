@@ -133,4 +133,23 @@ describe("MobileWordsetModal", () => {
         expect(dialog.querySelector('[role="status"]')).toBe(statusRegion)
         expect(statusRegion?.textContent).toBe("")
     })
+
+    it("uses the shared bottom-sheet layout, font-hand heading, safe-area footer, and 44px actions", () => {
+        render(<MobileWordsetModal {...baseProps} />)
+
+        const dialog = screen.getByRole("dialog", { name: "Download word list" })
+        expect(dialog).toHaveClass("mobile-wordset-dialog", "rounded-t-2xl", "sm:rounded-2xl", "bottom-0", "inset-x-0")
+
+        const heading = screen.getByRole("heading", { name: "Download word list" })
+        expect(heading).toHaveClass("font-hand", "text-2xl")
+
+        const footer = dialog.querySelector("footer")
+        expect(footer).not.toBeNull()
+        expect(footer).toHaveClass("pb-[max(1rem,env(safe-area-inset-bottom))]")
+
+        const cancelButton = screen.getByRole("button", { name: "Cancel" })
+        const confirmButton = screen.getByRole("button", { name: "Download" })
+        expect(cancelButton).toHaveClass("min-h-11")
+        expect(confirmButton).toHaveClass("min-h-11")
+    })
 })
