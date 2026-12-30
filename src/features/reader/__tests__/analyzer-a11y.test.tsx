@@ -637,6 +637,100 @@ describe('JapaneseTextarea accessibility', () => {
       setJapaneseTextareaImeLoaderForTests()
     }
   })
+
+  it('ends pending composition on Escape and inserts a newline with restored caret on Enter while the lazy IME chunk is still loading', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeEscapeHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('前後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeEscapeHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+      expect(document.activeElement).toBe(textarea)
+      expect(textarea.selectionStart).toBe(1)
+      expect(textarea.selectionEnd).toBe(1)
+
+      // Type romaji with a trailing "n", cancel composition with Escape, then press Enter before the lazy IME chunk resolves.
+      await user.keyboard('kan')
+      expect(textarea).toHaveValue('前kan後')
+      expect(textarea.selectionStart).toBe(4)
+      expect(textarea.selectionEnd).toBe(4)
+
+      await user.keyboard('{Escape}')
+      expect(textarea).toHaveValue('前kan後')
+      expect(textarea.selectionStart).toBe(4)
+      expect(textarea.selectionEnd).toBe(4)
+
+      await user.keyboard('{Enter}')
+      expect(textarea).toHaveValue('前kan\n後')
+      expect(textarea.selectionStart).toBe(5)
+      expect(textarea.selectionEnd).toBe(5)
+
+      // Resolve the lazy IME module: "ka" converts to "か" while trailing "n" is not finished (matching loaded Escape),
+      // the inserted newline is preserved, composition is cleared, and caret is restored after the newline.
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      await waitFor(() => {
+        expect(textarea).toHaveValue('前かn\n後')
+      })
+      expect(textarea.selectionStart).toBe(4)
+      expect(textarea.selectionEnd).toBe(4)
+      expect(document.querySelector('[data-ime="compose"]')).toBeNull()
+
+      // Continuing to type with the loaded controller must insert on the new line and match Escape + Enter behavior.
+      await user.keyboard('kan')
+      expect(textarea).toHaveValue('前かn\nかn後')
+      expect(textarea.selectionStart).toBe(6)
+      expect(textarea.selectionEnd).toBe(6)
+
+      await user.keyboard('{Escape}{Enter}')
+      expect(textarea).toHaveValue('前かn\nかn\n後')
+      expect(textarea.selectionStart).toBe(7)
+      expect(textarea.selectionEnd).toBe(7)
+      expect(document.querySelector('[data-ime="compose"]')).toBeNull()
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
+  })
 })
 
 describe('LanguagePicker accessibility and focus', () => {

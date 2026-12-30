@@ -125,8 +125,13 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
     if (atEnd && e.key === 'Enter') {
       e.preventDefault()
       preloadedRangeRef.current = {
-        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: true }],
+        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: 'enter' }],
         caret: last.end,
+      }
+    } else if (last && !last.commit && e.key === 'Escape') {
+      preloadedRangeRef.current = {
+        ranges: [...preloaded.ranges.slice(0, -1), { ...last, commit: 'escape' }],
+        caret: preloaded.caret,
       }
     }
   }
