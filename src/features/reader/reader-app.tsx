@@ -189,15 +189,18 @@ const AMBIGUOUS_ENGLISH_ROMAJI_WORDS = new Set([
   'huge', 'tube', 'rule', 'rude',
 ])
 
-function isLockedRomajiWord(word: string, allowPartialEnd: boolean): boolean {
-  if (!word) return false
+type LockedRomajiWordMatch = 'full' | 'partial' | 'invalid'
+
+function classifyLockedRomajiWord(word: string, allowPartialEnd: boolean): LockedRomajiWordMatch {
+  if (!word) return 'invalid'
   LOCKED_ROMAJI_SYLLABLE.lastIndex = 0
   while (LOCKED_ROMAJI_SYLLABLE.lastIndex < word.length) {
+    const index = LOCKED_ROMAJI_SYLLABLE.lastIndex
     if (!LOCKED_ROMAJI_SYLLABLE.test(word)) {
-      return allowPartialEnd && PARTIAL_ROMAJI_ONSET.test(word.slice(LOCKED_ROMAJI_SYLLABLE.lastIndex))
+      return allowPartialEnd && PARTIAL_ROMAJI_ONSET.test(word.slice(index)) ? 'partial' : 'invalid'
     }
   }
-  return true
+  return 'full'
 }
 
 function isClearlyEnglishForRomajiMode(input: string): boolean {
@@ -216,11 +219,12 @@ function isClearlyEnglishForRomajiMode(input: string): boolean {
   for (let i = 0; i < words.length; i++) {
     const word = words[i]!
     const isLast = i === words.length - 1
-    if (isLockedRomajiWord(word, isLast && hasTrailingLetter)) {
+    const match = classifyLockedRomajiWord(word, isLast && hasTrailingLetter)
+    if (match === 'full') {
       if (!AMBIGUOUS_ENGLISH_ROMAJI_WORDS.has(word)) {
         distinctRomajiCount++
       }
-    } else {
+    } else if (match === 'invalid') {
       invalidCount++
     }
   }

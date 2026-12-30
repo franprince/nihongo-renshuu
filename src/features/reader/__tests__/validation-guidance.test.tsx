@@ -702,6 +702,57 @@ describe('Symmetric locked-mode mismatch recovery for Japanese and Romaji modes'
     expect(translateSpy).not.toHaveBeenCalled()
     expect(translateLinesSpy).not.toHaveBeenCalled()
   })
+
+  it('preserves cards when typing standalone partial romaji words like sus and sush while still suppressing English phrases like my dog and good book', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'su' } })
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('す')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    })
+
+    // Standalone partial words ("sus", "sush") must keep existing result cards without showing the mismatch banner.
+    for (const partial of ['sus', 'sush']) {
+      fireEvent.change(textarea, { target: { value: partial } })
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    }
+
+    fireEvent.change(textarea, { target: { value: 'sushi' } })
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('すし')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+
+    // Short English phrases whose final word ends in a valid romaji onset ("dog" -> do+g, "book" -> bo+o+k)
+    // must not treat the partial word as positive romaji evidence and must stay suppressed.
+    for (const englishPhrase of ['my dog', 'good book']) {
+      tokenizeSpy.mockClear()
+      translateSpy.mockClear()
+      translateLinesSpy.mockClear()
+      fireEvent.change(textarea, { target: { value: englishPhrase } })
+      expect(screen.getByText('Romaji mode is active')).toBeInTheDocument()
+      expect(document.getElementById('reader-words')).toBeNull()
+      expect(document.getElementById('word-0')).toBeNull()
+
+      await new Promise((r) => setTimeout(r, 350))
+      expect(tokenizeSpy).not.toHaveBeenCalled()
+      expect(translateSpy).not.toHaveBeenCalled()
+      expect(translateLinesSpy).not.toHaveBeenCalled()
+    }
+  })
 })
 
 describe('Reader transient status and error announcements', () => {
