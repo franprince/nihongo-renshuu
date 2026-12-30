@@ -33,3 +33,7 @@ without replacing the game logic. Real-payload smoke coverage remains available.
   The test now enters the valid value `十一` (11), outside Easy's 1–10 range.
 - CI retries are diagnostic only: `failOnFlakyTests` prevents a flaky pass from
   making the job green.
+
+## CI runtime follow-up
+
+Run the two independent static checks together. Build before unit tests so they see generated reader data, then use the headless shell and two isolated Playwright workers. Check discovery, lint, types and tests. Require a green Verify job. Split the mobile header test by locale to isolate local storage and avoid one timeout spanning 45 page loads. Retain every route, viewport and assertion.

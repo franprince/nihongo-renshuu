@@ -1332,7 +1332,7 @@ describe('ReaderApp Spotify input mode reset', () => {
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('keeps manual mode chosen after a Spotify track loads until the user changes mode or enters another Spotify link', async () => {
+  it('resets manual mode to Auto when loading lyrics, toggling Title/Lyrics, or entering another Spotify link', async () => {
     const otherLink = 'https://open.spotify.com/track/0123456789abcdefghijkl'
     const lyrics = '手放した 花びらが\n音も無く 流れてく'
     fetchSpotifyInfoSpy.mockImplementation((requested: { url: string }) =>
@@ -1355,12 +1355,11 @@ describe('ReaderApp Spotify input mode reset', () => {
     })
     expect(autoRadio).toHaveAttribute('aria-checked', 'true')
 
-    // User manually overrides mode after track loads.
+    // User manually overrides mode after track loads, then clicks Load lyrics.
     await user.click(englishRadio)
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
     expect(autoRadio).toHaveAttribute('aria-checked', 'false')
 
-    // Loading lyrics and toggling Title/Lyrics preserves the manual mode override.
     tokenizeSpy.mockClear()
     await user.click(screen.getByRole('button', { name: /^Load (?:song )?lyrics$/ }))
     await waitFor(() => {
@@ -1368,16 +1367,38 @@ describe('ReaderApp Spotify input mode reset', () => {
       expect(textarea).toHaveValue(lyrics)
       expect(screen.getByRole('button', { name: 'Show song title' })).toBeInTheDocument()
     })
-    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
-    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
-    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith(lyrics)
+    })
 
+    // User switches to English again, then toggles back to Title — mode resets to Auto.
+    await user.click(englishRadio)
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    tokenizeSpy.mockClear()
     await user.click(screen.getByRole('button', { name: 'Show song title' }))
     expect(textarea).toHaveValue('花鬘')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
+    })
+
+    // User switches to English again, then toggles back to Lyrics — mode resets to Auto.
+    await user.click(englishRadio)
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
-    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
+    tokenizeSpy.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Show song lyrics' }))
+    expect(textarea).toHaveValue(lyrics)
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith(lyrics)
+    })
 
     // Entering another valid Spotify link resets mode back to Auto and analyzes the new Japanese title.
+    await user.click(englishRadio)
     fireEvent.change(textarea, { target: { value: otherLink } })
     expect(autoRadio).toHaveAttribute('aria-checked', 'true')
     expect(englishRadio).toHaveAttribute('aria-checked', 'false')
@@ -1389,18 +1410,22 @@ describe('ReaderApp Spotify input mode reset', () => {
     })
   })
 
-  it('respects explicit ?m= mode parameter provided on initial page load', async () => {
+  it('resets ?m= mode parameter to Auto on initial page load when ?q= is a valid Spotify link', async () => {
     const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
     win.happyDOM?.setURL(`http://localhost/analyzer?q=${encodeURIComponent(link.url)}&m=english`)
     fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
 
     renderReader()
 
+    const autoRadio = screen.getByRole('radio', { name: 'Auto' })
     const englishRadio = screen.getByRole('radio', { name: 'English' })
     await waitFor(() => {
       expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+      expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
     })
-    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    expect(searchEnglishSpy).not.toHaveBeenCalled()
   })
 
   it('keeps reader-memoization.test.tsx on the default test timeout without timeout overrides', () => {
