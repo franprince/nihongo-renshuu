@@ -16,13 +16,10 @@ import {
   DEFAULT_KANJI_OPEN,
   DEFAULT_LANGUAGE_CHOICE,
   isDisplayOptions,
-  isImePicks,
   isLanguageChoice,
-  isReaderHistory,
   READER_STORAGE_KEYS,
   readImePicks,
   readReaderHistory,
-  sanitizeReaderHistory,
 } from '../lib/storage'
 import * as tokenizer from '../lib/tokenizer'
 import {
@@ -95,16 +92,16 @@ describe('reader storage validation', () => {
       expect(readJson(READER_STORAGE_KEYS.ime, DEFAULT_IME, isBoolean)).toBe(DEFAULT_IME)
     }
 
-    // reader-history expects string[] (so "[]" is valid, while "null", "{}", "[1, 2, 3]", malformed JSON are rejected)
+    // reader-history expects valid history entries (so "[]" is valid, while "null", "{}", "[1, 2, 3]", malformed JSON yield DEFAULT_HISTORY)
     for (const raw of ['null', '{}', '[1, 2, 3]', '{"a":"b"}', '{invalid-json', '"text"', '42']) {
       localStorage.setItem(READER_STORAGE_KEYS.history, raw)
-      expect(readJson(READER_STORAGE_KEYS.history, DEFAULT_HISTORY, isReaderHistory)).toEqual(DEFAULT_HISTORY)
+      expect(readReaderHistory()).toEqual(DEFAULT_HISTORY)
     }
 
-    // reader-ime-picks expects plain object with string values (so "{}" is valid, while "null", arrays, non-string values, malformed JSON are rejected)
+    // reader-ime-picks expects plain object with string values (so "{}" is valid, while "null", arrays, non-string values, malformed JSON yield DEFAULT_IME_PICKS)
     for (const raw of ['null', '[]', '["a"]', '{"k":123}', '{"k":null}', '{invalid-json', '"text"', '42']) {
       localStorage.setItem(READER_STORAGE_KEYS.imePicks, raw)
-      expect(readJson(READER_STORAGE_KEYS.imePicks, DEFAULT_IME_PICKS, isImePicks)).toEqual(DEFAULT_IME_PICKS)
+      expect(readImePicks()).toEqual(DEFAULT_IME_PICKS)
     }
   })
 
@@ -146,17 +143,22 @@ describe('list-like reader keys', () => {
     const legacy = JSON.stringify(['日本語', '猫'])
     localStorage.setItem(READER_STORAGE_KEYS.history, legacy)
 
-    expect(isReaderHistory(['日本語', { text: 'home', mode: 'english' }, { text: 'time', mode: 'auto' }])).toBe(true)
-    expect(isReaderHistory([{ text: 'home', mode: 'bogus' }])).toBe(false)
-    expect(sanitizeReaderHistory(['日本語', { text: 'time', mode: 'auto' }, { text: 'home', mode: 'english' }])).toEqual([
+    expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }])
+    // Valid legacy payload is left intact on read (no unnecessary write on mount).
+    expect(localStorage.getItem(READER_STORAGE_KEYS.history)).toBe(legacy)
+
+    localStorage.setItem(
+      READER_STORAGE_KEYS.history,
+      JSON.stringify(['日本語', { text: 'time', mode: 'auto' }, { text: 'home', mode: 'english' }]),
+    )
+    expect(readReaderHistory()).toEqual([
       { text: '日本語' },
       { text: 'time' },
       { text: 'home', mode: 'english' },
     ])
 
-    expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }])
-    // Valid legacy payload is left intact on read (no unnecessary write on mount).
-    expect(localStorage.getItem(READER_STORAGE_KEYS.history)).toBe(legacy)
+    localStorage.setItem(READER_STORAGE_KEYS.history, JSON.stringify([{ text: 'home', mode: 'bogus' }]))
+    expect(readReaderHistory()).toEqual([])
 
     const structured = JSON.stringify([{ text: 'home', mode: 'english' }, { text: '猫' }])
     localStorage.setItem(READER_STORAGE_KEYS.history, structured)

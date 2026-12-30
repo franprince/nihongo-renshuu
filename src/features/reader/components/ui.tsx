@@ -159,12 +159,14 @@ export function Card({
 
 /** A pressable chip; its text names what it shows, so it needs no separate label. */
 export function ToggleChip({
+  ref,
   pressed,
   onChange,
   children,
   label,
   title,
 }: {
+  ref?: Ref<HTMLButtonElement>
   pressed: boolean
   onChange: (v: boolean) => void
   children: ReactNode
@@ -173,6 +175,7 @@ export function ToggleChip({
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       aria-pressed={pressed}
       aria-label={label}

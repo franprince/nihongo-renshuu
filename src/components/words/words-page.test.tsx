@@ -16,11 +16,11 @@ import { ThemeProvider } from "@/lib/theme"
 import { SiteHeader } from "@/components/layouts/site-header"
 import { PracticeSettingsTrigger } from "@/components/game/practice-settings-trigger"
 import { ReviewDeckBanner } from "@/components/game/review-deck-banner"
-import { saveReviewItem } from "@/lib/review-deck"
+import { clearReviewDeck, readReviewDeck, saveReviewItem } from "@/lib/review-deck"
 import { practiceKey } from "@/lib/practice-preferences"
 import * as shared from "@/lib/japanese/shared"
 import * as words from "@/lib/japanese/words"
-import { ConsentRequired, wordsetAcquisition } from "@/lib/japanese/wordsets"
+import { ConsentRequired, normalizeLang, wordsetAcquisition } from "@/lib/japanese/wordsets"
 import type { CharacterGroup } from "@/types/japanese"
 import { fixtureManifest } from "@/test/wordset-fixture"
 
@@ -30,13 +30,15 @@ const ui = <StrictMode><AppRouterContext value={router}><SearchParamsContext val
 const clientOnlyUi = <StrictMode><AppRouterContext value={router}><SearchParamsContext value={new URLSearchParams()}><ThemeProvider><I18nProvider initialLang="en"><LiveAnnouncerProvider><WordsPracticeClient /></LiveAnnouncerProvider></I18nProvider></ThemeProvider></SearchParamsContext></AppRouterContext></StrictMode>
 
 describe("Words filter initialization", () => {
-    it("mounts GameCard immediately with server-provided character groups without calling getCharacterGroups", () => {
+    it("mounts GameCard immediately with server-provided character groups without calling getCharacterGroups", async () => {
         const load = spyOn(shared, "getCharacterGroups")
         const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
         const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
         try {
             const { container, unmount } = render(ui)
             expect(load).not.toHaveBeenCalled()
+            expect(getWord).toHaveBeenCalled()
+            expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
             expect(container.querySelector('[aria-busy="true"]')).toBeNull()
             unmount()
         } finally {
@@ -193,12 +195,23 @@ describe("Words load error recovery", () => {
             expect(
                 Array.from(rendered.container.querySelectorAll('[data-live-announcer] [role="status"]')).map((el) => el.textContent),
             ).toContain("Loading...")
+            const loadingCard = rendered.container.querySelector('[data-practice-status="loading"]') as HTMLElement
+            expect(loadingCard).not.toBeNull()
+            expect(loadingCard).toHaveClass("ink-card")
+            expect(loadingCard).toHaveAttribute("aria-busy", "true")
+            expect(screen.getByText("Loading...", { selector: "p" })).toHaveClass("motion-safe:animate-pulse")
 
             await act(async () => {
                 rejectGroups?.(new Error("groups failed"))
             })
 
             const retryButton = await screen.findByRole("button", { name: "Try again" })
+            const errorCard = rendered.container.querySelector('[data-practice-status="error"]') as HTMLElement
+            expect(errorCard).not.toBeNull()
+            expect(errorCard).toHaveClass("ink-card")
+            expect(errorCard).not.toHaveAttribute("aria-busy")
+            expect(retryButton).toHaveAttribute("data-slot", "button")
+            expect(retryButton).toHaveClass("min-h-11")
             expect(retryButton.closest('[role="alert"]')).toBeNull()
             expect(inlineLive()).toHaveLength(0)
             expect(
@@ -304,11 +317,212 @@ describe("Words mode-aware subtitle", () => {
         expect(getWordsSubtitleKey("both", "characters")).toBe("tipTyping")
         expect(getWordsSubtitleKey("custom", "words")).toBe("tip")
         expect(getWordsSubtitleKey("custom", "characters")).toBe("tip")
-        expect(getWordsSubtitleKey("hiragana", "guess", true)).toBe("tipReviewGuess")
-        expect(getWordsSubtitleKey("custom", "guess", true)).toBe("tipReviewGuess")
-        expect(getWordsSubtitleKey("hiragana", "words", true)).toBe("tipReviewTyping")
-        expect(getWordsSubtitleKey("hiragana", "characters", true)).toBe("tipReviewTyping")
-        expect(getWordsSubtitleKey("custom", "words", true)).toBe("tipReviewTyping")
+        expect(getWordsSubtitleKey("hiragana", "guess", "mistakes")).toBe("tipGuess")
+        expect(getWordsSubtitleKey("hiragana", "words", "mistakes")).toBe("tipTyping")
+        expect(getWordsSubtitleKey("hiragana", "characters", "mistakes")).toBe("tipTyping")
+        expect(getWordsSubtitleKey("custom", "words", "mistakes")).toBe("tip")
+        expect(getWordsSubtitleKey("hiragana", "guess", "deck")).toBe("tipReviewGuess")
+        expect(getWordsSubtitleKey("custom", "guess", "deck")).toBe("tipReviewGuess")
+        expect(getWordsSubtitleKey("hiragana", "words", "deck")).toBe("tipReviewTyping")
+        expect(getWordsSubtitleKey("hiragana", "characters", "deck")).toBe("tipReviewTyping")
+        expect(getWordsSubtitleKey("custom", "words", "deck")).toBe("tipReviewTyping")
+    })
+
+    it("keeps Random Characters header, hides ReviewDeckBanner, and omits vocabulary actions during mistake review", async () => {
+        localStorage.clear()
+        localStorage.setItem(practiceKey("words"), JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "characters",
+            playMode: "session",
+            targetCount: 1,
+            filter: null,
+        }))
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getChar = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "こりぴょ", romaji: "koripyo", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("こりぴょ")
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "wrong" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+
+            await waitFor(() => expect(screen.getByRole("button", { name: en.viewSummary })).toBeTruthy())
+            fireEvent.click(screen.getByRole("button", { name: en.viewSummary }))
+
+            fireEvent.click(await screen.findByRole("button", { name: en["practice.review"] }))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("こりぴょ")
+            expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+            expect(screen.queryByText(en["reviewDeck.reviewingBanner"])).toBeNull()
+            expect(screen.getByText(`${en.hiraganaLabel} · ${en.modeCharacters}`)).toBeTruthy()
+            expect(screen.queryByText(`${en["reviewDeck.homeTitle"]} · ${en.modeWords}`)).toBeNull()
+            expect(screen.getByText(en.tipTyping)).toBeTruthy()
+            expect(screen.queryByText(en.tipReviewTyping)).toBeNull()
+            expect(screen.getByTestId("session-progress").textContent).toContain(en["practice.reviewing"])
+
+            // Answer the card during mistake review: vocabulary actions must remain hidden
+            const reviewInput = screen.getByRole("textbox")
+            fireEvent.change(reviewInput, { target: { value: "koripyo" } })
+            fireEvent.keyDown(reviewInput, { key: "Enter" })
+
+            await waitFor(() => expect(screen.getByRole("button", { name: en.viewSummary })).toBeTruthy())
+            expect(screen.queryByRole("button", { name: en["reviewDeck.saveToReview"] })).toBeNull()
+            expect(screen.queryByRole("link", { name: en["studyBridge.inspectInAnalyzer"] })).toBeNull()
+            expect(readReviewDeck("words")).toEqual([])
+        } finally {
+            unmount?.()
+            load.mockRestore(); getChar.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("keeps Words mode header and hides ReviewDeckBanner during Words mistake review with an empty deck while keeping vocabulary actions", async () => {
+        localStorage.clear()
+        localStorage.setItem(practiceKey("words"), JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "words",
+            playMode: "session",
+            targetCount: 1,
+            filter: null,
+        }))
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({
+            kana: "ねこ",
+            romaji: "neko",
+            type: "hiragana",
+            groups: [],
+            meaning: "cat",
+            kanji: "猫",
+        })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams()}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("ねこ")
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "wrong" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+
+            await waitFor(() => expect(screen.getByRole("button", { name: en.viewSummary })).toBeTruthy())
+            // Clear persisted deck so the deck is empty when entering mistake review
+            await act(async () => {
+                clearReviewDeck("words")
+            })
+
+            fireEvent.click(screen.getByRole("button", { name: en.viewSummary }))
+            fireEvent.click(await screen.findByRole("button", { name: en["practice.review"] }))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("ねこ")
+            expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+            expect(screen.getByText(`${en.hiraganaLabel} · ${en.modeWords}`)).toBeTruthy()
+            expect(screen.queryByText(`${en["reviewDeck.homeTitle"]} · ${en.modeWords}`)).toBeNull()
+            expect(screen.getByText(en.tipTyping)).toBeTruthy()
+            expect(screen.queryByText(en.tipReviewTyping)).toBeNull()
+            expect(screen.getByTestId("session-progress").textContent).toContain(en["practice.reviewing"])
+
+            // Dictionary words in Words mode keep vocabulary save and analyzer actions
+            const reviewInput = screen.getByRole("textbox")
+            fireEvent.change(reviewInput, { target: { value: "neko" } })
+            fireEvent.keyDown(reviewInput, { key: "Enter" })
+
+            await waitFor(() => expect(screen.getByRole("button", { name: en.viewSummary })).toBeTruthy())
+            expect(screen.getByRole("button", { name: en["reviewDeck.saveToReview"] })).toBeTruthy()
+            expect(screen.getByRole("link", { name: en["studyBridge.inspectInAnalyzer"] })).toBeTruthy()
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
+
+    it("preserves vocabulary actions and conventional readings when retrying missed Review Deck cards in Random Characters mode", async () => {
+        localStorage.clear()
+        localStorage.setItem(practiceKey("words"), JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "characters",
+            playMode: "session",
+            targetCount: 1,
+            filter: null,
+        }))
+        saveReviewItem("words", {
+            word: { kana: "こんにちは", romaji: "konnichiha", type: "hiragana", groups: [], meaning: "hello", kanji: "今日は" },
+            options: null,
+        }, "saved")
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getChar = spyOn(words, "getRandomCharacter").mockResolvedValue({ kana: "とり", romaji: "tori", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("こんにちは")
+
+            // Miss the deck card so the summary offers "Practice missed items"
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "wrong" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+            fireEvent.click(await screen.findByRole("button", { name: en.viewSummary }))
+            fireEvent.click(await screen.findByRole("button", { name: en["practice.review"] }))
+
+            // Retry with conventional reading: accepted as correct and keeps vocabulary actions
+            expect((await screen.findByTestId("question-display")).textContent).toBe("こんにちは")
+            const retryInput = screen.getByRole("textbox")
+            fireEvent.change(retryInput, { target: { value: "konnichiwa" } })
+            fireEvent.keyDown(retryInput, { key: "Enter" })
+
+            await waitFor(() => expect(screen.getByRole("button", { name: en.viewSummary })).toBeTruthy())
+            expect(screen.getByText(en.correct)).toBeTruthy()
+            expect(screen.getByRole("button", { name: en["reviewDeck.removeFromReview"] })).toBeTruthy()
+            expect(screen.getByRole("link", { name: en["studyBridge.inspectInAnalyzer"] })).toBeTruthy()
+            expect(screen.getByRole("link", { name: new RegExp(en["studyBridge.openInJisho"]) })).toBeTruthy()
+        } finally {
+            unmount?.()
+            load.mockRestore(); getChar.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
     })
 
     for (const [lang, locale] of [["en", en], ["es", es], ["ja", ja]] as const) {
@@ -933,6 +1147,11 @@ describe("Words review deck source filtering", () => {
 })
 
 describe("Mobile Save-Data demand gating and mode preservation", () => {
+    const idleWordsetStates = {
+        en: { lang: "en", status: "idle" },
+        es: { lang: "es", status: "idle" },
+    } as const
+
     function mockMobileViewport() {
         const originalMatchMedia = window.matchMedia
         window.matchMedia = (query: string) => ({
@@ -941,7 +1160,13 @@ describe("Mobile Save-Data demand gating and mode preservation", () => {
             addEventListener() {},
             removeEventListener() {},
         }) as unknown as MediaQueryList
-        return () => { window.matchMedia = originalMatchMedia }
+        const stateSpy = spyOn(wordsetAcquisition, "state").mockImplementation(
+            lang => idleWordsetStates[normalizeLang(lang)],
+        )
+        return () => {
+            stateSpy.mockRestore()
+            window.matchMedia = originalMatchMedia
+        }
     }
 
     it("renders /words?review=1 directly on mobile Save-Data without opening MobileWordsetModal and resumes prompt on exit", async () => {
