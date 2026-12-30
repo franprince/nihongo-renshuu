@@ -723,4 +723,77 @@ describe('recent history pills and persistence guards', () => {
       globalThis.setTimeout = originalSetTimeout
     }
   })
+
+  it('does not persist a new query using a stale previous result while the second analysis is pending, then persists once it completes', async () => {
+    const deps = mockReaderDependencies()
+    let resolveSecondAnalysis: ((tokens: never[]) => void) | undefined
+    const makeToken = (source: string) =>
+      ({
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: source,
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: source,
+        reading: source,
+        pronunciation: source,
+      }) as never
+
+    deps.tokenize.mockImplementation((source: string) => {
+      if (source === '図書館') {
+        return new Promise((resolve) => {
+          resolveSecondAnalysis = resolve
+        })
+      }
+      return Promise.resolve([makeToken(source)])
+    })
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+
+      // 1. Complete a valid first query and confirm it is saved to history.
+      fireEvent.change(textarea, { target: { value: '猫' } })
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: '猫' }])
+      })
+
+      // 2. Change text to a new query whose analysis remains pending.
+      fireEvent.change(textarea, { target: { value: '図書館' } })
+
+      // Even before the 280ms analysis debounce sets busy=true, the stale '猫' result must not persist '図書館'.
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([{ text: '猫' }])
+
+      // Once the second analysis is actively in flight (pending), '図書館' must still not be persisted.
+      await waitFor(() => {
+        expect(deps.tokenize).toHaveBeenCalledWith('図書館')
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([{ text: '猫' }])
+
+      // 3. Complete the second analysis with a valid result and confirm '図書館' is now persisted.
+      expect(resolveSecondAnalysis).toBeDefined()
+      resolveSecondAnalysis?.([makeToken('図書館')])
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: '図書館' }, { text: '猫' }])
+      })
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+    }
+  })
 })
