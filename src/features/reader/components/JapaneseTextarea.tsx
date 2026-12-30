@@ -272,7 +272,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       }
     } else if (
       !isPaste &&
-      native.inputType === 'deleteContentBackward' &&
+      (native.inputType === 'deleteContentBackward' || native.inputType === 'deleteContentForward') &&
       !native.isComposing &&
       el.selectionStart === el.selectionEnd
     ) {
@@ -280,7 +280,19 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       const activeIndex = prev ? prev.ranges.findIndex((r) => !r.commit) : -1
       const active = activeIndex >= 0 ? prev!.ranges[activeIndex] : undefined
       const removed = value.length - el.value.length
-      if (prev && active && removed > 0 && prev.caret === active.end && el.selectionEnd === active.end - removed) {
+      const deleteStart = el.selectionEnd
+      const deleteEnd = deleteStart + removed
+      const isPureDelete =
+        removed > 0 && el.value === value.slice(0, deleteStart) + value.slice(deleteEnd)
+      if (
+        prev &&
+        native.inputType === 'deleteContentBackward' &&
+        active &&
+        isPureDelete &&
+        prev.caret === active.end &&
+        deleteStart === active.end - removed &&
+        deleteStart >= active.start
+      ) {
         const end = active.end - removed
         const ranges: PreloadedImeSegment[] = []
         for (let i = 0; i < prev.ranges.length; i++) {
@@ -296,18 +308,21 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
           }
         }
         preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: end } : undefined
-      } else if (
-        prev &&
-        activeIndex === -1 &&
-        removed > 0 &&
-        el.selectionEnd === prev.caret - removed &&
-        !prev.ranges.some((r) => r.start < el.selectionEnd + removed && r.end > el.selectionEnd)
-      ) {
-        const deleteEnd = el.selectionEnd + removed
-        const ranges = prev.ranges.map((r) =>
-          r.start >= deleteEnd ? { ...r, start: r.start - removed, end: r.end - removed } : r,
-        )
-        preloadedRangeRef.current = { ranges, caret: el.selectionEnd }
+      } else if (prev && isPureDelete) {
+        const ranges: PreloadedImeSegment[] = []
+        for (const r of prev.ranges) {
+          if (r.start < deleteEnd && r.end > deleteStart) continue
+          const shifted =
+            r.start >= deleteEnd
+              ? { ...r, start: r.start - removed, end: r.end - removed }
+              : r
+          ranges.push(
+            shifted.commit
+              ? shifted
+              : { start: shifted.start, end: shifted.end, commit: 'cancel' },
+          )
+        }
+        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: deleteStart } : undefined
       } else {
         preloadedRangeRef.current = undefined
       }
