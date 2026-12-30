@@ -35,7 +35,7 @@ const MAX_PICKS = 500
 type Range = { start: number; end: number }
 type Conversion = { start: number; phrases: (Phrase & { chosen: number })[]; active: number }
 
-export type PreloadedImeSegment = { start: number; end: number; commit?: 'enter' | 'escape' }
+export type PreloadedImeSegment = { start: number; end: number; commit?: 'enter' | 'cancel' }
 export type PreloadedImeRange = { ranges: PreloadedImeSegment[]; caret: number }
 export type JapaneseTextareaImeAria = { hasListbox: boolean; activeDescendant?: string }
 export interface JapaneseTextareaImeController {
@@ -137,13 +137,19 @@ export function JapaneseTextareaIme({
     if (!preloaded) return
     const { value: currentValue, update: currentUpdate } = latestRef.current
     const el = textareaRef.current
+    const lastRange = preloaded.ranges[preloaded.ranges.length - 1]
+    const caretAt = el?.selectionStart ?? -1
+    const caretMatches =
+      !!el &&
+      el.selectionStart === el.selectionEnd &&
+      (caretAt === preloaded.caret ||
+        (!!lastRange?.commit && caretAt >= lastRange.end && caretAt <= currentValue.length))
     if (
       !el ||
       preloaded.ranges.length === 0 ||
       preloaded.caret < 0 ||
       preloaded.caret > currentValue.length ||
-      el.selectionStart !== preloaded.caret ||
-      el.selectionEnd !== preloaded.caret
+      !caretMatches
     ) {
       return
     }
@@ -178,7 +184,7 @@ export function JapaneseTextareaIme({
         offset += kana.length - (end - start)
         nextPending = undefined
         nextComposition = undefined
-      } else if (range.commit === 'escape') {
+      } else if (range.commit === 'cancel') {
         workingValue = next.value
         offset += next.caret - end
         nextPending = undefined
@@ -193,7 +199,7 @@ export function JapaneseTextareaIme({
     pending.current = nextPending
     setComposition(nextComposition)
     if (workingValue !== currentValue) {
-      currentUpdate(workingValue, preloaded.caret + offset)
+      currentUpdate(workingValue, caretAt + offset)
     }
   }, [preloadedRangeRef, textareaRef])
 
