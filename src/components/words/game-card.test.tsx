@@ -72,9 +72,13 @@ describe("Words GameCard", () => {
 
     const analyzerLink = screen.getByRole("link", { name: /Inspect in Analyzer/i })
     expect(analyzerLink.getAttribute("href")).toBe("/analyzer?q=%E6%84%9B&from=words&kanji=%E6%84%9B")
+    expect(analyzerLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(analyzerLink).not.toHaveClass("h-8")
     const jishoLink = screen.getByRole("link", { name: /Jisho/i })
     expect(jishoLink.getAttribute("href")).toBe("https://jisho.org/search/%E6%84%9B")
     expect(jishoLink.getAttribute("target")).toBe("_blank")
+    expect(jishoLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(jishoLink).not.toHaveClass("h-8")
   })
 
   it("invokes onQuestionCorrect when a reviewed word is answered correctly", async () => {
@@ -329,6 +333,61 @@ describe("Words GameCard", () => {
   for (const gameType of ["characters", "guess"] as const) {
     it(`renders Remove from review and Inspect in Analyzer for Review Deck prompts in ${gameType} mode`, async () => {
       saveReviewItem("words", reviewQuestion, "saved")
+      const distractors: JapaneseWord[] = [
+        { kana: "かきく", romaji: "kakiku", type: "hiragana", groups: ["k"] },
+        { kana: "さしす", romaji: "sashisu", type: "hiragana", groups: ["s"] },
+      ]
+      let distractorIndex = 0
+      const getWord = spyOn(words, "getRandomWord").mockImplementation(
+        async () => distractors[distractorIndex++ % distractors.length]!,
+      )
+
+      try {
+        const { container } = render(
+          <I18nProvider initialLang="en">
+            <LiveAnnouncerProvider>
+              <GameCard
+                mode="hiragana"
+                gameType={gameType}
+                filter={defaultFilter}
+                sessionId={gameType === "characters" ? 14 : 15}
+                onSessionEvent={mock()}
+                reviewQuestions={[reviewQuestion]}
+                reviewSource="deck"
+              />
+            </LiveAnnouncerProvider>
+          </I18nProvider>
+        )
+
+        await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("あいう"))
+        if (gameType === "guess") {
+          await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "aiu" }))
+          })
+        } else {
+          fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Check" }))
+          })
+        }
+
+        await waitFor(() => {
+          expect(container.querySelector(".result-sheet")).not.toBeNull()
+        })
+        expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
+        expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
+        expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
+      } finally {
+        getWord.mockRestore()
+      }
+    })
+
+    it(`omits Save to review and Inspect in Analyzer for mistake review prompts in ${gameType} mode`, async () => {
+      const mistakePrompt = {
+        word: { kana: "あいう", romaji: "aiu", type: "hiragana" as const, groups: [] },
+        options: gameType === "guess" ? ["aiu", "ka", "sa"] : null,
+      }
 
       const { container } = render(
         <I18nProvider initialLang="en">
@@ -337,9 +396,10 @@ describe("Words GameCard", () => {
               mode="hiragana"
               gameType={gameType}
               filter={defaultFilter}
-              sessionId={gameType === "characters" ? 14 : 15}
+              sessionId={gameType === "characters" ? 16 : 17}
               onSessionEvent={mock()}
-              reviewQuestions={[reviewQuestion]}
+              reviewQuestions={[mistakePrompt]}
+              reviewSource="mistakes"
             />
           </LiveAnnouncerProvider>
         </I18nProvider>
@@ -361,9 +421,9 @@ describe("Words GameCard", () => {
       await waitFor(() => {
         expect(container.querySelector(".result-sheet")).not.toBeNull()
       })
-      expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
-      expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
-      expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /Save to review/i })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Inspect in Analyzer/i })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Jisho/i })).toBeNull()
     })
   }
 
@@ -503,5 +563,194 @@ describe("Words GameCard", () => {
     const kanjiEl = await screen.findByText("愛")
     expect(kanjiEl).toHaveAttribute("lang", "ja")
     expect(kanjiEl).toHaveClass("font-hand")
+  })
+
+  it("advances immediately on Skip without feedback, clears partial input, records the missed word, and returns focus to the input", async () => {
+    const firstWord: JapaneseWord = {
+      kana: "ねこ",
+      romaji: "neko",
+      type: "hiragana",
+      groups: ["vowels"],
+      meaning: "cat",
+      kanji: "猫",
+    }
+    const secondWord: JapaneseWord = {
+      kana: "いぬ",
+      romaji: "inu",
+      type: "hiragana",
+      groups: ["vowels"],
+      meaning: "dog",
+      kanji: "犬",
+    }
+    const getWord = spyOn(words, "getRandomWord")
+      .mockResolvedValueOnce(firstWord)
+      .mockResolvedValueOnce(secondWord)
+    const onSessionEvent = mock()
+    const onQuestionMissed = mock()
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              gameType="words"
+              filter={defaultFilter}
+              sessionId={22}
+              onSessionEvent={onSessionEvent}
+              onQuestionMissed={onQuestionMissed}
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("ねこ"))
+      const input = screen.getByRole("textbox") as HTMLInputElement
+      fireEvent.change(input, { target: { value: "ne" } })
+      expect(input.value).toBe("ne")
+
+      const skipBtn = screen.getByRole("button", { name: "Skip" })
+      skipBtn.focus()
+      fireEvent.click(skipBtn)
+
+      await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("いぬ"))
+      expect(container.querySelector(".result-sheet")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Next Word" })).toBeNull()
+      const nextInput = screen.getByRole("textbox") as HTMLInputElement
+      expect(nextInput.value).toBe("")
+      expect(nextInput.readOnly).toBe(false)
+      expect(onSessionEvent).toHaveBeenCalledTimes(1)
+      expect(onSessionEvent.mock.calls[0]![0]).toMatchObject({ type: "question-skipped", sessionId: 22 })
+      expect(onQuestionMissed).toHaveBeenCalledTimes(1)
+      expect(onQuestionMissed.mock.calls[0]![0].word).toMatchObject({ kana: "ねこ", romaji: "neko" })
+
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(document.activeElement).toBe(nextInput)
+    } finally {
+      getWord.mockRestore()
+    }
+  })
+
+  it("renders PracticeStatusCard for loading, error, and empty-filter states with aria-busy and motion-safe pulse", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {})
+    let rejectFirst: ((err: Error) => void) | undefined
+    let call = 0
+    const getWord = spyOn(words, "getRandomWord").mockImplementation(() => {
+      call += 1
+      if (call === 1) {
+        return new Promise((_, reject) => {
+          rejectFirst = reject
+        })
+      }
+      return Promise.resolve(null)
+    })
+    const onRequestOpenSettings = mock()
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              gameType="words"
+              filter={defaultFilter}
+              sessionId={23}
+              onSessionEvent={mock()}
+              onRequestOpenSettings={onRequestOpenSettings}
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const loadingCard = container.querySelector('[data-practice-status="loading"]') as HTMLElement
+      expect(loadingCard).not.toBeNull()
+      expect(loadingCard).toHaveClass("ink-card")
+      expect(loadingCard).toHaveAttribute("aria-busy", "true")
+      const loadingLabel = screen.getByText("Loading...", { selector: "p" })
+      expect(loadingLabel).toHaveClass("motion-safe:animate-pulse")
+      expect(loadingLabel.className.split(/\s+/)).not.toContain("animate-pulse")
+
+      await act(async () => {
+        rejectFirst?.(new Error("word fetch failed"))
+      })
+
+      const retryButton = await screen.findByRole("button", { name: "Try again" })
+      const errorCard = container.querySelector('[data-practice-status="error"]') as HTMLElement
+      expect(errorCard).not.toBeNull()
+      expect(errorCard).toHaveClass("ink-card")
+      expect(errorCard).not.toHaveAttribute("aria-busy")
+      expect(retryButton).toHaveAttribute("data-slot", "button")
+      expect(retryButton).toHaveClass("min-h-11")
+
+      await act(async () => {
+        fireEvent.click(retryButton)
+      })
+
+      const settingsButton = await screen.findByRole("button", { name: "Settings" })
+      const emptyCard = container.querySelector('[data-practice-status="empty"]') as HTMLElement
+      expect(emptyCard).not.toBeNull()
+      expect(emptyCard).toHaveClass("ink-card")
+      expect(settingsButton).toHaveAttribute("data-slot", "button")
+      expect(settingsButton).toHaveClass("min-h-11")
+      fireEvent.click(settingsButton)
+      expect(onRequestOpenSettings).toHaveBeenCalledTimes(1)
+    } finally {
+      getWord.mockRestore()
+      consoleError.mockRestore()
+    }
+  })
+
+  it("renders missing guess options inside GameCardContainer using inline PracticeStatusCard without nested .ink-card", async () => {
+    const initialGuessWithoutOptions: InitialWordQuestion = {
+      mode: "hiragana",
+      gameType: "guess",
+      filter: defaultFilter,
+      question: {
+        word: { kana: "あ", romaji: "a", type: "hiragana", groups: ["vowels"] },
+        options: null,
+      },
+    }
+    let charCalls = 0
+    const getChar = spyOn(words, "getRandomCharacter").mockImplementation(async () => {
+      charCalls += 1
+      const chars = [
+        { kana: "い", romaji: "i", type: "hiragana" as const, groups: ["vowels"] },
+        { kana: "う", romaji: "u", type: "hiragana" as const, groups: ["vowels"] },
+        { kana: "え", romaji: "e", type: "hiragana" as const, groups: ["vowels"] },
+      ]
+      return chars[(charCalls - 1) % chars.length]!
+    })
+    try {
+      const { container } = render(
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              gameType="guess"
+              filter={defaultFilter}
+              sessionId={24}
+              onSessionEvent={mock()}
+              deferLoad
+              initialQuestion={initialGuessWithoutOptions}
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      expect(container.querySelectorAll(".ink-card")).toHaveLength(1)
+      const inlineError = container.querySelector('[data-practice-status="error"][data-surface="inline"]') as HTMLElement
+      expect(inlineError).not.toBeNull()
+      expect(inlineError).not.toHaveClass("ink-card")
+      expect(inlineError).toHaveClass("col-span-full", "border")
+
+      const retryButton = screen.getByRole("button", { name: "Try again" })
+      expect(retryButton).toHaveAttribute("data-slot", "button")
+      expect(retryButton).toHaveClass("min-h-11")
+
+      await act(async () => {
+        fireEvent.click(retryButton)
+      })
+      await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
+    } finally {
+      getChar.mockRestore()
+    }
   })
 })

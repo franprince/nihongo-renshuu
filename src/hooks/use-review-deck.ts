@@ -3,13 +3,18 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 import {
   clearReviewDeck,
+  cloneReviewDeckItems,
+  getActiveReviewDeckDispatch,
+  invalidateActiveReviewDeckDispatches,
   parseReviewDeck,
+  readCachedReviewDeck,
   removeReviewItem,
   REVIEW_DECK_EVENT,
   reviewDeckKey,
   reviewItemKey,
   saveReviewItem,
   toggleReviewItem,
+  type ReviewDeckChangeDetail,
   type ReviewDeckItem,
   type ReviewDeckKind,
   type ReviewDeckMutationResult,
@@ -72,10 +77,29 @@ function setDeckStorageError(kind: ReviewDeckKind, error: ReviewDeckStorageError
   emitStoreListeners(store)
 }
 
+function buildStoreSnapshot<Kind extends ReviewDeckKind>(
+  raw: string,
+  items: readonly ReviewDeckItem<Kind>[],
+): DeckSnapshot<Kind> {
+  const keys = new Set(items.map((item) => item.key))
+  const questions = items.map((item) => item.question)
+  return { raw, items, keys, questions, storageError: null }
+}
+
+function isStoreSnapshotFresh<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return window.localStorage.getItem(store.storageKey) === store.snapshot.raw
+  } catch {
+    return false
+  }
+}
+
 function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): DeckSnapshot<Kind> {
   if (typeof window === "undefined") {
     return emptyDeckSnapshot(store.kind)
   }
+  invalidateActiveReviewDeckDispatches(store.kind)
   let raw: string | null = null
   try {
     raw = window.localStorage.getItem(store.storageKey)
@@ -93,10 +117,8 @@ function syncStoreSnapshot<Kind extends ReviewDeckKind>(store: DeckStore<Kind>):
     store.snapshot = emptyDeckSnapshot(store.kind)
     return store.snapshot
   }
-  const items = parseReviewDeck(store.kind, raw)
-  const keys = new Set(items.map((item) => item.key))
-  const questions = items.map((item) => item.question)
-  store.snapshot = { raw, items, keys, questions, storageError: null }
+  const items = readCachedReviewDeck(store.kind, raw) ?? parseReviewDeck(store.kind, raw)
+  store.snapshot = buildStoreSnapshot(raw, items)
   return store.snapshot
 }
 
@@ -120,8 +142,23 @@ function createDeckStore<Kind extends ReviewDeckKind>(kind: Kind): DeckStore<Kin
       }
     },
     onCustom: (event: Event) => {
-      const detail = (event as CustomEvent<ReviewDeckKind>).detail
-      if (!detail || detail === store.kind) {
+      const active = getActiveReviewDeckDispatch(event)
+      if (active) {
+        if (active.kind !== store.kind) return
+        if (store.snapshot.raw !== active.raw) {
+          const cachedItems = readCachedReviewDeck(store.kind, active.raw)
+          if (cachedItems !== null) {
+            store.snapshot = buildStoreSnapshot(active.raw, cachedItems)
+            emitStoreListeners(store)
+            return
+          }
+        }
+        notifyStoreListeners(store)
+        return
+      }
+
+      const detail = (event as CustomEvent<ReviewDeckKind | ReviewDeckChangeDetail<Kind> | undefined>).detail
+      if (!detail || detail === store.kind || (typeof detail === "object" && detail.kind === store.kind)) {
         notifyStoreListeners(store)
       }
     },
@@ -279,6 +316,22 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
   const removeMissed = useCallback(
     (keyOrQuestion: string | DeckQuestion): ReviewDeckMutationResult => {
       if (!kind) return { items: [], persisted: false }
+      const store = getDeckStore(kind)
+      if (store.attached) {
+        const key = typeof keyOrQuestion === "string" ? keyOrQuestion : reviewItemKey(kind, keyOrQuestion)
+        if (!key) {
+          if (isStoreSnapshotFresh(store)) {
+            return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: false }
+          }
+        } else {
+          const hasMissed =
+            store.snapshot.keys.has(key) &&
+            store.snapshot.items.some((item) => item.key === key && item.source === "missed")
+          if (!hasMissed && isStoreSnapshotFresh(store)) {
+            return { items: cloneReviewDeckItems(kind, store.snapshot.items), persisted: true, wrote: false }
+          }
+        }
+      }
       return applyMutationResult(kind, removeReviewItem(kind, keyOrQuestion, "missed"), false)
     },
     [kind],

@@ -1,45 +1,24 @@
 "use client"
 
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
-import { ChevronDown, X } from "lucide-react"
+import { X } from "lucide-react"
 import { useI18n } from "@/lib/i18n"
 import { Button } from "@/components/ui/button"
 import { LiveRegion } from "@/components/ui/live-region"
+import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
 
-export function PracticeSettingsDialog({ open, onOpenChange, children, onApply, showRestartNotice = false, invalid = false }: {
+export function PracticeSettingsDialog({ open, onOpenChange, children, onApply, showRestartNotice = false, showEarlyCompleteNotice = false, invalid = false }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   children: ReactNode
   onApply: () => void
   showRestartNotice?: boolean
+  showEarlyCompleteNotice?: boolean
   invalid?: boolean
 }) {
   const { t } = useI18n()
   const [returnFocus] = useState(() => typeof document !== "undefined" ? document.activeElement as HTMLElement | null : null)
-  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null)
-  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null)
-  const [hasMoreBelow, setHasMoreBelow] = useState(false)
-
-  const updateScrollCue = useCallback(() => {
-    if (!scrollEl) return
-    const remaining = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight
-    setHasMoreBelow(remaining > 4)
-  }, [scrollEl])
-
-  useEffect(() => {
-    if (!open || !scrollEl) return
-    const frame = requestAnimationFrame(updateScrollCue)
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateScrollCue) : null
-    observer?.observe(scrollEl)
-    if (contentEl) observer?.observe(contentEl)
-    window.addEventListener("resize", updateScrollCue)
-    return () => {
-      cancelAnimationFrame(frame)
-      observer?.disconnect()
-      window.removeEventListener("resize", updateScrollCue)
-    }
-  }, [open, scrollEl, contentEl, updateScrollCue, children])
 
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
     <Dialog.Portal>
@@ -60,29 +39,20 @@ export function PracticeSettingsDialog({ open, onOpenChange, children, onApply, 
             </Button>
           </Dialog.Close>
         </header>
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <div
-            ref={setScrollEl}
-            onScroll={updateScrollCue}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5"
-          >
-            <div ref={setContentEl} className="space-y-6">{children}</div>
-          </div>
-          {hasMoreBelow && (
-            <div
-              aria-hidden="true"
-              data-testid="settings-scroll-cue"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-14 items-end justify-center bg-gradient-to-t from-card via-card/90 to-transparent pb-2"
-            >
-              <span className="flex size-7 items-center justify-center rounded-full border border-border bg-card/95 text-muted-foreground shadow-sm">
-                <ChevronDown className="size-4" />
-              </span>
-            </div>
-          )}
-        </div>
+        <ScrollCueContainer
+          scrollClassName="p-5"
+          contentClassName="space-y-6"
+          data-testid="settings-scroll-cue"
+        >
+          {children}
+        </ScrollCueContainer>
         <footer className="shrink-0 border-t bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <LiveRegion>
-            {showRestartNotice && <p className="mb-3 text-sm text-muted-foreground">{t("practice.restartNotice")}</p>}
+            {showRestartNotice ? (
+              <p className="mb-3 text-sm text-muted-foreground">{t("practice.restartNotice")}</p>
+            ) : showEarlyCompleteNotice ? (
+              <p className="mb-3 text-sm text-muted-foreground">{t("practice.earlyCompleteNotice")}</p>
+            ) : null}
           </LiveRegion>
           <div className="flex gap-3">
             <Button variant="outline" className="min-h-11 flex-1" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>

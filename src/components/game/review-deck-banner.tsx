@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n"
 import { getReviewingBannerKey, type ReviewDeckStorageError, type ReviewItemSource } from "@/lib/review-deck"
 import { ReviewDeckErrorNotice } from "./review-deck-error-notice"
 
-interface ReviewDeckBannerProps {
+export interface ReviewDeckBannerProps {
   count: number
   reviewing: boolean
   reviewSource?: ReviewItemSource
@@ -125,7 +125,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="min-h-9 text-xs font-semibold"
+                  className="min-h-11 text-xs font-semibold sm:min-h-9"
                   onClick={onManage}
                   onPointerEnter={onPreload}
                   onPointerDown={onPreload}
@@ -140,7 +140,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                 variant="outline"
                 size="sm"
                 aria-describedby={confirmingExit ? confirmId : undefined}
-                className="min-h-9 gap-1.5 text-xs"
+                className="min-h-11 gap-1.5 text-xs sm:min-h-9"
                 onClick={exit}
               >
                 <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -151,7 +151,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="min-h-9 text-xs"
+                  className="min-h-11 text-xs sm:min-h-9"
                   onClick={cancelConfirm}
                 >
                   {t("common.cancel")}
@@ -170,7 +170,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="min-h-9 text-xs font-semibold"
+                  className="min-h-11 text-xs font-semibold sm:min-h-9"
                   onClick={onManage}
                   onPointerEnter={onPreload}
                   onPointerDown={onPreload}
@@ -185,7 +185,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                 variant="outline"
                 size="sm"
                 aria-describedby={confirmingStart ? confirmId : undefined}
-                className="min-h-9 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground"
+                className="min-h-11 border-primary bg-primary-soft text-xs font-semibold text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-9"
                 onClick={start}
               >
                 {t(confirmingStart ? "reviewDeck.confirmStartAction" : "reviewDeck.startReview")}
@@ -195,7 +195,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="min-h-9 text-xs"
+                  className="min-h-11 text-xs sm:min-h-9"
                   onClick={cancelConfirm}
                 >
                   {t("common.cancel")}

@@ -4,3 +4,9 @@ export { AnswerSection } from "./answer-section"
 export { ResultDisplay } from "./result-display"
 export { ActionBar } from "./action-bar"
 export { OptionStateIndicator } from "./option-state-indicator"
+export {
+  PracticeStatusCard,
+  type PracticeStatusCardProps,
+  type PracticeStatusSurface,
+  type PracticeStatusVariant,
+} from "./practice-status-card"

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "bun:test"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, mock } from "bun:test"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { I18nProvider } from "@/lib/i18n"
 import { LanguagePicker, targetOf, type LanguageChoice } from "../components/LanguagePicker"
 import { FALLBACK_LANGUAGES, resetLanguageCacheForTests } from "../lib/languages"
@@ -134,5 +135,217 @@ describe("LanguagePicker", () => {
     const options = screen.getAllByRole("option")
     expect(options).toHaveLength(1)
     expect(options[0]!.textContent).toContain("Thai")
+  })
+
+  it("opens up to 8 default supported languages immediately on focus before typing", () => {
+    render(
+      <I18nProvider initialLang="en">
+        <LanguagePicker
+          languages={FALLBACK_LANGUAGES}
+          detected="EN-US"
+          choice={{ mode: "auto" }}
+          onChoice={() => {}}
+        />
+      </I18nProvider>
+    )
+
+    const input = screen.getByRole("combobox", { name: "Other language" })
+    expect(screen.queryByRole("listbox")).toBeNull()
+
+    fireEvent.focus(input)
+    const listbox = screen.getByRole("listbox", { name: "Translation languages" })
+    const options = screen.getAllByRole("option")
+    expect(options).toHaveLength(8)
+    expect(input).toHaveAttribute("aria-expanded", "true")
+    expect(input).toHaveAttribute("aria-controls", listbox.id)
+    expect(input).toHaveAttribute("aria-activedescendant", `${listbox.id}-0`)
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("shows localized muted empty-state messages in English, Spanish, and Japanese when no languages match", async () => {
+    const cases = [
+      { lang: "en" as const, label: "Other language", emptyText: "No matching languages" },
+      { lang: "es" as const, label: "Otro idioma", emptyText: "No se encontraron idiomas" },
+      { lang: "ja" as const, label: "その他の言語", emptyText: "一致する言語がありません" },
+    ]
+
+    for (const { lang, label, emptyText } of cases) {
+      const { container, unmount } = render(
+        <I18nProvider initialLang={lang}>
+          <LiveAnnouncerProvider>
+            <LanguagePicker
+              languages={FALLBACK_LANGUAGES}
+              detected="EN-US"
+              choice={{ mode: "auto" }}
+              onChoice={() => {}}
+            />
+          </LiveAnnouncerProvider>
+        </I18nProvider>
+      )
+
+      const input = await screen.findByRole("combobox", { name: label })
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: "klingon" } })
+
+      const emptyMessage = await screen.findByText(emptyText, { selector: "p" })
+      expect(emptyMessage).toBeInTheDocument()
+      expect(emptyMessage).not.toHaveAttribute("role")
+      expect(emptyMessage).not.toHaveAttribute("aria-live")
+      const inlineStatuses = Array.from(container.querySelectorAll('[role="status"]')).filter(
+        (el) => !el.closest("[data-live-announcer]")
+      )
+      expect(inlineStatuses).toHaveLength(0)
+      await waitFor(() => {
+        const politeSlots = Array.from(
+          document.querySelectorAll('[data-live-announcer] [role="status"]')
+        ).map((slot) => slot.textContent)
+        expect(politeSlots).toEqual([emptyText, ""])
+      })
+      expect(screen.queryByRole("listbox")).toBeNull()
+      expect(input).toHaveAttribute("aria-expanded", "false")
+      expect(input).not.toHaveAttribute("aria-controls")
+      expect(input).not.toHaveAttribute("aria-activedescendant")
+
+      // Editing the query immediately recovers matching results without refocusing.
+      fireEvent.change(input, { target: { value: "espanol" } })
+      expect(screen.queryByText(emptyText, { selector: "p" })).toBeNull()
+      const options = screen.getAllByRole("option")
+      expect(options.length).toBeGreaterThan(0)
+      expect(options[0]!.textContent).toContain("Español")
+
+      unmount()
+    }
+  })
+
+  it("right-aligns the dropdown when near the right viewport edge and left-aligns when wrapped to the left edge", () => {
+    const originalInnerWidth = window.innerWidth
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+      const { unmount } = render(
+        <I18nProvider initialLang="en">
+          <LanguagePicker
+            languages={FALLBACK_LANGUAGES}
+            detected="ES"
+            choice={{ mode: "auto" }}
+            onChoice={() => {}}
+          />
+        </I18nProvider>
+      )
+
+      const input = screen.getByRole("combobox", { name: "Other language" })
+      const wrapper = input.parentElement!
+      wrapper.getBoundingClientRect = () =>
+        ({ left: 176, right: 352, top: 40, bottom: 72, width: 176, height: 32, x: 176, y: 40, toJSON: () => ({}) })
+
+      fireEvent.focus(input)
+      const listbox = screen.getByRole("listbox")
+      expect(listbox.className).toContain("right-0")
+      expect(listbox.className).toContain("max-w-[calc(100vw-2rem)]")
+
+      // Simulate wrapping to the left edge on a 320px viewport.
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 })
+      wrapper.getBoundingClientRect = () =>
+        ({ left: 26, right: 202, top: 80, bottom: 112, width: 176, height: 32, x: 26, y: 80, toJSON: () => ({}) })
+      fireEvent(window, new Event("resize"))
+      expect(screen.getByRole("listbox").className).toContain("left-0")
+
+      unmount()
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalInnerWidth })
+    }
+  })
+
+  it("reopens suggestions cleanly when typing immediately after Enter selection while focused", () => {
+    const state: { choice: LanguageChoice } = { choice: { mode: "auto" } }
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <LanguagePicker
+          languages={FALLBACK_LANGUAGES}
+          detected="EN-US"
+          choice={state.choice}
+          onChoice={(next) => {
+            state.choice = next
+          }}
+        />
+      </I18nProvider>
+    )
+
+    const input = screen.getByRole("combobox", { name: "Other language" }) as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: "espanol" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(state.choice).toEqual({ mode: "custom", lang: "ES" })
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <LanguagePicker
+          languages={FALLBACK_LANGUAGES}
+          detected="EN-US"
+          choice={state.choice}
+          onChoice={(next) => {
+            state.choice = next
+          }}
+        />
+      </I18nProvider>
+    )
+    expect(input.value).toBe("Español")
+
+    // Browser appends the newly typed character to the displayed custom language name while focused.
+    fireEvent.change(input, { target: { value: "Españolf" } })
+    expect(input.value).toBe("f")
+    fireEvent.change(input, { target: { value: "fr" } })
+    expect(screen.getByRole("option", { name: /French/i })).toBeInTheDocument()
+  })
+
+  it("ignores Enter, Arrow navigation, and Escape during IME composition without changing the language or closing the menu", () => {
+    const onChoice = mock()
+    render(
+      <I18nProvider initialLang="ja">
+        <LanguagePicker
+          languages={FALLBACK_LANGUAGES}
+          detected="EN-US"
+          choice={{ mode: "auto" }}
+          onChoice={onChoice}
+        />
+      </I18nProvider>
+    )
+
+    const input = screen.getByRole("combobox", { name: "その他の言語" })
+    fireEvent.focus(input)
+    const options = screen.getAllByRole("option")
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+
+    // Standard IME composition flag on keydown (e.g., confirming Japanese text with Enter).
+    fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true })
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "ArrowUp", isComposing: true })
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    expect(input).toHaveAttribute("aria-expanded", "true")
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true })
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+
+    // Composition lifecycle events and legacy keyCode 229 (WebKit/Safari IME confirmation).
+    fireEvent.compositionStart(input)
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    fireEvent.compositionEnd(input)
+
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+
+    // Once composition has ended, navigation and Enter selection work normally.
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(options[1]).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(onChoice).toHaveBeenCalledWith({ mode: "custom", lang: FALLBACK_LANGUAGES[1]!.code })
+    expect(screen.queryByRole("listbox")).toBeNull()
   })
 })

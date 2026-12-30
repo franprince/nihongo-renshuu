@@ -142,7 +142,7 @@ export const SpeakButton = memo(function SpeakButton({ text, label, showLabel = 
         className={cn(
           "inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground transition",
           available ? "hover:bg-secondary hover:text-foreground" : "cursor-not-allowed opacity-40",
-          showLabel ? "h-8 gap-1.5 px-2.5 text-xs font-medium" : "size-8",
+          showLabel ? "min-h-11 gap-1.5 px-2.5 text-xs font-medium sm:h-8 sm:min-h-8" : "size-11 sm:size-8",
           status === "speaking" && "bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft hover:text-primary-soft-foreground",
           className,
         )}
