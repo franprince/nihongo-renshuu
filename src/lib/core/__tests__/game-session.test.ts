@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { createSession, sessionReducer, type SessionState } from "../game-session"
+import { createSession, pacingChangeCompletesSession, sessionReducer, type SessionState } from "../game-session"
 
 function answer(state: SessionState, questionId: number, correct = true) {
     return sessionReducer(state, { type: "answer-submitted", sessionId: state.sessionId, questionId, correct })
@@ -185,5 +185,32 @@ describe("game session reducer", () => {
         state = answer(answer(state, 1, true), 2, false)
         state = sessionReducer(state, { type: "pacing-updated", targetCount: 2 })
         expect(state).toMatchObject({ answeredCount: 2, targetCount: 2, sessionComplete: true, summaryOpen: true })
+    })
+
+    it("detects when a pacing update completes an active session early without restarting", () => {
+        // Active session mode: lowering target to or below answeredCount completes early
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 5)).toBe(true)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 7)).toBe(true)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, undefined, 5)).toBe(true)
+
+        // Keeping or raising target above answeredCount does not complete early
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 10)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 20)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 50)).toBe(false)
+
+        // Switching to infinite does not complete early
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "infinite", 5)).toBe(false)
+
+        // Paths that restart (reviewing or infinite -> session) do not flag early completion
+        expect(pacingChangeCompletesSession({ reviewing: true, playMode: "session", answeredCount: 7 }, "session", 5)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "infinite", answeredCount: 7 }, "session", 5)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "infinite", answeredCount: 7 }, "infinite", 5)).toBe(false)
+
+        // Zero answers or invalid/omitted target counts never complete early
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 0 }, "session", 5)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", undefined)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 0)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", -1)).toBe(false)
+        expect(pacingChangeCompletesSession({ reviewing: false, playMode: "session", answeredCount: 7 }, "session", 2.5)).toBe(false)
     })
 })

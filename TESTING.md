@@ -141,8 +141,9 @@ installed CLI explicitly to avoid Bun resolving a different `playwright` binary.
 
 ### CI and failure evidence
 
-CI runs typecheck, lint, unit tests and build, installs Chromium, then runs the
-browser suite with one worker. Local runs use two workers and no retries; CI
+CI runs typecheck and lint together, builds once, runs unit tests, installs the Chromium headless shell and runs
+the browser suite with two workers. The production build generates reader data
+for the unit suite and serves the browser suite. Local runs use no retries. CI
 allows two diagnostic retries but still fails if a test is flaky. Use
 `--retries=0` when checking stability. The real mobile payload smoke test has a
 60-second overall timeout to accommodate downloading and storing the large data
