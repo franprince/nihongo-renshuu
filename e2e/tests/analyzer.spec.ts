@@ -377,7 +377,7 @@ test.describe('Text Analyzer', () => {
         expect(mobileLinkBox!.y + mobileLinkBox!.height).toBeLessThanOrEqual(sheetBox!.y + sheetBox!.height)
     })
 
-    test('turns Kana IME off in English and Romaji modes, preserves text, and skips Kuromoji assets on direct English links', async ({ page, context }) => {
+    test('turns Kana IME off in English and Romaji modes, preserves text, and skips Kuromoji assets on direct English links', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 800 })
         await page.goto('/analyzer')
 
@@ -425,24 +425,47 @@ test.describe('Text Analyzer', () => {
         await expect(textarea).toHaveValue('watashi')
 
         // Direct English URL with saved reader-ime=true loads with Kana IME off, 0 storage writes, and 0 Kuromoji dict fetches.
+        const dictRequests: string[] = []
+        page.on('response', (res) => {
+            if (res.url().includes('/reader/dict/')) dictRequests.push(res.url())
+        })
         await page.evaluate(() => localStorage.setItem('reader-ime', 'true'))
-        const directPage = await context.newPage()
-        try {
-            await directPage.setViewportSize({ width: 1280, height: 800 })
-            const dictRequests: string[] = []
-            directPage.on('response', (res) => {
-                if (res.url().includes('/reader/dict/')) dictRequests.push(res.url())
-            })
-            await directPage.goto('/analyzer?q=remember&m=english')
-            await expect(directPage.getByRole('radio', { name: /^English$/i })).toHaveAttribute('aria-checked', 'true')
-            await expect(directPage.getByRole('button', { name: 'Kana IME' })).toHaveAttribute('aria-pressed', 'false')
-            await expect(directPage.getByText('Type romaji for kana, then Space or ↓ for kanji')).toHaveCount(0)
-            await expect(directPage.locator('#main-content').getByText(/remember/i).first()).toBeVisible({ timeout: 30_000 })
-            expect(await directPage.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
-            expect(dictRequests).toEqual([])
-        } finally {
-            await directPage.close()
-        }
+        await page.goto('/analyzer?q=remember&m=english')
+        await expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
+        await expect(imeHint).toHaveCount(0)
+        await expect(page.locator('#main-content').getByText(/remember/i).first()).toBeVisible({ timeout: 30_000 })
+        expect(await page.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
+        expect(dictRequests).toEqual([])
+    })
+
+    test('filters non-dictionary kanji chips and opens kanji inspector for dictionary kanji', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent('人々、一ヶ月、嘘')}`)
+
+        const main = page.locator('#main-content')
+        const chipFor = (char: string) => main.locator(`button[title="Show ${char} in the kanji panel"]`)
+
+        await expect(chipFor('人').first()).toBeVisible({ timeout: 30_000 })
+        await expect(chipFor('一').first()).toBeVisible()
+        await expect(chipFor('月').first()).toBeVisible()
+
+        // Non-dictionary iteration/counter marks and non-Joyo kanji do not render clickable dead-end chips.
+        await expect(chipFor('々')).toHaveCount(0)
+        await expect(chipFor('ヶ')).toHaveCount(0)
+        await expect(chipFor('嘘')).toHaveCount(0)
+
+        // Word breakdown for 嘘 still renders its entry text even without kanji chips.
+        await expect(main.getByText('嘘').first()).toBeVisible()
+
+        // Clicking a valid dictionary kanji chip opens the inspector with details and save action.
+        await chipFor('人').first().click()
+        const inspector = page.locator('aside[aria-label="Kanji"]')
+        await expect(inspector).toBeVisible()
+        await expect(inspector.getByRole('img', { name: /stroke order/i })).toBeVisible()
+        await expect(inspector.getByText('JLPT N5')).toBeVisible()
+        await expect(inspector.getByRole('button', { name: /save to review/i })).toBeVisible()
+        await expect(inspector.getByText('Details are not available for this character.')).toHaveCount(0)
     })
 
     test('opens default language options on focus, shows empty state, and stays inside 320px and 390px viewports in Sentence and Lyrics views', async ({ page }) => {
