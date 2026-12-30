@@ -160,7 +160,18 @@ const MODE_MISMATCH_COPY: Record<
   },
 }
 
-function detectLockedModeMismatch({
+function detectInlineLockedMismatch(
+  mode: Mode,
+  input: string,
+): InlineLockedModeMismatch | undefined {
+  if (!input || mode === 'auto' || mode === 'english') return undefined
+  if (mode === 'japanese') {
+    return hasJapanese(input) ? undefined : 'japanese'
+  }
+  return hasJapanese(input) || !looksLikeRomaji(input) ? 'romaji' : undefined
+}
+
+function detectLockedEnglishMismatch({
   mode,
   input,
   suppressAnalysis,
@@ -170,20 +181,14 @@ function detectLockedModeMismatch({
   input: string
   suppressAnalysis: boolean
   result: Result | undefined
-}): LockedModeMismatch | undefined {
-  if (mode === 'auto' || suppressAnalysis) return undefined
-  if (mode === 'english') {
-    return result?.kind === 'english' &&
+}): boolean {
+  if (mode !== 'english' || suppressAnalysis) return false
+  return Boolean(
+    result?.kind === 'english' &&
       result.query === input &&
       result.words.length === 0 &&
-      detect(result.query) !== 'english'
-      ? 'english'
-      : undefined
-  }
-  if (mode === 'japanese') {
-    return hasJapanese(input) ? undefined : 'japanese'
-  }
-  return hasJapanese(input) || !looksLikeRomaji(input) ? 'romaji' : undefined
+      detect(result.query) !== 'english',
+  )
 }
 
 const EMPTY_LINES: ReadingLine[] = []
@@ -469,8 +474,13 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       setIme(false)
       writeJson(READER_STORAGE_KEYS.ime, false)
     }
+    const trimmed = text.trim()
+    const nextInlineMismatch =
+      trimmed && classifySpotifyInput(trimmed).status === 'none'
+        ? detectInlineLockedMismatch(next, trimmed)
+        : undefined
     const nextResolved = next === 'auto' ? detect(text) : next
-    if (nextResolved !== 'english' && !tokenizerReady) {
+    if (nextInlineMismatch || (nextResolved !== 'english' && !tokenizerReady)) {
       clearAnalysisState()
     }
     if (hasInput) closeKanji()
@@ -534,13 +544,15 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     spotifyInput.status === 'shortened' || spotifyInput.status === 'malformed'
       ? spotifyInput.status
       : undefined
-  // Empty input or a Spotify link (valid or invalid) shows no analysis; derived here rather than reset from an effect.
-  const suppressAnalysis = !input || Boolean(spotifyLink) || Boolean(invalidSpotify)
+  const baseSuppressAnalysis = !input || Boolean(spotifyLink) || Boolean(invalidSpotify)
+  const inlineLockedMismatch = baseSuppressAnalysis ? undefined : detectInlineLockedMismatch(mode, input)
+  // Empty input, a Spotify link (valid or invalid), or an inline locked-mode mismatch shows no analysis; derived here rather than reset from an effect.
+  const suppressAnalysis = baseSuppressAnalysis || Boolean(inlineLockedMismatch)
   const needsKanji = Boolean(linkKanji) || Boolean(kanji)
   const needsCore = ime || !suppressAnalysis
-  const needsTokenizer = ime || (Boolean(input) && !spotifyLink && !invalidSpotify && resolved !== 'english')
+  const needsTokenizer = ime || (!suppressAnalysis && resolved !== 'english')
   // In Auto mode, the tab of the detected input type is tinted.
-  const detected = mode === 'auto' && input && !spotifyLink && !invalidSpotify ? resolved : undefined
+  const detected = mode === 'auto' && !suppressAnalysis ? resolved : undefined
 
   // Load lightweight kanji metadata first when inspecting a kanji or opening a ?kanji= deep link.
   useEffect(() => {
@@ -695,16 +707,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       spotifyRef.current = undefined
       setSpotify(undefined)
     }
+    const nextInlineMismatch =
+      classification.status === 'none' ? detectInlineLockedMismatch(mode, trimmed) : undefined
     const nextResolved = mode === 'auto' ? detect(next) : mode
-    if (nextResolved !== 'english' && !tokenizerReady) {
+    if (nextInlineMismatch || (nextResolved !== 'english' && !tokenizerReady)) {
       clearAnalysisState()
     }
   }, [clearAnalysisState, closeKanji, mode, resetModeToAuto, tokenizerReady])
   const handleChipSelect = useCallback((value: string, targetMode: Mode = 'auto', trigger?: EventTarget | null) => {
     const shouldRestore = hasActiveControlFocus(trigger)
     if (mode !== targetMode) handleModeChange(targetMode)
+    const trimmed = value.trim()
+    const nextInlineMismatch =
+      trimmed && classifySpotifyInput(trimmed).status === 'none'
+        ? detectInlineLockedMismatch(targetMode, trimmed)
+        : undefined
     const nextResolved = targetMode === 'auto' ? detect(value) : targetMode
-    if (nextResolved !== 'english' && !tokenizerReady) {
+    if (nextInlineMismatch || (nextResolved !== 'english' && !tokenizerReady)) {
       clearAnalysisState()
     }
     handleTextChange(value, 'discrete')
@@ -994,10 +1013,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const noMatches = result?.kind === 'english' && result.words.length === 0
   const emptyQueryMode = noMatches ? detect(result.query) : undefined
   const isEnglishEmptyMismatch = noMatches && emptyQueryMode !== 'english'
-  const lockedModeMismatch = detectLockedModeMismatch({ mode, input, suppressAnalysis, result })
-  const lockedEnglishMismatch = lockedModeMismatch === 'english'
-  const inlineLockedMismatch: InlineLockedModeMismatch | undefined =
-    lockedModeMismatch === 'japanese' || lockedModeMismatch === 'romaji' ? lockedModeMismatch : undefined
+  const lockedEnglishMismatch = detectLockedEnglishMismatch({ mode, input, suppressAnalysis, result })
+  const lockedModeMismatch: LockedModeMismatch | undefined =
+    inlineLockedMismatch ?? (lockedEnglishMismatch ? 'english' : undefined)
 
   const canPersistHistory =
     hydratedSynced &&
