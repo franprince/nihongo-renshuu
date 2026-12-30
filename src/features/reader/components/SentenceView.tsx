@@ -1,7 +1,8 @@
 import { ExternalLink, Info, RotateCcw } from 'lucide-react'
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { LangText } from '@/components/ui/lang-text'
 import { useAnnounceStatus } from '@/components/ui/live-region'
+import { scheduleFocusRestore } from '@/lib/a11y/focus'
 import { useReaderI18n as useI18n, type ReaderTranslationKey } from '../i18n'
 import type { Segment } from '../lib/analyze'
 import type { Provider } from '../lib/translate'
@@ -207,6 +208,7 @@ export const TranslationContent = memo(function TranslationContent({
   onRetry?: () => void
 }) {
   const { t } = useI18n()
+  const containerRef = useRef<HTMLDivElement>(null)
 
   useAnnounceStatus(
     translation?.status === 'loading'
@@ -232,7 +234,7 @@ export const TranslationContent = memo(function TranslationContent({
     [infoNotice, text, target],
   )
   return (
-    <div className="min-h-7">
+    <div ref={containerRef} className="min-h-7">
       {translation?.status === 'loading' && (
         <div>
           <Skeleton widths={skeleton} className="py-1" />
@@ -280,7 +282,29 @@ export const TranslationContent = memo(function TranslationContent({
           {translation.retryable !== false && onRetry && (
             <button
               type="button"
-              onClick={onRetry}
+              onClick={(event) => {
+                const hadFocus =
+                  typeof document !== 'undefined' && document.activeElement === event.currentTarget
+                // Some callers (LyricsView) unmount this whole block while retrying, so remember its
+                // ancestors and use the closest one that is still on the page.
+                const candidates: HTMLElement[] = []
+                let ancestor: HTMLElement | null = containerRef.current
+                while (ancestor && ancestor !== document.body) {
+                  candidates.push(ancestor)
+                  ancestor = ancestor.parentElement
+                }
+                onRetry()
+                if (!hadFocus) return
+                scheduleFocusRestore(() => {
+                  const el = candidates.find((candidate) => candidate.isConnected)
+                  if (!el) return null
+                  if (!el.hasAttribute('tabindex')) {
+                    el.setAttribute('tabindex', '-1')
+                    el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
+                  }
+                  return el
+                })
+              }}
               className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-2.5 text-xs font-medium text-foreground transition hover:bg-secondary"
             >
               <RotateCcw className="size-3" aria-hidden="true" />

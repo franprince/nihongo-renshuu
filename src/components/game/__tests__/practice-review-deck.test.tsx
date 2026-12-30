@@ -6,7 +6,7 @@ import { I18nProvider } from "@/lib/i18n"
 import * as kanjiLib from "@/lib/japanese/kanji"
 import { ThemeProvider } from "@/lib/theme"
 import { practiceKey } from "@/lib/practice-preferences"
-import { readReviewDeck, saveReviewItem } from "@/lib/review-deck"
+import { clearReviewDeck, readReviewDeck, saveReviewItem } from "@/lib/review-deck"
 import { mockLocalStorageSetItem } from "@/test-utils/mock-storage"
 import type { KanjiEntry } from "@/types/japanese"
 import { PracticePageShell } from "../practice-page-shell"
@@ -560,9 +560,11 @@ describe("PracticePageShell review deck", () => {
     // Clicking Practice missed items starts a mistake review for only the missed question
     fireEvent.click(screen.getByRole("button", { name: "Practice missed items" }))
     expect(screen.getByTestId("review-chars").textContent).toBe("月")
+    expect(within(screen.getByTestId("review-deck-banner")).queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(within(screen.getByTestId("review-deck-banner")).queryByRole("button", { name: "Back to practice" })).toBeNull()
+    expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed items")
 
     // Complete another deck review in session mode and verify Switch to Infinite saves infinite mode
-    fireEvent.click(within(screen.getByTestId("review-deck-banner")).getByRole("button", { name: "Back to practice" }))
     fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
     fireEvent.click(screen.getByRole("button", { name: "Master first" }))
     fireEvent.click(screen.getByRole("button", { name: "Master second" }))
@@ -715,6 +717,58 @@ describe("PracticePageShell review deck", () => {
         expect(screen.getByText(testCase.config)).toBeTruthy()
         expect(screen.getByText(testCase.subtitle)).toBeTruthy()
       }
+    } finally {
+      loadSpy.mockRestore()
+    }
+  })
+
+  it("keeps Kanji mode header, subtitle, and hides ReviewDeckBanner during in-session mistake review with an empty deck", async () => {
+    const mockKanji: KanjiEntry[] = [
+      { char: "日", reading: "ひ", meaning_en: "sun", jlpt: "jlpt-n5" },
+      { char: "月", reading: "つき", meaning_en: "moon", jlpt: "jlpt-n5" },
+      { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" },
+    ]
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 1, difficulty: "easy" }))
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockResolvedValue(mockKanji)
+
+    try {
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang="en">
+              <LiveAnnouncerProvider>
+                <KanjiPracticeClient />
+              </LiveAnnouncerProvider>
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      // Skip the kanji so it is missed in the 1-question session
+      const skipButton = await screen.findByRole("button", { name: "Skip" })
+      await act(async () => {
+        fireEvent.click(skipButton)
+      })
+
+      // Clear persisted deck before opening summary and starting mistake review so deck is empty
+      await act(async () => {
+        clearReviewDeck("kanji")
+      })
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Practice missed items" }))
+      })
+
+      expect(screen.queryByTestId("review-deck-banner")).toBeNull()
+      expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+      expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
+      expect(screen.getByText("Easy · N5")).toBeTruthy()
+      expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
+      expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed items")
+      expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing deck")
     } finally {
       loadSpy.mockRestore()
     }

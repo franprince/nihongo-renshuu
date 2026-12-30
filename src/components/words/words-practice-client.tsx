@@ -5,7 +5,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation"
 import { GameCard } from "./game-card"
 import { getWordsSubtitleKey } from "./words-subtitle"
-import { Card, CardContent } from "@/components/ui/card"
+import { PracticeStatusCard } from "@/components/game/primitives"
 import { StatsDisplay } from "@/components/game/stats-display"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
 import { LazyReviewDeckManagerDialog } from "@/components/game/lazy-review-deck-manager"
@@ -271,10 +271,11 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           : "bothLabel",
   )
   const typeLabel = t(gameType === "words" ? "modeWords" : gameType === "characters" ? "modeCharacters" : "modeGuess")
-  const configuration = session.reviewing
+  const isDeckReview = session.reviewing && session.reviewSource === "deck"
+  const configuration = isDeckReview
     ? `${t("reviewDeck.homeTitle")} · ${t(gameType === "guess" ? "modeGuess" : "modeWords")}`
     : `${modeLabel} · ${typeLabel}`
-  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, session.reviewing))
+  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, session.reviewSource))
 
   return <GamePageLayout kicker="ローマ字の練習" title={t("wordsLabel")} subtitle={subtitle}
     configuration={configuration} progress={<SessionProgress {...session} />}
@@ -310,17 +311,18 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           tableCharacterLabel={t("tableCharacter")}
           tableErrorsLabel={t("tableErrors")}
         />
-      : groupError ? <div className="space-y-3 rounded-xl border p-5"><p>{t("practice.loadingError")}</p><button className="min-h-11 underline" onClick={() => { setGroupError(false); setAttempt(value => value + 1) }}>{t("practice.retry")}</button></div>
-      : !groupsReady ? (
-        <div className="w-full max-w-none mx-auto" aria-busy="true">
-          <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
-            <CardContent className="py-12 text-center">
-              <p className="text-muted-foreground motion-safe:animate-pulse">{t("loading")}</p>
-            </CardContent>
-          </Card>
-        </div>
+      : groupError ? (
+        <PracticeStatusCard
+          status="error"
+          message={t("practice.loadingError")}
+          actionLabel={t("practice.retry")}
+          onAction={() => { setGroupError(false); setAttempt(value => value + 1) }}
+        />
       )
-      : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} isFinalQuestion={session.isFinalQuestion} awaitingSummary={session.awaitingSummary} onViewSummary={session.openSummary} onRequestOpenSettings={openSettings} disableNext={session.summaryOpen} deferLoad={!searchParamsReady} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
+      : !groupsReady ? (
+        <PracticeStatusCard status="loading" message={t("loading")} />
+      )
+      : <GameCard sessionId={session.sessionId} mode={settings.mode} filter={practiceFilter} onSessionEvent={session.handleSessionEvent} isFinalQuestion={session.isFinalQuestion} awaitingSummary={session.awaitingSummary} onViewSummary={session.openSummary} onRequestOpenSettings={openSettings} disableNext={session.summaryOpen} deferLoad={!searchParamsReady} focusOnMount={focusCardOnMount} suppressFocus={settingsOpen || mobileConfirmOpen || managerOpen} gameType={gameType} initialQuestion={initialQuestion} initialIncorrectChars={incorrectChars} onIncorrectCharsChange={setIncorrectChars} reviewQuestions={session.reviewQuestions} reviewSource={session.reviewSource} onQuestionMissed={session.onQuestionMissed} onQuestionCorrect={session.onQuestionCorrect} />}
     {mobileConfirmOpen && (
       <MobileWordsetModal open={mobileConfirmOpen} title={t("words.downloadTitle")} message={t("words.downloadMessage", { size: wordsetSizeLabel })} progress={downloadProgress} busy={busy} error={downloadError ? t(downloadError) : null} statusMessage={t(persisting ? "words.downloadPersisting" : "words.downloading")} onCancel={() => { pendingWordsSettingsRef.current = null; cancelConfirm() }} onConfirm={confirmWordMode} confirmLabel={t(downloadError ? "words.downloadRetry" : "common.download")} cancelLabel={t("common.cancel")} confirmDisabled={busy} />
     )}
