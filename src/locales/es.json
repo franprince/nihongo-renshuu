@@ -51,6 +51,7 @@
   "wordsLabel": "Práctica de Rōmaji",
   "numbersTitle": "Desafío de Números",
   "numbersSubtitle": "Escribe el número en japonés",
+  "numbersSubtitleKanjiToArabic": "Escribe el número en arábigos",
   "numbersModeArabicToKanji": "123 → 漢",
   "numbersModeKanjiToArabic": "漢 → 123",
   "writeInJapanese": "Escribe en japonés",

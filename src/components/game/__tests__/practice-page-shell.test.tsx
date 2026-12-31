@@ -414,6 +414,96 @@ describe("PracticePageShell", () => {
       triggerSpy.mockRestore()
     }
   })
+
+  it("renders a dynamic subtitleKey and updates it when toggling between arabicToKanji and kanjiToArabic", async () => {
+    render(
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <PracticePageShell<"numbers", number>
+            kind="numbers"
+            kicker="数字の練習"
+            titleKey="numbersTitle"
+            subtitleKey={settings => settings.mode === "kanjiToArabic" ? "numbersSubtitleKanjiToArabic" : "numbersSubtitle"}
+            formatConfiguration={(settings, t) => t(settings.mode === "kanjiToArabic" ? "numbersModeKanjiToArabic" : "numbersModeArabicToKanji")}
+            renderSubjectSettings={(draft, update) => (
+              <div>
+                <button type="button" onClick={() => update({ mode: "arabicToKanji" })}>
+                  Mode arabicToKanji ({draft.mode})
+                </button>
+                <button type="button" onClick={() => update({ mode: "kanjiToArabic" })}>
+                  Mode kanjiToArabic ({draft.mode})
+                </button>
+              </div>
+            )}
+            renderGameCard={(_sessionProps, settings) => <div data-testid="numbers-mode">{settings.mode}</div>}
+          />
+        </I18nProvider>
+      </ThemeProvider>,
+    )
+
+    expect(screen.getByText(en.numbersSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.numbersSubtitleKanjiToArabic)).toBeNull()
+
+    // Switch to kanjiToArabic
+    act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
+    expect(await screen.findByRole("heading", { name: en["practice.subject"] })).toBeTruthy()
+    act(() => screen.getByText("Mode kanjiToArabic (arabicToKanji)").click())
+    act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
+
+    expect(screen.getByTestId("numbers-mode").textContent).toBe("kanjiToArabic")
+    expect(screen.getByText(en.numbersSubtitleKanjiToArabic)).toBeTruthy()
+    expect(screen.queryByText(en.numbersSubtitle)).toBeNull()
+
+    // Switch back to arabicToKanji
+    act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
+    expect(await screen.findByRole("heading", { name: en["practice.subject"] })).toBeTruthy()
+    act(() => screen.getByText("Mode arabicToKanji (kanjiToArabic)").click())
+    act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
+
+    expect(screen.getByTestId("numbers-mode").textContent).toBe("arabicToKanji")
+    expect(screen.getByText(en.numbersSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.numbersSubtitleKanjiToArabic)).toBeNull()
+  })
+
+  it("preserves reviewSubtitleKey precedence during deck review when subtitleKey is dynamic", () => {
+    const sampleKanji: KanjiEntry = {
+      char: "日",
+      meaning_en: "day",
+      meaning_es: "día",
+      reading: "ひ",
+      jlpt: "N5",
+    }
+    saveReviewItem("kanji", sampleKanji, "missed")
+
+    render(
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <PracticePageShell<"kanji", KanjiEntry>
+            kind="kanji"
+            kicker="漢字の練習"
+            titleKey="kanjiTitle"
+            subtitleKey={settings => settings.difficulty === "hard" ? "datesSubtitle" : "kanjiSubtitle"}
+            reviewSubtitleKey="kanjiReviewSubtitle"
+            reviewDeck="kanji"
+            formatConfiguration={settings => settings.difficulty}
+            renderSubjectSettings={() => null}
+            renderGameCard={() => <div data-testid="kanji-card" />}
+          />
+        </I18nProvider>
+      </ThemeProvider>,
+    )
+
+    expect(screen.getByText(en.kanjiSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.kanjiReviewSubtitle)).toBeNull()
+
+    act(() => screen.getByRole("button", { name: en["reviewDeck.startReview"] }).click())
+    expect(screen.getByText(en.kanjiReviewSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.kanjiSubtitle)).toBeNull()
+
+    act(() => screen.getByRole("button", { name: en["reviewDeck.exitReview"] }).click())
+    expect(screen.getByText(en.kanjiSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.kanjiReviewSubtitle)).toBeNull()
+  })
 })
 
 describe("PracticePageShell SSR and hydration", () => {
@@ -516,6 +606,60 @@ describe("PracticePageShell SSR and hydration", () => {
         window.dispatchEvent(new StorageEvent("storage", { key: practiceKey("dates"), newValue: next }))
       })
       expect(container.querySelector('[data-testid="hydrated-card"]')?.getAttribute("data-mode")).toBe("months")
+    } finally {
+      act(() => root?.unmount())
+      container.remove()
+    }
+  })
+
+  it("hydrates dynamic subtitleKey from stored kanjiToArabic preference without hydration errors", async () => {
+    localStorage.setItem(practiceKey("numbers"), JSON.stringify({
+      version: 1,
+      playMode: "infinite",
+      targetCount: 10,
+      difficulty: "easy",
+      mode: "kanjiToArabic",
+    }))
+
+    const numbersShellUi = (
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <PracticePageShell<"numbers", number>
+            kind="numbers"
+            kicker="数字の練習"
+            titleKey="numbersTitle"
+            subtitleKey={settings => settings.mode === "kanjiToArabic" ? "numbersSubtitleKanjiToArabic" : "numbersSubtitle"}
+            formatConfiguration={(settings, t) => t(settings.mode === "kanjiToArabic" ? "numbersModeKanjiToArabic" : "numbersModeArabicToKanji")}
+            renderSubjectSettings={() => null}
+            renderGameCard={(_sessionProps, settings) => <div data-testid="hydrated-numbers-card" data-mode={settings.mode} />}
+          />
+        </I18nProvider>
+      </ThemeProvider>
+    )
+
+    const ssrHtml = renderToString(numbersShellUi)
+    const container = document.createElement("div")
+    container.innerHTML = ssrHtml
+
+    // SSR renders deterministic default mode subtitle regardless of localStorage.
+    expect(container.textContent).toContain(en.numbersSubtitle)
+    expect(container.textContent).not.toContain(en.numbersSubtitleKanjiToArabic)
+
+    document.body.appendChild(container)
+    const errors: unknown[] = []
+    let root!: Root
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, numbersShellUi, {
+          onRecoverableError: (error) => errors.push(error),
+        })
+      })
+
+      await waitFor(() => {
+        expect(container.textContent).toContain(en.numbersSubtitleKanjiToArabic)
+        expect(container.textContent).not.toContain(en.numbersSubtitle)
+      })
+      expect(errors).toEqual([])
     } finally {
       act(() => root?.unmount())
       container.remove()

@@ -51,6 +51,7 @@
   "wordsLabel": "ローマ字練習",
   "numbersTitle": "数字チャレンジ",
   "numbersSubtitle": "数字を日本語で書いてください",
+  "numbersSubtitleKanjiToArabic": "漢数字をアラビア数字で書いてください",
   "numbersModeArabicToKanji": "123 → 漢",
   "numbersModeKanjiToArabic": "漢 → 123",
   "writeInJapanese": "日本語で書く",

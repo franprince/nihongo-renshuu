@@ -26,7 +26,7 @@ export interface PracticePageShellProps<Kind extends PracticeKind, Question> {
   kind: Kind
   kicker: string
   titleKey: TranslationKey
-  subtitleKey: TranslationKey
+  subtitleKey: TranslationKey | ((settings: PracticeSettingsByKind[Kind], reviewing?: boolean) => TranslationKey)
   reviewSubtitleKey?: TranslationKey
   /** Persists misses to this saved review deck and offers to practice it. */
   reviewDeck?: ReviewDeckKindFor<Question>
@@ -97,11 +97,16 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     [renderSubjectSettings, t],
   )
   const isDeckReview = session.reviewing && session.reviewSource === "deck"
+  const activeSubtitleKey = isDeckReview && reviewSubtitleKey
+    ? reviewSubtitleKey
+    : typeof subtitleKey === "function"
+      ? subtitleKey(settings, isDeckReview)
+      : subtitleKey
   const cardSessionProps: PracticeCardSessionProps<Question> = { sessionId: session.sessionId, onSessionEvent: session.handleSessionEvent, isFinalQuestion: session.isFinalQuestion, awaitingSummary: session.awaitingSummary, onViewSummary: session.openSummary, reviewQuestions: session.reviewQuestions, reviewSource: session.reviewSource, onQuestionMissed: session.onQuestionMissed, onQuestionCorrect: session.onQuestionCorrect, disableNext: session.summaryOpen, focusOnMount: focusCardOnMount }
   return <GamePageLayout
     kicker={kicker}
     title={t(titleKey)}
-    subtitle={t(isDeckReview ? (reviewSubtitleKey ?? subtitleKey) : subtitleKey)}
+    subtitle={t(activeSubtitleKey)}
     configuration={formatConfiguration(settings, t, isDeckReview)}
     progress={<SessionProgress {...session} />}
     topbarContent={reviewDeck && <ReviewDeckBanner {...bannerProps} />}
