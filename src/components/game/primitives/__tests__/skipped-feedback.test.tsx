@@ -13,7 +13,6 @@ import { useSessionProgress } from "@/hooks/use-session-progress"
 import type { GameSessionProps } from "@/lib/core/game-session"
 import * as kanjiData from "@/lib/japanese/kanji/data"
 import type { KanjiEntry } from "@/lib/japanese/kanji"
-import type { DateQuestion } from "@/lib/japanese/dates"
 
 afterEach(() => {
   cleanup()
@@ -144,21 +143,21 @@ describe("ResultDisplay & GameCardContainer neutral skipped state", () => {
 
 describe("Final-question skip across Dates, Numbers, and Kanji cards", () => {
   it("Dates: clears partial text, avoids aria-invalid, shows neutral skipped feedback, and focuses View Summary", async () => {
-    const aprilMonth: DateQuestion = {
-      display: "April",
-      displayName: "April",
-      displayNumber: "4",
-      answer: "しがつ",
-      romaji: "shigatsu",
-      kanji: "四月",
-    }
-
     const { container } = render(
       <SingleQuestionSession>
         {(sessionProps) => (
           <DateGameCard
             mode="months"
-            reviewQuestions={[aprilMonth]}
+            reviewQuestions={[
+              {
+                display: "April",
+                displayName: "April",
+                displayNumber: "4",
+                answer: "しがつ",
+                romaji: "shigatsu",
+                kanji: "四月",
+              },
+            ]}
             sessionId={sessionProps.sessionId}
             onSessionEvent={sessionProps.onSessionEvent}
             isFinalQuestion={sessionProps.isFinalQuestion}
