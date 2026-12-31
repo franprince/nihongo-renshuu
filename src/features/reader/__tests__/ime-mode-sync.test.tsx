@@ -111,7 +111,7 @@ afterEach(() => {
 
 describe('Kana IME behavior in English and Romaji modes', () => {
   for (const targetMode of ['English', 'Romaji'] as const) {
-    it(`turns Kana IME off, hides the inline hint, saves off state, and leaves Latin keystrokes unconverted when switching to ${targetMode}`, async () => {
+    it(`suspends Kana IME, hides the inline hint, preserves saved preference, leaves Latin keystrokes unconverted in ${targetMode}, and restores IME in Auto and Japanese modes`, async () => {
       mockReaderDependencies()
       const user = userEvent.setup()
 
@@ -133,7 +133,8 @@ describe('Kana IME behavior in English and Romaji modes', () => {
 
       expect(imeButton).toHaveAttribute('aria-pressed', 'false')
       expect(screen.queryByText(en['reader.ime.instructions'])).toBeNull()
-      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(false)
+      // Saved preference must remain intact instead of being overwritten with false.
+      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
       // Existing text stays intact.
       expect(textarea.value).toBe('ねこ')
 
@@ -141,6 +142,22 @@ describe('Kana IME behavior in English and Romaji modes', () => {
       await user.click(textarea)
       await user.type(textarea, ' cat')
       expect(textarea.value).toBe('ねこ cat')
+
+      // Returning to Japanese mode restores Kana IME automatically.
+      await user.click(screen.getByRole('radio', { name: /^Japanese$/i }))
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText(en['reader.ime.instructions'])).toBeInTheDocument()
+
+      // Suspend again and verify returning to Auto mode also restores Kana IME.
+      await user.click(screen.getByRole('radio', { name: new RegExp(`^${targetMode}$`, 'i') }))
+      expect(imeButton).toHaveAttribute('aria-pressed', 'false')
+
+      await user.click(screen.getByRole('radio', { name: /^Auto$/i }))
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText(en['reader.ime.instructions'])).toBeInTheDocument()
+      await user.click(textarea)
+      await user.type(textarea, 'inu')
+      expect(textarea.value).toBe('ねこ catいぬ')
     })
   }
 
@@ -219,7 +236,7 @@ describe('Kana IME behavior in English and Romaji modes', () => {
     expect(screen.queryByRole('listbox', { name: en['reader.ime.conversions'] })).toBeNull()
   })
 
-  it('keeps Kana IME off across reload after switching to English or Romaji', async () => {
+  it('preserves saved Kana IME preference across reload after switching to English or Romaji, while explicit off toggles persist', async () => {
     mockReaderDependencies()
     const user = userEvent.setup()
 
@@ -229,11 +246,24 @@ describe('Kana IME behavior in English and Romaji modes', () => {
     expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
 
     await user.click(screen.getByRole('radio', { name: /^Romaji$/i }))
-    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(false)
+    expect(screen.getByRole('button', { name: en['reader.ime.label'] })).toHaveAttribute('aria-pressed', 'false')
+    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
 
     first.unmount()
 
-    // Remount on default /analyzer route (simulating reload).
+    // Remount on default /analyzer route (simulating reload) -> saved preference restores IME.
+    const second = renderReader()
+    const secondImeButton = screen.getByRole('button', { name: en['reader.ime.label'] })
+    expect(secondImeButton).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(en['reader.ime.instructions'])).toBeInTheDocument()
+
+    // Explicitly toggling Kana IME off persists false across reload.
+    await user.click(secondImeButton)
+    expect(secondImeButton).toHaveAttribute('aria-pressed', 'false')
+    expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(false)
+
+    second.unmount()
+
     renderReader()
     expect(screen.getByRole('button', { name: en['reader.ime.label'] })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByText(en['reader.ime.instructions'])).toBeNull()
@@ -333,6 +363,31 @@ describe('Kana IME behavior in English and Romaji modes', () => {
       expect(modeRadio).toHaveAttribute('aria-checked', 'true')
       expect(imeButton).toHaveAttribute('aria-pressed', 'false')
 
+      await user.click(imeButton)
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+      expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
+    })
+
+    it(`activates Kana IME and switches to Auto instead of disabling preference when clicking Kana IME while suspended in ${modeName} mode`, async () => {
+      mockReaderDependencies()
+      const user = userEvent.setup()
+
+      renderReader()
+
+      const autoRadio = screen.getByRole('radio', { name: /^Auto$/i })
+      const modeRadio = screen.getByRole('radio', { name: new RegExp(`^${modeName}$`, 'i') })
+      const imeButton = screen.getByRole('button', { name: en['reader.ime.label'] })
+
+      // Turn Kana IME on, then suspend it via English or Romaji mode.
+      await user.click(imeButton)
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+      await user.click(modeRadio)
+      expect(modeRadio).toHaveAttribute('aria-checked', 'true')
+      expect(imeButton).toHaveAttribute('aria-pressed', 'false')
+      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
+
+      // Clicking Kana IME while suspended should switch to Auto and activate IME rather than toggling preference off.
       await user.click(imeButton)
       expect(imeButton).toHaveAttribute('aria-pressed', 'true')
       expect(autoRadio).toHaveAttribute('aria-checked', 'true')
