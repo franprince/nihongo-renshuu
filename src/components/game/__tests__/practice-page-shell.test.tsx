@@ -211,10 +211,14 @@ describe("PracticePageShell", () => {
     act(() => screen.getByText("Answer two").click())
     act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
     act(() => screen.getByRole("button", { name: "5" }).click())
+    expect(screen.getByText(en["practice.earlyCompleteNotice"])).toBeTruthy()
+    expect(screen.queryByText(en["practice.restartNotice"])).toBeNull()
     act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
 
     expect(screen.queryByTestId("card")).toBeNull()
     expect(screen.getByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+    expect(screen.getByText(new RegExp(`6 ${en.sessionCompletedLabel}`))).toBeTruthy()
+    expect(screen.getByTestId("session-progress").textContent).toContain(en["practice.completedProgress"].replace("{count}", "6"))
     expect(stats()).toContain(`${en.score}30`)
     expect(screen.getByText(en["practice.missedCount"].replace("{count}", "3"))).toBeTruthy()
 

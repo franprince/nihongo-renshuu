@@ -165,7 +165,7 @@ export const TranslationLinks = memo(function TranslationLinks({ text, target }:
           rel="noreferrer"
           aria-label={t('reader.translation.openIn', { provider: name! })}
           title={t('reader.translation.openIn', { provider: name! })}
-          className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground sm:h-8 sm:min-h-8 sm:px-2"
         >
           {short}
           <ExternalLink className="size-3" />
@@ -264,7 +264,7 @@ export const TranslationContent = memo(function TranslationContent({
                   rel="noreferrer"
                   aria-label={t("reader.translation.openIn", { provider: name })}
                   title={t("reader.translation.openIn", { provider: name })}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary sm:min-h-8"
                 >
                   <span>{name}</span>
                   <ExternalLink className="size-3 text-muted-foreground" aria-hidden="true" />
@@ -305,7 +305,7 @@ export const TranslationContent = memo(function TranslationContent({
                   return el
                 })
               }}
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-2.5 text-xs font-medium text-foreground transition hover:bg-secondary"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-3 text-xs font-medium text-foreground transition hover:bg-secondary sm:h-7 sm:min-h-7 sm:px-2.5"
             >
               <RotateCcw className="size-3" aria-hidden="true" />
               {t("reader.spotify.retry")}

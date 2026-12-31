@@ -164,8 +164,9 @@ export function useSessionProgress<Question = never>({
         missedCount: review.missedQuestions.length,
         onReview: startReview,
         title: translate("sessionCompleteTitle"),
-        targetLabel: translate("sessionTargetLabel"),
+        targetLabel: translate("sessionCompletedLabel"),
         accuracyLabel: translate("sessionAccuracyLabel"),
+        answeredCount,
         targetCount, accuracy,
         restartLabel: translate(
             review.review?.source === "deck" || defaultPlayMode === "infinite"

@@ -8,6 +8,7 @@ import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
 import * as spotify from '../lib/spotify'
 import * as tokenizer from '../lib/tokenizer'
+import * as translateMod from '../lib/translate'
 
 const REMEMBER_WORD: dictionary.Word = {
   id: 1,
@@ -19,20 +20,25 @@ const REMEMBER_WORD: dictionary.Word = {
 }
 
 let restoreMocks: () => void
+let loadCoreSpy: ReturnType<typeof spyOn>
 let searchEnglishSpy: ReturnType<typeof spyOn>
+let warmUpSpy: ReturnType<typeof spyOn>
 let tokenizeSpy: ReturnType<typeof spyOn>
+let detectLanguagesSpy: ReturnType<typeof spyOn>
+let translateSpy: ReturnType<typeof spyOn>
+let translateLinesSpy: ReturnType<typeof spyOn>
 let fetchSpotifyInfoSpy: ReturnType<typeof spyOn>
 
 beforeEach(() => {
   const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
   win.happyDOM?.setURL('http://localhost/analyzer')
   const replaceState = spyOn(window.history, 'replaceState').mockImplementation(() => {})
-  const core = spyOn(dictionary, 'loadCore').mockResolvedValue({ words: 'test', kanji: 'test' } as never)
+  loadCoreSpy = spyOn(dictionary, 'loadCore').mockResolvedValue({ words: 'test', kanji: 'test' } as never)
   const rest = spyOn(dictionary, 'loadRest').mockResolvedValue(0 as never)
   searchEnglishSpy = spyOn(dictionary, 'searchEnglishAsync').mockImplementation(async (query: string) =>
     query.trim().toLowerCase() === 'to remember' ? [REMEMBER_WORD] : [],
   )
-  const warm = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+  warmUpSpy = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
   tokenizeSpy = spyOn(tokenizer, 'tokenize').mockImplementation(async (source: string) => [
     {
       word_id: 1,
@@ -50,10 +56,19 @@ beforeEach(() => {
       pronunciation: source,
     } as never,
   ])
-  const langs = spyOn(languages, 'detectLanguages').mockResolvedValue({
+  detectLanguagesSpy = spyOn(languages, 'detectLanguages').mockResolvedValue({
     languages: [],
     translationConfigured: false,
     detected: 'en',
+  })
+  translateSpy = spyOn(translateMod, 'translate').mockResolvedValue({
+    text: 'Translated text',
+    provider: 'DeepL',
+  })
+  translateLinesSpy = spyOn(translateMod, 'translateLines').mockResolvedValue({
+    text: 'Translated line 1\nTranslated line 2',
+    provider: 'DeepL',
+    lines: ['Translated line 1', 'Translated line 2'],
   })
   fetchSpotifyInfoSpy = spyOn(spotify, 'fetchSpotifyInfo').mockResolvedValue({
     title: '花鬘',
@@ -62,12 +77,14 @@ beforeEach(() => {
 
   restoreMocks = () => {
     replaceState.mockRestore()
-    core.mockRestore()
+    loadCoreSpy.mockRestore()
     rest.mockRestore()
     searchEnglishSpy.mockRestore()
-    warm.mockRestore()
+    warmUpSpy.mockRestore()
     tokenizeSpy.mockRestore()
-    langs.mockRestore()
+    detectLanguagesSpy.mockRestore()
+    translateSpy.mockRestore()
+    translateLinesSpy.mockRestore()
     fetchSpotifyInfoSpy.mockRestore()
   }
 })
@@ -335,6 +352,406 @@ describe('English lookup empty-state guidance', () => {
       'href',
       `https://www.deepl.com/translator#ja/en/${encodeURIComponent('たべたい')}`,
     )
+  })
+})
+
+describe('Symmetric locked-mode mismatch recovery for Japanese and Romaji modes', () => {
+  it('shows inline recovery banner for English text in locked Japanese mode, suppresses analysis and translation, and re-analyzes on Switch to Auto', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Japanese' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'to remember' } })
+
+    const heading = await screen.findByText('Japanese mode is active')
+    expect(heading.closest('[role="status"]')).toBeNull()
+    expect(heading.closest('[aria-live]')).toBeNull()
+    expect(screen.getByText(/Japanese mode expects Japanese script/, { selector: 'p' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(announced()).toContain('Japanese mode is active')
+    })
+
+    // Wait past analysis debounce (280ms) and verify tokenization, translation, bootstrap, and result cards stay suppressed.
+    await new Promise((r) => setTimeout(r, 350))
+    expect(loadCoreSpy).not.toHaveBeenCalled()
+    expect(warmUpSpy).not.toHaveBeenCalled()
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+
+    const switchButton = screen.getByRole('button', { name: 'Switch to Auto' })
+    expect(switchButton.closest('[role="status"]')).toBeNull()
+    expect(switchButton.closest('[aria-live]')).toBeNull()
+
+    await user.click(switchButton)
+    expect(textarea).toHaveValue('to remember')
+    expect(screen.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(searchEnglishSpy).toHaveBeenCalledWith('to remember')
+      expect(screen.getByText('to remember; to memorize')).toBeInTheDocument()
+      expect(screen.queryByText('Japanese mode is active')).toBeNull()
+    })
+  })
+
+  it('shows inline recovery banner for Romaji input in locked Japanese mode, suppresses analysis and translation, and switches to Auto without clearing text', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'ES', name: 'Spanish' }],
+      translationConfigured: true,
+      detected: 'ES',
+    })
+    const user = userEvent.setup()
+    renderReader('es')
+
+    await user.click(screen.getByRole('radio', { name: 'Japonés' }))
+    const textarea = screen.getByLabelText('Texto para leer')
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
+
+    await screen.findByText('El modo Japonés está activo')
+    await waitFor(() => expect(announced()).toContain('El modo Japonés está activo'))
+
+    await new Promise((r) => setTimeout(r, 350))
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar a Automático' }))
+    expect(textarea).toHaveValue('watashi wa sushi ga tabetai')
+    expect(screen.getByRole('radio', { name: 'Automático' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしがたべたい')
+      expect(translateSpy).toHaveBeenCalledWith('わたしはすしがたべたい', 'ES', expect.anything())
+      expect(screen.queryByText('El modo Japonés está activo')).toBeNull()
+    })
+  })
+
+  it('shows inline recovery banner for English prose in locked Romaji mode, suppresses tokenization and DeepL translation, and re-analyzes in Auto mode', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'to remember' } })
+
+    const heading = await screen.findByText('Romaji mode is active')
+    expect(heading.closest('[role="status"]')).toBeNull()
+    expect(heading.closest('[aria-live]')).toBeNull()
+    expect(screen.getByText(/Romaji mode converts Latin syllables into kana/, { selector: 'p' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(announced()).toContain('Romaji mode is active')
+    })
+
+    // Wait past both the 280ms analysis debounce and 900ms translation debounce to prove neither runs.
+    await new Promise((r) => setTimeout(r, 950))
+    expect(loadCoreSpy).not.toHaveBeenCalled()
+    expect(warmUpSpy).not.toHaveBeenCalled()
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Switch to Auto' }))
+    expect(textarea).toHaveValue('to remember')
+    expect(screen.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(searchEnglishSpy).toHaveBeenCalledWith('to remember')
+      expect(screen.getByText('to remember; to memorize')).toBeInTheDocument()
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    })
+  })
+
+  it('shows localized Japanese mismatch banner for Japanese script in locked Romaji mode and suppresses analysis and translation', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('ja')
+
+    await user.click(screen.getByRole('radio', { name: 'ローマ字' }))
+    const textarea = screen.getByLabelText('解析するテキスト')
+    fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+
+    await screen.findByText('ローマ字モードが選択されています')
+    await waitFor(() => expect(announced()).toContain('ローマ字モードが選択されています'))
+
+    await new Promise((r) => setTimeout(r, 350))
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '自動モードに切り替え' }))
+    expect(textarea).toHaveValue('私は本を読みます')
+    expect(screen.getByRole('radio', { name: '自動' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('私は本を読みます')
+      expect(translateSpy).toHaveBeenCalledWith('私は本を読みます', 'EN-US', expect.anything())
+      expect(screen.queryByText('ローマ字モードが選択されています')).toBeNull()
+    })
+  })
+
+  it('clears prior results and aborts in-flight translation when switching from valid analysis into a mismatched locked mode', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    let capturedSignal: AbortSignal | undefined
+    let resolveInFlightTranslation: ((value: translateMod.Translated) => void) | undefined
+    translateSpy.mockImplementationOnce(
+      (_text: string, _target: string, signal?: AbortSignal) =>
+        new Promise<translateMod.Translated>((resolve) => {
+          capturedSignal = signal
+          resolveInFlightTranslation = resolve
+        }),
+    )
+
+    const user = userEvent.setup()
+    renderReader('en')
+
+    // Start with a valid Japanese analysis via discrete mode switch after typing.
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+    await user.click(screen.getByRole('radio', { name: /^Japanese/ }))
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('私は本を読みます')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(translateSpy).toHaveBeenCalledTimes(1)
+    })
+    expect(capturedSignal?.aborted).toBe(false)
+
+    tokenizeSpy.mockClear()
+    translateSpy.mockClear()
+    translateLinesSpy.mockClear()
+
+    // Switch into locked Romaji mode: prior cards disappear immediately and in-flight translation aborts.
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+
+    expect(screen.getByText('Romaji mode is active')).toBeInTheDocument()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+    expect(capturedSignal?.aborted).toBe(true)
+
+    // Resolving the aborted translation must not populate stale state.
+    resolveInFlightTranslation?.({ text: 'Stale late translation', provider: 'DeepL' })
+    await new Promise((r) => setTimeout(r, 350))
+    expect(screen.queryByText('Stale late translation')).toBeNull()
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+
+    // Recover via Switch to Auto: keeps input and re-runs analysis and translation cleanly.
+    await user.click(screen.getByRole('button', { name: 'Switch to Auto' }))
+    expect(textarea).toHaveValue('私は本を読みます')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('私は本を読みます')
+      expect(translateSpy).toHaveBeenCalledWith('私は本を読みます', 'EN-US', expect.anything())
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    })
+  })
+
+  it('clears prior Romaji results immediately when switching to locked Japanese mode', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしがたべたい')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+
+    tokenizeSpy.mockClear()
+    translateSpy.mockClear()
+
+    await user.click(screen.getByRole('radio', { name: 'Japanese' }))
+    expect(screen.getByText('Japanese mode is active')).toBeInTheDocument()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+
+    await new Promise((r) => setTimeout(r, 350))
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+  })
+
+  it('does not show a mismatch banner when input matches locked Japanese or Romaji mode', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    const textarea = screen.getByLabelText('Text to read')
+
+    await user.click(screen.getByRole('radio', { name: 'Japanese' }))
+    fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+    expect(screen.queryByText('Japanese mode is active')).toBeNull()
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi ga tabetai' } })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+  })
+
+  it('analyzes valid Hepburn romaji like matcha in locked Romaji mode without showing a mismatch banner', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'matcha' } })
+
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalled()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+  })
+
+  it('analyzes Romaji sentences containing digits or foreign names in locked Romaji mode without suppression', async () => {
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+
+    fireEvent.change(textarea, { target: { value: 'watashi wa 3 ji ni ikimasu' } })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしは3じにいきます')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+
+    tokenizeSpy.mockClear()
+    fireEvent.change(textarea, { target: { value: 'Alice wa gakusei desu' } })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalled()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+    expect(screen.queryByText('Romaji mode is active')).toBeNull()
+  })
+
+  it('preserves existing result cards during partial consonant typing in locked Romaji mode while still suppressing clear English', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi' } })
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすし')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    })
+
+    // Mid-word trailing consonants while typing must not clear existing cards or flash the mismatch banner.
+    for (const partial of ['watashi wa sush', 'watashi wa sushi o t', 'watashi wa sushi o tabem']) {
+      fireEvent.change(textarea, { target: { value: partial } })
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    }
+
+    fireEvent.change(textarea, { target: { value: 'watashi wa sushi o tabemasu' } })
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしをたべます')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+
+    // Clear English prose must still be suppressed and clear cards in locked Romaji mode.
+    tokenizeSpy.mockClear()
+    translateSpy.mockClear()
+    translateLinesSpy.mockClear()
+    fireEvent.change(textarea, { target: { value: 'I love you' } })
+    expect(screen.getByText('Romaji mode is active')).toBeInTheDocument()
+    expect(document.getElementById('reader-words')).toBeNull()
+    expect(document.getElementById('word-0')).toBeNull()
+
+    await new Promise((r) => setTimeout(r, 350))
+    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(translateSpy).not.toHaveBeenCalled()
+    expect(translateLinesSpy).not.toHaveBeenCalled()
+  })
+
+  it('preserves cards when typing standalone partial romaji words like sus and sush while still suppressing English phrases like my dog and good book', async () => {
+    detectLanguagesSpy.mockResolvedValue({
+      languages: [{ code: 'EN-US', name: 'English' }],
+      translationConfigured: true,
+      detected: 'EN-US',
+    })
+    const user = userEvent.setup()
+    renderReader('en')
+
+    await user.click(screen.getByRole('radio', { name: 'Romaji' }))
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: 'su' } })
+
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('す')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    })
+
+    // Standalone partial words ("sus", "sush") must keep existing result cards without showing the mismatch banner.
+    for (const partial of ['sus', 'sush']) {
+      fireEvent.change(textarea, { target: { value: partial } })
+      expect(screen.queryByText('Romaji mode is active')).toBeNull()
+      expect(document.getElementById('reader-words')).not.toBeNull()
+      expect(document.getElementById('word-0')).not.toBeNull()
+    }
+
+    fireEvent.change(textarea, { target: { value: 'sushi' } })
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('すし')
+      expect(document.getElementById('reader-words')).not.toBeNull()
+    })
+
+    // Short English phrases whose final word ends in a valid romaji onset ("dog" -> do+g, "book" -> bo+o+k)
+    // must not treat the partial word as positive romaji evidence and must stay suppressed.
+    for (const englishPhrase of ['my dog', 'good book']) {
+      tokenizeSpy.mockClear()
+      translateSpy.mockClear()
+      translateLinesSpy.mockClear()
+      fireEvent.change(textarea, { target: { value: englishPhrase } })
+      expect(screen.getByText('Romaji mode is active')).toBeInTheDocument()
+      expect(document.getElementById('reader-words')).toBeNull()
+      expect(document.getElementById('word-0')).toBeNull()
+
+      await new Promise((r) => setTimeout(r, 350))
+      expect(tokenizeSpy).not.toHaveBeenCalled()
+      expect(translateSpy).not.toHaveBeenCalled()
+      expect(translateLinesSpy).not.toHaveBeenCalled()
+    }
   })
 })
 

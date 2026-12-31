@@ -157,6 +157,43 @@ describe("useSessionProgress pacing updates", () => {
         act(() => result.current.handleSessionEvent({ type: "answer-submitted", sessionId, questionId: 1, correct: true }))
         expect(result.current).toMatchObject({ sessionId, answeredCount: 3, score: 3 })
     })
+
+    it("reports answeredCount and sessionCompletedLabel in sessionSummaryProps after shortening targetCount below answeredCount", () => {
+        const { result } = renderSession(10)
+        for (let i = 0; i < 5; i++) answer(result, true, `ok-${i}`)
+        answer(result, false, "missed-1")
+        answer(result, false, "missed-2")
+
+        expect(result.current).toMatchObject({ answeredCount: 7, correctCount: 5, targetCount: 10, sessionComplete: false, summaryOpen: false })
+
+        act(() => result.current.updatePacing("session", 5))
+        expect(result.current).toMatchObject({
+            answeredCount: 7,
+            correctCount: 5,
+            targetCount: 5,
+            accuracy: 71,
+            sessionComplete: true,
+            summaryOpen: true,
+        })
+        expect(result.current.sessionSummaryProps).toMatchObject({
+            answeredCount: 7,
+            targetCount: 5,
+            targetLabel: "sessionCompletedLabel",
+            accuracy: 71,
+            missedCount: 2,
+        })
+
+        // Restarting uses the saved 5-question preference
+        act(() => result.current.resetSession("session", 5))
+        expect(result.current).toMatchObject({
+            answeredCount: 0,
+            correctCount: 0,
+            targetCount: 5,
+            sessionComplete: false,
+            summaryOpen: false,
+            remainingQuestions: 5,
+        })
+    })
 })
 
 describe("useSessionProgress syncDeckReview", () => {
