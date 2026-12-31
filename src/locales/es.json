@@ -316,5 +316,13 @@
   "kanaGroups.lookAlikes": "Grupos similares",
   "kanaGroups.extended": "Dígrafos extendidos",
   "kanaGroups.lookAlikeLabel": "Grupo similar",
-  "kanaGroups.count": "{count} caracteres"
+  "kanaGroups.count": "{count} caracteres",
+  "pageTitle.home": "Nihongo Renshū | 日本語 練習 — Cuaderno de práctica de japonés",
+  "pageTitle.words": "Práctica de Rōmaji",
+  "pageTitle.kanji": "Desafío Kanji",
+  "pageTitle.numbers": "Desafío de Números",
+  "pageTitle.dates": "Desafío de Fechas",
+  "pageTitle.analyzer": "Analizador de textos",
+  "pageTitle.error": "Algo salió mal",
+  "pageTitle.notFound": "Página no encontrada"
 }

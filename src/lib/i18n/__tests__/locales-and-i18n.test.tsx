@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { act, render, screen, waitFor } from "@testing-library/react"
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
 import en from "@/locales/en.json"
 import es from "@/locales/es.json"
 import ja from "@/locales/ja.json"
@@ -23,6 +24,7 @@ import {
   seedTranslationCacheForTests,
   useI18n,
 } from "../i18n"
+import { formatPageTitle, resolveRoutePageTitleKey } from "../page-title"
 import type { Language } from "../translations"
 
 beforeEach(() => {
@@ -30,7 +32,10 @@ beforeEach(() => {
   resetReaderTranslationCacheForTests()
 })
 
-afterEach(() => localStorage.clear())
+afterEach(() => {
+  localStorage.clear()
+  document.title = ""
+})
 
 afterAll(() => {
   seedTranslationCacheForTests("en", en)
@@ -285,5 +290,134 @@ describe("reader catalog retention", () => {
       readerPending.get("en")!(readerEn)
     })
     expect(screen.getByTestId("strokes")).toHaveTextContent("12 trazos")
+  })
+})
+
+function LanguageSwitchProbe() {
+  const { setLang, isLoading } = useI18n()
+  return (
+    <div>
+      <output data-testid="title-loading">{String(isLoading)}</output>
+      <button onClick={() => setLang("es")}>Lang ES</button>
+      <button onClick={() => setLang("en")}>Lang EN</button>
+      <button onClick={() => setLang("ja")}>Lang JA</button>
+    </div>
+  )
+}
+
+describe("localized document.title sync in I18nProvider", () => {
+  it("maps known routes (with or without trailing slashes) and returns null for unknown paths", () => {
+    expect(resolveRoutePageTitleKey("/")).toBe("pageTitle.home")
+    expect(resolveRoutePageTitleKey("/words")).toBe("pageTitle.words")
+    expect(resolveRoutePageTitleKey("/words/")).toBe("pageTitle.words")
+    expect(resolveRoutePageTitleKey("/kanji")).toBe("pageTitle.kanji")
+    expect(resolveRoutePageTitleKey("/numbers")).toBe("pageTitle.numbers")
+    expect(resolveRoutePageTitleKey("/dates")).toBe("pageTitle.dates")
+    expect(resolveRoutePageTitleKey("/analyzer")).toBe("pageTitle.analyzer")
+    expect(resolveRoutePageTitleKey("/unknown-route")).toBeNull()
+    expect(resolveRoutePageTitleKey(null)).toBeNull()
+  })
+
+  it("syncs document.title across all normal routes and language switches", async () => {
+    const routes = [
+      { path: "/", key: "pageTitle.home" as const },
+      { path: "/words", key: "pageTitle.words" as const },
+      { path: "/kanji", key: "pageTitle.kanji" as const },
+      { path: "/numbers", key: "pageTitle.numbers" as const },
+      { path: "/dates", key: "pageTitle.dates" as const },
+      { path: "/analyzer", key: "pageTitle.analyzer" as const },
+    ]
+
+    const { rerender } = render(
+      <PathnameContext value="/">
+        <I18nProvider initialLang="es">
+          <LanguageSwitchProbe />
+        </I18nProvider>
+      </PathnameContext>,
+    )
+
+    for (const { path: routePath, key } of routes) {
+      rerender(
+        <PathnameContext value={routePath}>
+          <I18nProvider initialLang="es">
+            <LanguageSwitchProbe />
+          </I18nProvider>
+        </PathnameContext>,
+      )
+      expect(document.title).toBe(formatPageTitle(key, es[key]))
+    }
+
+    act(() => screen.getByText("Lang EN").click())
+    await waitFor(() => expect(document.title).toBe(formatPageTitle("pageTitle.analyzer", en["pageTitle.analyzer"])))
+
+    act(() => screen.getByText("Lang JA").click())
+    await waitFor(() => expect(document.title).toBe(formatPageTitle("pageTitle.analyzer", ja["pageTitle.analyzer"])))
+
+    rerender(
+      <PathnameContext value="/words">
+        <I18nProvider initialLang="es">
+          <LanguageSwitchProbe />
+        </I18nProvider>
+      </PathnameContext>,
+    )
+    expect(document.title).toBe(formatPageTitle("pageTitle.words", ja["pageTitle.words"]))
+  })
+
+  it("waits for async locale catalogs to load before updating document.title", async () => {
+    const pending = new Map<Language, (messages: Record<string, string>) => void>()
+    const loader = (lang: Language) => new Promise<Record<string, string>>((resolve) => pending.set(lang, resolve))
+
+    document.title = "Words Practice — Kana Romaji Drills | Nihongo Renshū"
+
+    render(
+      <PathnameContext value="/words">
+        <I18nProvider initialLang="en" translationLoader={loader}>
+          <LanguageSwitchProbe />
+        </I18nProvider>
+      </PathnameContext>,
+    )
+
+    // While English is still loading, Spanish fallback text must not overwrite the SSR title.
+    expect(screen.getByTestId("title-loading")).toHaveTextContent("true")
+    expect(document.title).toBe("Words Practice — Kana Romaji Drills | Nihongo Renshū")
+
+    await act(async () => {
+      pending.get("en")!(en)
+    })
+    expect(screen.getByTestId("title-loading")).toHaveTextContent("false")
+    expect(document.title).toBe("Romaji Practice | Nihongo Renshū")
+
+    // Switching to Japanese keeps the current English title until ja.json resolves.
+    act(() => screen.getByText("Lang JA").click())
+    expect(screen.getByTestId("title-loading")).toHaveTextContent("true")
+    expect(document.title).toBe("Romaji Practice | Nihongo Renshū")
+
+    await act(async () => {
+      pending.get("ja")!(ja)
+    })
+    expect(screen.getByTestId("title-loading")).toHaveTextContent("false")
+    expect(document.title).toBe("ローマ字練習 | Nihongo Renshū")
+  })
+
+  it("re-applies the localized title if streaming metadata overwrites document.head <title>", async () => {
+    render(
+      <PathnameContext value="/words">
+        <I18nProvider initialLang="es">
+          <LanguageSwitchProbe />
+        </I18nProvider>
+      </PathnameContext>,
+    )
+    expect(document.title).toBe("Práctica de Rōmaji | Nihongo Renshū")
+
+    // Simulate Next.js streaming metadata inserting a static English <title> into <head>.
+    const titleEl = document.createElement("title")
+    titleEl.textContent = "Words Practice — Kana Romaji Drills | Nihongo Renshū"
+    document.head.appendChild(titleEl)
+
+    try {
+      await waitFor(() => expect(document.title).toBe("Práctica de Rōmaji | Nihongo Renshū"))
+    } finally {
+      titleEl.remove()
+    }
   })
 })

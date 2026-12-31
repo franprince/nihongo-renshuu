@@ -316,5 +316,13 @@
   "kanaGroups.lookAlikes": "Look-alike Sets",
   "kanaGroups.extended": "Extended Digraphs",
   "kanaGroups.lookAlikeLabel": "Look-alike set",
-  "kanaGroups.count": "{count} chars"
+  "kanaGroups.count": "{count} chars",
+  "pageTitle.home": "Nihongo Renshū | 日本語 練習 — Japanese Practice App",
+  "pageTitle.words": "Romaji Practice",
+  "pageTitle.kanji": "Kanji Challenge",
+  "pageTitle.numbers": "Numbers Challenge",
+  "pageTitle.dates": "Dates Challenge",
+  "pageTitle.analyzer": "Text Analyzer",
+  "pageTitle.error": "Something went wrong",
+  "pageTitle.notFound": "Page not found"
 }

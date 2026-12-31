@@ -316,5 +316,13 @@
   "kanaGroups.lookAlikes": "似た文字セット",
   "kanaGroups.extended": "拡張拗音",
   "kanaGroups.lookAlikeLabel": "似た文字セット",
-  "kanaGroups.count": "{count}文字"
+  "kanaGroups.count": "{count}文字",
+  "pageTitle.home": "Nihongo Renshū | 日本語 練習 — 日本語練習ノート",
+  "pageTitle.words": "ローマ字練習",
+  "pageTitle.kanji": "漢字チャレンジ",
+  "pageTitle.numbers": "数字チャレンジ",
+  "pageTitle.dates": "日付チャレンジ",
+  "pageTitle.analyzer": "テキスト解析",
+  "pageTitle.error": "エラー",
+  "pageTitle.notFound": "ページが見つかりません"
 }
