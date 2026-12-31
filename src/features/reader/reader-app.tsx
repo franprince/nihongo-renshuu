@@ -470,7 +470,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const run = useRef(0)
   const changeSource = useRef<TextChangeSource>('typing')
   // The input method turns typed romaji into kana as it is typed, like a Japanese keyboard.
-  const [ime, setIme] = useState(DEFAULT_IME)
+  const [imePreference, setImePreference] = useState(DEFAULT_IME)
+  const activeIme = imePreference && !disablesIme(mode)
   const spotifyHintId = useId()
   const standaloneKanjiHeadingId = useId()
 
@@ -502,7 +503,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     setHistory(readReaderHistory())
     setChoice(readLanguageChoice())
     if (cachedLangs) setLangs(cachedLangs)
-    setIme(disablesIme(hydratedMode) ? false : readIme())
+    setImePreference(readIme())
     setHydratedSynced(true)
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [])
@@ -542,10 +543,6 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const handleModeChange = useCallback((next: Mode) => {
     changeSource.current = 'discrete'
     setMode(next)
-    if (disablesIme(next)) {
-      setIme(false)
-      writeJson(READER_STORAGE_KEYS.ime, false)
-    }
     const trimmed = text.trim()
     const nextInlineMismatch =
       trimmed && classifySpotifyInput(trimmed).status === 'none'
@@ -584,10 +581,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }, [])
 
   const toggleIme = () => {
-    const next = !ime
+    const next = !activeIme
     // Kana typed with it on is Japanese, so a Romaji or English tab would read it wrongly.
     if (next && disablesIme(mode)) handleModeChange('auto')
-    setIme(next)
+    setImePreference(next)
     writeJson(READER_STORAGE_KEYS.ime, next)
     textarea.current?.focus()
   }
@@ -621,8 +618,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   // Empty input, a Spotify link (valid or invalid), or an inline locked-mode mismatch shows no analysis; derived here rather than reset from an effect.
   const suppressAnalysis = baseSuppressAnalysis || Boolean(inlineLockedMismatch)
   const needsKanji = Boolean(linkKanji) || Boolean(kanji)
-  const needsCore = ime || !suppressAnalysis
-  const needsTokenizer = ime || (!suppressAnalysis && resolved !== 'english')
+  const needsCore = activeIme || !suppressAnalysis
+  const needsTokenizer = activeIme || (!suppressAnalysis && resolved !== 'english')
   // In Auto mode, the tab of the detected input type is tinted.
   const detected = mode === 'auto' && !suppressAnalysis ? resolved : undefined
 
@@ -1416,7 +1413,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             <div className="relative">
               <JapaneseTextarea
                 textareaRef={textarea}
-                ime={ime}
+                ime={activeIme}
                 value={text}
                 onValueChange={handleTextChange}
                 placeholder={t("reader.inputPlaceholder")}
@@ -1531,9 +1528,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               <button
                 type="button"
                 onClick={toggleIme}
-                aria-pressed={ime}
+                aria-pressed={activeIme}
                 className={`ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  ime
+                  activeIme
                     ? 'border-primary bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft'
                     : 'border-border bg-card text-muted-foreground hover:border-primary hover:text-foreground'
                 }`}
@@ -1542,7 +1539,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                 <span>{t("reader.ime.label")}</span>
               </button>
             </div>
-            {ime && (
+            {activeIme && (
               <div className="border-t border-border/60 bg-background/40 px-4 py-2">
                 <p className="text-xs text-muted-foreground">
                   {t("reader.ime.instructions")}

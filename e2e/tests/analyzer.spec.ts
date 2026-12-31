@@ -395,34 +395,42 @@ test.describe('Text Analyzer', () => {
         await textarea.pressSequentially('neko')
         await expect(textarea).toHaveValue('ねこ')
 
-        // Switch to English mode -> Kana IME turns off, hint hides, text stays intact, Latin typing is unconverted.
+        // Switch to English mode -> Kana IME suspends, hint hides, saved preference stays true, text stays intact, Latin typing is unconverted.
         await englishRadio.click()
         await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
         await expect(imeHint).toHaveCount(0)
+        expect(await page.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
         await expect(textarea).toHaveValue('ねこ')
         await textarea.click()
         await textarea.pressSequentially(' cat')
         await expect(textarea).toHaveValue('ねこ cat')
 
-        // Reload keeps Kana IME off because switching to English persisted the off state.
-        await page.reload()
-        await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
-        await expect(imeHint).toHaveCount(0)
+        // Reloading /analyzer restores Kana IME because switching to English did not overwrite the saved preference.
+        await page.goto('/analyzer')
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+        await expect(imeHint).toBeVisible()
 
-        // Clicking Kana IME in English mode re-enables it and switches back to Auto.
+        // Clicking Kana IME while suspended in English mode re-activates it and switches back to Auto.
         await englishRadio.click()
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
         await imeButton.click()
         await expect(imeButton).toHaveAttribute('aria-pressed', 'true')
         await expect(autoRadio).toHaveAttribute('aria-checked', 'true')
 
-        // Switching to Romaji turns Kana IME off and leaves Latin typing unconverted.
+        // Switching to Romaji suspends Kana IME and leaves Latin typing unconverted while preserving saved preference.
         await romajiRadio.click()
         await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
         await expect(imeHint).toHaveCount(0)
+        expect(await page.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
         await textarea.fill('')
         await textarea.click()
         await textarea.pressSequentially('watashi')
         await expect(textarea).toHaveValue('watashi')
+
+        // Returning to Auto restores Kana IME automatically.
+        await autoRadio.click()
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+        await expect(imeHint).toBeVisible()
 
         // Direct English URL with saved reader-ime=true loads with Kana IME off, 0 storage writes, and 0 Kuromoji dict fetches.
         const dictRequests: string[] = []
