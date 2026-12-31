@@ -9,6 +9,7 @@ import { saveReviewItem } from "@/lib/review-deck"
 import type { KanjiEntry } from "@/types/japanese"
 import { SiteHeader } from "@/components/layouts/site-header"
 import en from "@/locales/en.json"
+import NumbersPage from "../../../../app/numbers/page"
 import { PracticePageShell } from "../practice-page-shell"
 import { PracticeSettings } from "../practice-settings"
 import { PracticeSettingsTrigger } from "../practice-settings-trigger"
@@ -415,28 +416,11 @@ describe("PracticePageShell", () => {
     }
   })
 
-  it("renders a dynamic subtitleKey and updates it when toggling between arabicToKanji and kanjiToArabic", async () => {
+  it("renders a dynamic subtitleKey on the numbers page and updates it when toggling between arabicToKanji and kanjiToArabic", async () => {
     render(
       <ThemeProvider>
         <I18nProvider initialLang="en">
-          <PracticePageShell<"numbers", number>
-            kind="numbers"
-            kicker="数字の練習"
-            titleKey="numbersTitle"
-            subtitleKey={settings => settings.mode === "kanjiToArabic" ? "numbersSubtitleKanjiToArabic" : "numbersSubtitle"}
-            formatConfiguration={(settings, t) => t(settings.mode === "kanjiToArabic" ? "numbersModeKanjiToArabic" : "numbersModeArabicToKanji")}
-            renderSubjectSettings={(draft, update) => (
-              <div>
-                <button type="button" onClick={() => update({ mode: "arabicToKanji" })}>
-                  Mode arabicToKanji ({draft.mode})
-                </button>
-                <button type="button" onClick={() => update({ mode: "kanjiToArabic" })}>
-                  Mode kanjiToArabic ({draft.mode})
-                </button>
-              </div>
-            )}
-            renderGameCard={(_sessionProps, settings) => <div data-testid="numbers-mode">{settings.mode}</div>}
-          />
+          <NumbersPage />
         </I18nProvider>
       </ThemeProvider>,
     )
@@ -447,20 +431,22 @@ describe("PracticePageShell", () => {
     // Switch to kanjiToArabic
     act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
     expect(await screen.findByRole("heading", { name: en["practice.subject"] })).toBeTruthy()
-    act(() => screen.getByText("Mode kanjiToArabic (arabicToKanji)").click())
+    const kanjiToArabicBtn = await screen.findByRole("button", { name: en.numbersModeKanjiToArabic })
+    act(() => kanjiToArabicBtn.click())
     act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
 
-    expect(screen.getByTestId("numbers-mode").textContent).toBe("kanjiToArabic")
+    expect(JSON.parse(localStorage.getItem(practiceKey("numbers"))!).mode).toBe("kanjiToArabic")
     expect(screen.getByText(en.numbersSubtitleKanjiToArabic)).toBeTruthy()
     expect(screen.queryByText(en.numbersSubtitle)).toBeNull()
 
     // Switch back to arabicToKanji
     act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
     expect(await screen.findByRole("heading", { name: en["practice.subject"] })).toBeTruthy()
-    act(() => screen.getByText("Mode arabicToKanji (kanjiToArabic)").click())
+    const arabicToKanjiBtn = await screen.findByRole("button", { name: en.numbersModeArabicToKanji })
+    act(() => arabicToKanjiBtn.click())
     act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
 
-    expect(screen.getByTestId("numbers-mode").textContent).toBe("arabicToKanji")
+    expect(JSON.parse(localStorage.getItem(practiceKey("numbers"))!).mode).toBe("arabicToKanji")
     expect(screen.getByText(en.numbersSubtitle)).toBeTruthy()
     expect(screen.queryByText(en.numbersSubtitleKanjiToArabic)).toBeNull()
   })
@@ -612,7 +598,7 @@ describe("PracticePageShell SSR and hydration", () => {
     }
   })
 
-  it("hydrates dynamic subtitleKey from stored kanjiToArabic preference without hydration errors", async () => {
+  it("hydrates numbers page dynamic subtitleKey from stored kanjiToArabic preference without hydration errors", async () => {
     localStorage.setItem(practiceKey("numbers"), JSON.stringify({
       version: 1,
       playMode: "infinite",
@@ -624,15 +610,7 @@ describe("PracticePageShell SSR and hydration", () => {
     const numbersShellUi = (
       <ThemeProvider>
         <I18nProvider initialLang="en">
-          <PracticePageShell<"numbers", number>
-            kind="numbers"
-            kicker="数字の練習"
-            titleKey="numbersTitle"
-            subtitleKey={settings => settings.mode === "kanjiToArabic" ? "numbersSubtitleKanjiToArabic" : "numbersSubtitle"}
-            formatConfiguration={(settings, t) => t(settings.mode === "kanjiToArabic" ? "numbersModeKanjiToArabic" : "numbersModeArabicToKanji")}
-            renderSubjectSettings={() => null}
-            renderGameCard={(_sessionProps, settings) => <div data-testid="hydrated-numbers-card" data-mode={settings.mode} />}
-          />
+          <NumbersPage />
         </I18nProvider>
       </ThemeProvider>
     )
