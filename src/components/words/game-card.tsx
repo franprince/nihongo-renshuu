@@ -69,6 +69,7 @@ export function GameCard({
   initialIncorrectChars,
   onIncorrectCharsChange,
   reviewQuestions,
+  reviewSource,
   onQuestionMissed,
   onQuestionCorrect,
 }: GameCardProps) {
@@ -115,6 +116,7 @@ export function GameCard({
     onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
+    reviewSource,
     onQuestionMissed,
     onQuestionCorrect,
     initialQuestion,
@@ -306,7 +308,7 @@ export function GameCard({
                 <ReviewDeckSaveButton kind="words" question={reviewQuestion} />
                 <Link
                   href={analyzerHref}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-3 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-3 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:h-8 sm:min-h-8"
                 >
                   <BookOpen className="size-3.5" aria-hidden="true" />
                   <span>{t("studyBridge.inspectInAnalyzer")}</span>
@@ -316,7 +318,7 @@ export function GameCard({
                     href={`https://jisho.org/search/${encodeURIComponent(currentWord.kanji)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition hover:text-foreground hover:underline"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition hover:text-foreground hover:underline sm:h-8 sm:min-h-8"
                   >
                     <span>{t("studyBridge.openInJisho")}</span>
                     <span className="sr-only"> {t("common.opensInNewTab")}</span>

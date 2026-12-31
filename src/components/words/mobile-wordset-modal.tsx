@@ -3,6 +3,7 @@
 import { useId } from "react"
 import { Button } from "@/components/ui/button"
 import { LiveRegion } from "@/components/ui/live-region"
+import { cn } from "@/lib/core"
 import {
     Dialog,
     DialogContent,
@@ -53,10 +54,10 @@ export function MobileWordsetModal({
             }}
         >
             <DialogPortal>
-                <DialogOverlay />
+                <DialogOverlay className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-[2px]" />
                 <DialogContent
                     data-testid="mobile-wordset-modal"
-                    className="left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-sm max-h-[90dvh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-xl border-border/50 bg-card/95 p-6 backdrop-blur-sm space-y-4"
+                    className="mobile-wordset-dialog fixed inset-x-0 bottom-0 z-[101] flex max-h-[92dvh] flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-card text-card-foreground shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-[min(440px,calc(100vw_-_2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
                     onKeyDown={(event) => event.stopPropagation()}
                     onEscapeKeyDown={(event) => {
                         if (cancelDisabled) event.preventDefault()
@@ -68,53 +69,64 @@ export function MobileWordsetModal({
                         if (cancelDisabled) event.preventDefault()
                     }}
                 >
-                    <div className="space-y-2">
-                        <DialogTitle className="text-sm font-semibold text-foreground">{title}</DialogTitle>
-                        <DialogDescription className="text-sm text-muted-foreground">{message}</DialogDescription>
-                    </div>
-                    <LiveRegion role="alert" className={error ? undefined : "!mb-0"}>
-                        {error && <p className="text-sm text-destructive">{error}</p>}
-                    </LiveRegion>
-                    <LiveRegion role="status" className={busy ? undefined : "!mb-0"}>
-                        {busy && (
-                            <div className="space-y-2">
-                                <div
-                                    role="progressbar"
-                                    aria-labelledby={statusMessage ? statusId : undefined}
-                                    aria-label={statusMessage ? undefined : title}
-                                    aria-valuemin={0}
-                                    aria-valuemax={100}
-                                    aria-valuenow={progress ?? undefined}
-                                    className="h-2 w-full rounded-full bg-muted border border-border overflow-hidden"
-                                >
+                    <header className="shrink-0 border-b p-5">
+                        <DialogTitle className="font-hand text-2xl font-semibold text-foreground">{title}</DialogTitle>
+                    </header>
+                    <div
+                        tabIndex={0}
+                        role="region"
+                        aria-label={title}
+                        className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    >
+                        <DialogDescription className={cn("text-sm text-muted-foreground", !error && !busy && "!mb-0")}>
+                            {message}
+                        </DialogDescription>
+                        <LiveRegion role="alert" className={error ? undefined : "!mb-0"}>
+                            {error && <p className="text-sm text-destructive">{error}</p>}
+                        </LiveRegion>
+                        <LiveRegion role="status" className={busy ? undefined : "!mb-0"}>
+                            {busy && (
+                                <div className="space-y-2">
                                     <div
-                                        className={`h-full bg-primary transition-[width] duration-200 ${progress === null ? "animate-pulse" : ""}`}
-                                        style={{ width: progress === null ? "100%" : `${progress}%` }}
-                                    />
+                                        role="progressbar"
+                                        aria-labelledby={statusMessage ? statusId : undefined}
+                                        aria-label={statusMessage ? undefined : title}
+                                        aria-valuemin={0}
+                                        aria-valuemax={100}
+                                        aria-valuenow={progress ?? undefined}
+                                        className="h-2 w-full rounded-full bg-muted border border-border overflow-hidden"
+                                    >
+                                        <div
+                                            className={`h-full bg-primary transition-[width] duration-200 ${progress === null ? "animate-pulse" : ""}`}
+                                            style={{ width: progress === null ? "100%" : `${progress}%` }}
+                                        />
+                                    </div>
+                                    <p id={statusId} className="text-xs text-muted-foreground text-right tabular-nums">
+                                        {statusMessage}{progress !== null ? ` ${progress}%` : ""}
+                                    </p>
                                 </div>
-                                <p id={statusId} className="text-xs text-muted-foreground text-right tabular-nums">
-                                    {statusMessage}{progress !== null ? ` ${progress}%` : ""}
-                                </p>
-                            </div>
-                        )}
-                    </LiveRegion>
-                    <div className="flex flex-wrap justify-end gap-2">
-                        <Button
-                            variant="ghost"
-                            onClick={onCancel}
-                            className="h-9"
-                            disabled={cancelDisabled}
-                        >
-                            {cancelLabel}
-                        </Button>
-                        <Button
-                            onClick={onConfirm}
-                            className="h-9"
-                            disabled={confirmDisabled}
-                        >
-                            {confirmLabel}
-                        </Button>
+                            )}
+                        </LiveRegion>
                     </div>
+                    <footer className="shrink-0 border-t bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                        <div className="flex gap-3">
+                            <Button
+                                variant="outline"
+                                onClick={onCancel}
+                                className="min-h-11 flex-1"
+                                disabled={cancelDisabled}
+                            >
+                                {cancelLabel}
+                            </Button>
+                            <Button
+                                onClick={onConfirm}
+                                className="ink-button min-h-11 flex-[2]"
+                                disabled={confirmDisabled}
+                            >
+                                {confirmLabel}
+                            </Button>
+                        </div>
+                    </footer>
                 </DialogContent>
             </DialogPortal>
         </Dialog>

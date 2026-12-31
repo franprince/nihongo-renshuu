@@ -1,13 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test"
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import {
   DEFAULT_THEME,
   NOTEBOOK_CJK_CORE_FONTS_HREF,
   NOTEBOOK_CJK_CORE_FONTS_LINK_ID,
   NOTEBOOK_CJK_EXTENDED_FONTS_HREF,
   NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID,
+  THEME_BOOTSTRAP_SCRIPT,
   THEME_STORAGE_KEY,
+  THEME_SWATCHES,
+  VALID_THEMES,
 } from "../constants"
 import {
   ThemeProvider,
@@ -38,6 +41,10 @@ function getExtendedFontLinks() {
   return document.head.querySelectorAll(`link[rel="stylesheet"][href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"]`)
 }
 
+function getThemeColorMetas() {
+  return document.head.querySelectorAll('meta[name="theme-color"]')
+}
+
 function renderAtPath(pathname: string) {
   return render(
     <PathnameContext value={pathname}>
@@ -52,12 +59,12 @@ function resetThemeTestDom() {
   localStorage.clear()
   document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
   window.history.replaceState(null, "", "/")
-  for (const link of Array.from(
+  for (const el of Array.from(
     document.head.querySelectorAll(
-      `#${NOTEBOOK_CJK_CORE_FONTS_LINK_ID}, #${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}, link[href="${NOTEBOOK_CJK_CORE_FONTS_HREF}"], link[href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"]`,
+      `#${NOTEBOOK_CJK_CORE_FONTS_LINK_ID}, #${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}, link[href="${NOTEBOOK_CJK_CORE_FONTS_HREF}"], link[href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"], meta[name="theme-color"]`,
     ),
   )) {
-    link.remove()
+    el.remove()
   }
 }
 
@@ -225,5 +232,159 @@ describe("ThemeProvider async CJK font loading", () => {
 
     expect(getExtendedFontLinks()).toHaveLength(1)
     expect(preExisting.media).toBe("all")
+  })
+})
+
+describe("ThemeProvider browser theme-color synchronization", () => {
+  it("creates meta[name='theme-color'] in document.head when missing on initial mount", () => {
+    expect(getThemeColorMetas()).toHaveLength(0)
+
+    renderAtPath("/")
+
+    const metas = getThemeColorMetas()
+    expect(metas).toHaveLength(1)
+    expect(metas[0]?.getAttribute("content")).toBe(THEME_SWATCHES[DEFAULT_THEME].background)
+  })
+
+  it("updates an existing meta[name='theme-color'] in place on mount, route changes, and setTheme without duplicating", () => {
+    const existingMeta = document.createElement("meta")
+    existingMeta.name = "theme-color"
+    existingMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(existingMeta)
+
+    localStorage.setItem(THEME_STORAGE_KEY, "midnight")
+    const { rerender } = renderAtPath("/")
+
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(getThemeColorMetas()[0]).toBe(existingMeta)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    rerender(
+      <PathnameContext value="/kanji">
+        <ThemeProvider>
+          <ThemeHarness />
+        </ThemeProvider>
+      </PathnameContext>,
+    )
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    act(() => {
+      screen.getByRole("button", { name: "notebook-dark" }).click()
+    })
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES["notebook-dark"].background)
+
+    act(() => {
+      screen.getByRole("button", { name: "daylight" }).click()
+    })
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+  })
+
+  it("syncs meta[name='theme-color'] for all 11 themes during pre-paint bootstrap and after ThemeProvider mount", () => {
+    const existingMeta = document.createElement("meta")
+    existingMeta.name = "theme-color"
+    existingMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(existingMeta)
+
+    for (const theme of VALID_THEMES) {
+      document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+
+      new Function(THEME_BOOTSTRAP_SCRIPT)()
+      expect(getThemeColorMetas()).toHaveLength(1)
+      expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES[theme].background)
+
+      const { unmount } = renderAtPath("/")
+      expect(getThemeColorMetas()).toHaveLength(1)
+      expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES[theme].background)
+      unmount()
+    }
+  })
+
+  it("syncs all existing meta[name='theme-color'] tags without removing React-managed nodes", () => {
+    const first = document.createElement("meta")
+    first.name = "theme-color"
+    first.content = THEME_SWATCHES.lavender.background
+    const second = document.createElement("meta")
+    second.name = "theme-color"
+    second.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(first)
+    document.head.appendChild(second)
+
+    localStorage.setItem(THEME_STORAGE_KEY, "lavender")
+    renderAtPath("/")
+
+    const metas = Array.from(getThemeColorMetas())
+    expect(metas).toHaveLength(2)
+    expect(metas[0]).toBe(first)
+    expect(metas[1]).toBe(second)
+    expect(first.getAttribute("content")).toBe(THEME_SWATCHES.lavender.background)
+    expect(second.getAttribute("content")).toBe(THEME_SWATCHES.lavender.background)
+  })
+
+  it("syncs late meta[name='theme-color'] tags inserted into document.head before and after theme changes and disconnects on unmount", async () => {
+    const existingMeta = document.createElement("meta")
+    existingMeta.name = "theme-color"
+    existingMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(existingMeta)
+
+    localStorage.setItem(THEME_STORAGE_KEY, "midnight")
+    const { unmount } = renderAtPath("/")
+
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    // Simulate Next.js inserting the default viewport theme-color tag after ThemeProvider's effect runs.
+    const lateNavMeta = document.createElement("meta")
+    lateNavMeta.name = "theme-color"
+    lateNavMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(lateNavMeta)
+
+    await waitFor(() => {
+      expect(lateNavMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+    })
+    const metasAfterNav = Array.from(getThemeColorMetas())
+    expect(metasAfterNav).toHaveLength(2)
+    expect(metasAfterNav[0]).toBe(existingMeta)
+    expect(metasAfterNav[1]).toBe(lateNavMeta)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    // Switch theme and verify all tags update, plus another late-inserted default tag gets the new theme color.
+    act(() => {
+      screen.getByRole("button", { name: "daylight" }).click()
+    })
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+    expect(lateNavMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+
+    const lateAfterSwitchMeta = document.createElement("meta")
+    lateAfterSwitchMeta.name = "theme-color"
+    lateAfterSwitchMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(lateAfterSwitchMeta)
+
+    await waitFor(() => {
+      expect(lateAfterSwitchMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+    })
+    const metasAfterSwitch = Array.from(getThemeColorMetas())
+    expect(metasAfterSwitch).toHaveLength(3)
+    expect(metasAfterSwitch[0]).toBe(existingMeta)
+    expect(metasAfterSwitch[1]).toBe(lateNavMeta)
+    expect(metasAfterSwitch[2]).toBe(lateAfterSwitchMeta)
+
+    // After unmount, the head observer must be disconnected so newly inserted tags are left untouched.
+    const disconnectSpy = spyOn(MutationObserver.prototype, "disconnect")
+    try {
+      unmount()
+      expect(disconnectSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      disconnectSpy.mockRestore()
+    }
+    const afterUnmountMeta = document.createElement("meta")
+    afterUnmountMeta.name = "theme-color"
+    afterUnmountMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(afterUnmountMeta)
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(afterUnmountMeta.getAttribute("content")).toBe(THEME_SWATCHES[DEFAULT_THEME].background)
   })
 })

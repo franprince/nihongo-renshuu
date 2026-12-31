@@ -16,13 +16,10 @@ import {
   DEFAULT_KANJI_OPEN,
   DEFAULT_LANGUAGE_CHOICE,
   isDisplayOptions,
-  isImePicks,
   isLanguageChoice,
-  isReaderHistory,
   READER_STORAGE_KEYS,
   readImePicks,
   readReaderHistory,
-  sanitizeReaderHistory,
 } from '../lib/storage'
 import * as tokenizer from '../lib/tokenizer'
 import {
@@ -58,6 +55,23 @@ function mockReaderDependencies() {
   const rest = spyOn(dictionary, 'loadRest').mockResolvedValue(0 as never)
   const searchEnglish = spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([])
   const warm = spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+  const tokenize = spyOn(tokenizer, 'tokenize').mockImplementation(async (source: string) => [
+    {
+      word_id: 1,
+      word_type: 'KNOWN',
+      word_position: 1,
+      surface_form: source,
+      pos: '名詞',
+      pos_detail_1: '一般',
+      pos_detail_2: '*',
+      pos_detail_3: '*',
+      conjugated_type: '*',
+      conjugated_form: '*',
+      basic_form: source,
+      reading: source,
+      pronunciation: source,
+    } as never,
+  ])
   const langs = spyOn(languages, 'detectLanguages').mockResolvedValue({
     languages: [],
     translationConfigured: false,
@@ -68,9 +82,10 @@ function mockReaderDependencies() {
     rest.mockRestore()
     searchEnglish.mockRestore()
     warm.mockRestore()
+    tokenize.mockRestore()
     langs.mockRestore()
   }
-  return { core, rest, searchEnglish, warm, langs }
+  return { core, rest, searchEnglish, warm, tokenize, langs }
 }
 
 describe('reader storage validation', () => {
@@ -95,16 +110,16 @@ describe('reader storage validation', () => {
       expect(readJson(READER_STORAGE_KEYS.ime, DEFAULT_IME, isBoolean)).toBe(DEFAULT_IME)
     }
 
-    // reader-history expects string[] (so "[]" is valid, while "null", "{}", "[1, 2, 3]", malformed JSON are rejected)
+    // reader-history expects valid history entries (so "[]" is valid, while "null", "{}", "[1, 2, 3]", malformed JSON yield DEFAULT_HISTORY)
     for (const raw of ['null', '{}', '[1, 2, 3]', '{"a":"b"}', '{invalid-json', '"text"', '42']) {
       localStorage.setItem(READER_STORAGE_KEYS.history, raw)
-      expect(readJson(READER_STORAGE_KEYS.history, DEFAULT_HISTORY, isReaderHistory)).toEqual(DEFAULT_HISTORY)
+      expect(readReaderHistory()).toEqual(DEFAULT_HISTORY)
     }
 
-    // reader-ime-picks expects plain object with string values (so "{}" is valid, while "null", arrays, non-string values, malformed JSON are rejected)
+    // reader-ime-picks expects plain object with string values (so "{}" is valid, while "null", arrays, non-string values, malformed JSON yield DEFAULT_IME_PICKS)
     for (const raw of ['null', '[]', '["a"]', '{"k":123}', '{"k":null}', '{invalid-json', '"text"', '42']) {
       localStorage.setItem(READER_STORAGE_KEYS.imePicks, raw)
-      expect(readJson(READER_STORAGE_KEYS.imePicks, DEFAULT_IME_PICKS, isImePicks)).toEqual(DEFAULT_IME_PICKS)
+      expect(readImePicks()).toEqual(DEFAULT_IME_PICKS)
     }
   })
 
@@ -146,17 +161,22 @@ describe('list-like reader keys', () => {
     const legacy = JSON.stringify(['日本語', '猫'])
     localStorage.setItem(READER_STORAGE_KEYS.history, legacy)
 
-    expect(isReaderHistory(['日本語', { text: 'home', mode: 'english' }, { text: 'time', mode: 'auto' }])).toBe(true)
-    expect(isReaderHistory([{ text: 'home', mode: 'bogus' }])).toBe(false)
-    expect(sanitizeReaderHistory(['日本語', { text: 'time', mode: 'auto' }, { text: 'home', mode: 'english' }])).toEqual([
+    expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }])
+    // Valid legacy payload is left intact on read (no unnecessary write on mount).
+    expect(localStorage.getItem(READER_STORAGE_KEYS.history)).toBe(legacy)
+
+    localStorage.setItem(
+      READER_STORAGE_KEYS.history,
+      JSON.stringify(['日本語', { text: 'time', mode: 'auto' }, { text: 'home', mode: 'english' }]),
+    )
+    expect(readReaderHistory()).toEqual([
       { text: '日本語' },
       { text: 'time' },
       { text: 'home', mode: 'english' },
     ])
 
-    expect(readReaderHistory()).toEqual([{ text: '日本語' }, { text: '猫' }])
-    // Valid legacy payload is left intact on read (no unnecessary write on mount).
-    expect(localStorage.getItem(READER_STORAGE_KEYS.history)).toBe(legacy)
+    localStorage.setItem(READER_STORAGE_KEYS.history, JSON.stringify([{ text: 'home', mode: 'bogus' }]))
+    expect(readReaderHistory()).toEqual([])
 
     const structured = JSON.stringify([{ text: 'home', mode: 'english' }, { text: '猫' }])
     localStorage.setItem(READER_STORAGE_KEYS.history, structured)
@@ -510,7 +530,7 @@ describe('recent history pills and persistence guards', () => {
       expect(textarea).toHaveValue('home')
       expect(englishRadio).toHaveAttribute('aria-checked', 'true')
       expect(imeButton).toHaveAttribute('aria-pressed', 'false')
-      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(false)
+      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
 
       await waitFor(() => {
         expect(deps.searchEnglish).toHaveBeenCalledWith('home')
@@ -522,18 +542,29 @@ describe('recent history pills and persistence guards', () => {
         expect(window.location.search).toBe('?q=home&m=english')
       })
 
-      // Clicking a curated Example chip resets mode back to Auto.
+      // Clicking a curated Example chip resets mode back to Auto and restores Kana IME.
       fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
       fireEvent.click(screen.getByRole('button', { name: 'Examples' }))
       fireEvent.click(screen.getByRole('button', { name: 'to remember' }))
       expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
     } finally {
       globalThis.setTimeout = originalSetTimeout
     }
   })
 
   it('updates an existing recent history entry in place without duplicates when mode changes after debounce', async () => {
-    mockReaderDependencies()
+    const deps = mockReaderDependencies()
+    deps.searchEnglish.mockResolvedValue([
+      {
+        id: 2,
+        kanji: ['時間'],
+        kana: ['じかん'],
+        senses: [{ pos: ['noun'], glosses: ['time'], notes: [] }],
+        common: true,
+        jlpt: 'N5',
+      },
+    ])
 
     const originalSetTimeout = globalThis.setTimeout
     globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
@@ -565,7 +596,17 @@ describe('recent history pills and persistence guards', () => {
   })
 
   it('preserves existing legacy string entries in localStorage when saving a new query', async () => {
-    mockReaderDependencies()
+    const deps = mockReaderDependencies()
+    deps.searchEnglish.mockResolvedValue([
+      {
+        id: 1,
+        kanji: ['家'],
+        kana: ['いえ'],
+        senses: [{ pos: ['noun'], glosses: ['home', 'house'], notes: [] }],
+        common: true,
+        jlpt: 'N5',
+      },
+    ])
     localStorage.setItem(READER_STORAGE_KEYS.history, JSON.stringify(['日本語', '猫']))
 
     const originalSetTimeout = globalThis.setTimeout
@@ -608,6 +649,150 @@ describe('recent history pills and persistence guards', () => {
         { text: '日本語' },
         { text: '猫' },
       ])
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+    }
+  })
+
+  it('skips persisting 0-result English queries, locked-mode mismatches, and analysis errors into reader-history', async () => {
+    const deps = mockReaderDependencies()
+    deps.searchEnglish.mockResolvedValue([])
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+      const englishRadio = screen.getByRole('radio', { name: /^English$/i })
+      const japaneseRadio = screen.getByRole('radio', { name: /^Japanese$/i })
+      const romajiRadio = screen.getByRole('radio', { name: /^Romaji$/i })
+
+      // 1. 0-result English query in Auto mode
+      fireEvent.change(textarea, { target: { value: 'xyzzy nonexistent' } })
+      await waitFor(() => {
+        expect(screen.getByText('No matches in the English dictionary')).toBeInTheDocument()
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([])
+
+      // 2. Japanese text in locked English mode (lockedEnglishMismatch)
+      fireEvent.click(englishRadio)
+      fireEvent.change(textarea, { target: { value: '私は本を読みます' } })
+      await waitFor(() => {
+        expect(screen.getByText('English mode is active')).toBeInTheDocument()
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([])
+
+      // 3. English text in locked Japanese mode
+      fireEvent.click(japaneseRadio)
+      fireEvent.change(textarea, { target: { value: 'to remember' } })
+      await waitFor(() => {
+        expect(screen.getByText('Japanese mode is active')).toBeInTheDocument()
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([])
+
+      // 4. English prose in locked Romaji mode
+      fireEvent.click(romajiRadio)
+      fireEvent.change(textarea, { target: { value: 'I love you' } })
+      await waitFor(() => {
+        expect(screen.getByText('Romaji mode is active')).toBeInTheDocument()
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([])
+
+      // 5. Analysis error in valid Japanese mode
+      deps.tokenize.mockImplementationOnce(async () => {
+        throw new Error('tokenizer failed')
+      })
+      fireEvent.click(japaneseRadio)
+      fireEvent.change(textarea, { target: { value: '図書館' } })
+      await waitFor(() => {
+        expect(screen.getByText('Could not analyze this text. Please try again.')).toBeInTheDocument()
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([])
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+    }
+  })
+
+  it('does not persist a new query using a stale previous result while the second analysis is pending, then persists once it completes', async () => {
+    const deps = mockReaderDependencies()
+    let resolveSecondAnalysis: ((tokens: never[]) => void) | undefined
+    const makeToken = (source: string) =>
+      ({
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: source,
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: source,
+        reading: source,
+        pronunciation: source,
+      }) as never
+
+    deps.tokenize.mockImplementation((source: string) => {
+      if (source === '図書館') {
+        return new Promise((resolve) => {
+          resolveSecondAnalysis = resolve
+        })
+      }
+      return Promise.resolve([makeToken(source)])
+    })
+
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      originalSetTimeout(fn, delay === 2500 ? 10 : delay, ...args)) as typeof setTimeout
+
+    try {
+      render(
+        <I18nProvider initialLang="en">
+          <ReaderApp title="Text Analyzer" />
+        </I18nProvider>,
+      )
+
+      const textarea = screen.getByLabelText('Text to read')
+
+      // 1. Complete a valid first query and confirm it is saved to history.
+      fireEvent.change(textarea, { target: { value: '猫' } })
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: '猫' }])
+      })
+
+      // 2. Change text to a new query whose analysis remains pending.
+      fireEvent.change(textarea, { target: { value: '図書館' } })
+
+      // Even before the 280ms analysis debounce sets busy=true, the stale '猫' result must not persist '図書館'.
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([{ text: '猫' }])
+
+      // Once the second analysis is actively in flight (pending), '図書館' must still not be persisted.
+      await waitFor(() => {
+        expect(deps.tokenize).toHaveBeenCalledWith('図書館')
+      })
+      await new Promise((resolve) => originalSetTimeout(resolve, 40))
+      expect(readReaderHistory()).toEqual([{ text: '猫' }])
+
+      // 3. Complete the second analysis with a valid result and confirm '図書館' is now persisted.
+      expect(resolveSecondAnalysis).toBeDefined()
+      resolveSecondAnalysis?.([makeToken('図書館')])
+      await waitFor(() => {
+        expect(readReaderHistory()).toEqual([{ text: '図書館' }, { text: '猫' }])
+      })
     } finally {
       globalThis.setTimeout = originalSetTimeout
     }

@@ -1,7 +1,6 @@
 import {
   isBoolean,
   isPlainObject,
-  isStringRecord,
   readJson,
   removeKey,
   writeJson,
@@ -10,20 +9,20 @@ import type { LanguageChoice } from '../components/LanguagePicker'
 import type { DisplayOptions } from '../components/SentenceView'
 import { VALID_MODES, type Mode } from './url-sync'
 
-export type ExplicitMode = Exclude<Mode, 'auto'>
+type ExplicitMode = Exclude<Mode, 'auto'>
 
 export interface ReaderHistoryEntry {
   text: string
   mode?: ExplicitMode
 }
 
-export type StoredReaderHistoryItem = string | { text: string; mode?: Mode }
+type StoredReaderHistoryItem = string | { text: string; mode?: Mode }
 
 export function toHistoryEntry(text: string, mode: Mode = 'auto'): ReaderHistoryEntry {
   return mode === 'auto' ? { text } : { text, mode }
 }
 
-export function serializeReaderHistoryItem(entry: ReaderHistoryEntry): StoredReaderHistoryItem {
+function serializeReaderHistoryItem(entry: ReaderHistoryEntry): StoredReaderHistoryItem {
   return entry.mode ? { text: entry.text, mode: entry.mode } : entry.text
 }
 
@@ -67,18 +66,10 @@ export function isDisplayOptions(value: unknown): value is DisplayOptions {
   )
 }
 
-export function isReaderHistory(value: unknown): value is StoredReaderHistoryItem[] {
-  return Array.isArray(value) && value.every((item) => normalizeReaderHistoryItem(item) !== undefined)
-}
-
 export function isLanguageChoice(value: unknown): value is LanguageChoice {
   if (!isPlainObject(value)) return false
   if (value.mode === 'auto' || value.mode === 'en') return true
   return value.mode === 'custom' && typeof value.lang === 'string' && value.lang.length > 0
-}
-
-export function isImePicks(value: unknown): value is Record<string, string> {
-  return isStringRecord(value)
 }
 
 const isAnyJson = (value: unknown): value is unknown => value !== undefined
@@ -93,16 +84,6 @@ function readSanitized<T>(key: string, fallback: T, sanitize: (value: unknown) =
     return fallback
   }
   if (JSON.stringify(clean) !== JSON.stringify(parsed)) writeJson(key, clean)
-  return clean
-}
-
-export function sanitizeReaderHistory(value: unknown): ReaderHistoryEntry[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const clean: ReaderHistoryEntry[] = []
-  for (const item of value) {
-    const normalized = normalizeReaderHistoryItem(item)
-    if (normalized !== undefined) clean.push(normalized)
-  }
   return clean
 }
 

@@ -463,14 +463,15 @@ describe('ReaderApp translation decoupling and discrete-action timer bypass', ()
     expect(recorded).not.toContain(900)
     expect(await screen.findByText('I want to eat sushi.')).toBeInTheDocument()
 
-    // Mode switch to Japanese runs analysis and translation with 0 ms delay.
+    // Mode switch from English back to matching Romaji runs analysis and translation with 0 ms delay.
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
     recorded.length = 0
     tokenizeSpy.mockClear()
     translateSpy.mockClear()
-    fireEvent.click(screen.getByRole('radio', { name: 'Japanese' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Romaji' }))
     await waitFor(() => {
-      expect(tokenizeSpy).toHaveBeenCalledWith('watashi wa sushi ga tabetai desu')
-      expect(translateSpy).toHaveBeenCalledWith('watashi wa sushi ga tabetai desu', 'EN-US', expect.any(AbortSignal))
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしがたべたいです')
+      expect(translateSpy).toHaveBeenCalledWith('わたしはすしがたべたいです', 'EN-US', expect.any(AbortSignal))
     })
     expect(recorded).not.toContain(280)
     expect(recorded).not.toContain(900)

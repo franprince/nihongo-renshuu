@@ -73,9 +73,13 @@ describe("Words GameCard", () => {
 
     const analyzerLink = screen.getByRole("link", { name: /Inspect in Analyzer/i })
     expect(analyzerLink.getAttribute("href")).toBe("/analyzer?q=%E6%84%9B&from=words&kanji=%E6%84%9B")
+    expect(analyzerLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(analyzerLink).not.toHaveClass("h-8")
     const jishoLink = screen.getByRole("link", { name: /Jisho/i })
     expect(jishoLink.getAttribute("href")).toBe("https://jisho.org/search/%E6%84%9B")
     expect(jishoLink.getAttribute("target")).toBe("_blank")
+    expect(jishoLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(jishoLink).not.toHaveClass("h-8")
   })
 
   it("invokes onQuestionCorrect when a reviewed word is answered correctly", async () => {
@@ -330,6 +334,61 @@ describe("Words GameCard", () => {
   for (const gameType of ["characters", "guess"] as const) {
     it(`renders Remove from review and Inspect in Analyzer for Review Deck prompts in ${gameType} mode`, async () => {
       saveReviewItem("words", reviewQuestion, "saved")
+      const distractors: JapaneseWord[] = [
+        { kana: "かきく", romaji: "kakiku", type: "hiragana", groups: ["k"] },
+        { kana: "さしす", romaji: "sashisu", type: "hiragana", groups: ["s"] },
+      ]
+      let distractorIndex = 0
+      const getWord = spyOn(words, "getRandomWord").mockImplementation(
+        async () => distractors[distractorIndex++ % distractors.length]!,
+      )
+
+      try {
+        const { container } = render(
+          <I18nProvider initialLang="en">
+            <LiveAnnouncerProvider>
+              <GameCard
+                mode="hiragana"
+                gameType={gameType}
+                filter={defaultFilter}
+                sessionId={gameType === "characters" ? 14 : 15}
+                onSessionEvent={mock()}
+                reviewQuestions={[reviewQuestion]}
+                reviewSource="deck"
+              />
+            </LiveAnnouncerProvider>
+          </I18nProvider>
+        )
+
+        await waitFor(() => expect(screen.getByTestId("question-display").textContent).toBe("あいう"))
+        if (gameType === "guess") {
+          await waitFor(() => expect(screen.getAllByTestId("guess-option")).toHaveLength(3))
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "aiu" }))
+          })
+        } else {
+          fireEvent.change(screen.getByRole("textbox"), { target: { value: "aiu" } })
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Check" }))
+          })
+        }
+
+        await waitFor(() => {
+          expect(container.querySelector(".result-sheet")).not.toBeNull()
+        })
+        expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
+        expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
+        expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
+      } finally {
+        getWord.mockRestore()
+      }
+    })
+
+    it(`omits Save to review and Inspect in Analyzer for mistake review prompts in ${gameType} mode`, async () => {
+      const mistakePrompt = {
+        word: { kana: "あいう", romaji: "aiu", type: "hiragana" as const, groups: [] },
+        options: gameType === "guess" ? ["aiu", "ka", "sa"] : null,
+      }
 
       const { container } = render(
         <I18nProvider initialLang="en">
@@ -338,9 +397,10 @@ describe("Words GameCard", () => {
               mode="hiragana"
               gameType={gameType}
               filter={defaultFilter}
-              sessionId={gameType === "characters" ? 14 : 15}
+              sessionId={gameType === "characters" ? 16 : 17}
               onSessionEvent={mock()}
-              reviewQuestions={[reviewQuestion]}
+              reviewQuestions={[mistakePrompt]}
+              reviewSource="mistakes"
             />
           </LiveAnnouncerProvider>
         </I18nProvider>
@@ -362,9 +422,9 @@ describe("Words GameCard", () => {
       await waitFor(() => {
         expect(container.querySelector(".result-sheet")).not.toBeNull()
       })
-      expect(screen.getByRole("button", { name: /Remove from review/i })).toBeTruthy()
-      expect(screen.getByRole("link", { name: /Inspect in Analyzer/i })).toBeTruthy()
-      expect(screen.getByRole("link", { name: /Jisho/i })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /Save to review/i })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Inspect in Analyzer/i })).toBeNull()
+      expect(screen.queryByRole("link", { name: /Jisho/i })).toBeNull()
     })
   }
 

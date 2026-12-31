@@ -96,4 +96,38 @@ describe("PracticeSettingsDialog scroll cue", () => {
     )
     expect(screen.getByText(en["practice.restartNotice"])).toBeTruthy()
   })
+
+  it("renders earlyCompleteNotice in the footer live region when showEarlyCompleteNotice is true and yields to showRestartNotice", () => {
+    const { rerender } = render(
+      <I18nProvider initialLang="en">
+        <PracticeSettingsDialog open onOpenChange={mock()} onApply={mock()} showEarlyCompleteNotice={false}>
+          <div>Settings body</div>
+        </PracticeSettingsDialog>
+      </I18nProvider>
+    )
+    const dialog = screen.getByRole("dialog")
+    const statusRegion = dialog.querySelector('footer [role="status"]')
+    expect(statusRegion).not.toBeNull()
+    expect(screen.queryByText(en["practice.earlyCompleteNotice"])).toBeNull()
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <PracticeSettingsDialog open onOpenChange={mock()} onApply={mock()} showEarlyCompleteNotice>
+          <div>Settings body</div>
+        </PracticeSettingsDialog>
+      </I18nProvider>
+    )
+    expect(statusRegion?.textContent).toContain(en["practice.earlyCompleteNotice"])
+    expect(screen.queryByText(en["practice.restartNotice"])).toBeNull()
+
+    rerender(
+      <I18nProvider initialLang="en">
+        <PracticeSettingsDialog open onOpenChange={mock()} onApply={mock()} showRestartNotice showEarlyCompleteNotice>
+          <div>Settings body</div>
+        </PracticeSettingsDialog>
+      </I18nProvider>
+    )
+    expect(statusRegion?.textContent).toContain(en["practice.restartNotice"])
+    expect(screen.queryByText(en["practice.earlyCompleteNotice"])).toBeNull()
+  })
 })

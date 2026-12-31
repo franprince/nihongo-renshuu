@@ -7,8 +7,10 @@ import {
   NOTEBOOK_CJK_CORE_FONTS_LINK_ID,
   NOTEBOOK_CJK_EXTENDED_FONTS_HREF,
   NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID,
+  THEME_BACKGROUND_COLORS,
   THEME_BOOTSTRAP_SCRIPT,
   THEME_STORAGE_KEY,
+  THEME_SWATCHES,
   VALID_THEMES,
   isDarkTheme,
   isNotebookTheme,
@@ -72,6 +74,13 @@ describe("theme constants and validation", () => {
     expect(NOTEBOOK_CJK_EXTENDED_FONTS_HREF).toMatch(/^\/fonts\/[a-f0-9]{12}\/notebook-cjk-extended\.css$/)
   })
 
+  it("derives THEME_BACKGROUND_COLORS from THEME_SWATCHES for all eleven themes", () => {
+    expect(Object.keys(THEME_BACKGROUND_COLORS).sort()).toEqual([...VALID_THEMES].sort())
+    for (const theme of VALID_THEMES) {
+      expect(THEME_BACKGROUND_COLORS[theme]).toBe(THEME_SWATCHES[theme].background)
+    }
+  })
+
   it("gates extended CJK fonts strictly to kanji-capable routes", () => {
     for (const route of ["/kanji", "/kanji/", "/analyzer", "/analyzer/"]) {
       expect(needsExtendedCjkFonts(route)).toBe(true)
@@ -85,12 +94,17 @@ describe("theme constants and validation", () => {
 describe("THEME_BOOTSTRAP_SCRIPT", () => {
   const coreLinks = () => document.head.querySelectorAll(`#${NOTEBOOK_CJK_CORE_FONTS_LINK_ID}`)
   const extendedLinks = () => document.head.querySelectorAll(`#${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}`)
+  const themeColorMetas = () => document.head.querySelectorAll('meta[name="theme-color"]')
 
   afterEach(() => {
     localStorage.clear()
     setTestPath("/")
-    for (const link of [...Array.from(coreLinks()), ...Array.from(extendedLinks())]) {
-      link.remove()
+    for (const el of [
+      ...Array.from(coreLinks()),
+      ...Array.from(extendedLinks()),
+      ...Array.from(themeColorMetas()),
+    ]) {
+      el.remove()
     }
   })
 
@@ -200,8 +214,41 @@ describe("THEME_BOOTSTRAP_SCRIPT", () => {
     try {
       expect(() => new Function(THEME_BOOTSTRAP_SCRIPT)()).not.toThrow()
       expect(document.documentElement.getAttribute("data-theme")).toBe(DEFAULT_THEME)
+      expect(themeColorMetas()).toHaveLength(1)
+      expect(themeColorMetas()[0]?.getAttribute("content")).toBe(THEME_SWATCHES[DEFAULT_THEME].background)
     } finally {
       Storage.prototype.getItem = originalGetItem
     }
+  })
+
+  it("updates an existing meta[name='theme-color'] in place for all 11 saved themes without duplicating", () => {
+    const meta = document.createElement("meta")
+    meta.name = "theme-color"
+    meta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(meta)
+
+    for (const theme of VALID_THEMES) {
+      document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+
+      new Function(THEME_BOOTSTRAP_SCRIPT)()
+
+      expect(document.documentElement.getAttribute("data-theme")).toBe(theme)
+      expect(themeColorMetas()).toHaveLength(1)
+      expect(themeColorMetas()[0]).toBe(meta)
+      expect(meta.getAttribute("content")).toBe(THEME_SWATCHES[theme].background)
+    }
+  })
+
+  it("creates meta[name='theme-color'] in document.head when missing and ignores prototype keys", () => {
+    expect(themeColorMetas()).toHaveLength(0)
+    document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
+    localStorage.setItem(THEME_STORAGE_KEY, "toString")
+
+    new Function(THEME_BOOTSTRAP_SCRIPT)()
+
+    expect(document.documentElement.getAttribute("data-theme")).toBe(DEFAULT_THEME)
+    expect(themeColorMetas()).toHaveLength(1)
+    expect(themeColorMetas()[0]?.getAttribute("content")).toBe(THEME_SWATCHES[DEFAULT_THEME].background)
   })
 })

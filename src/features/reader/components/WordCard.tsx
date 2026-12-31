@@ -1,12 +1,12 @@
 import { ArrowRight, ChevronDown } from 'lucide-react'
-import { memo, useContext, useMemo, useState, type ReactNode } from 'react'
+import { memo, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
 import { createWordReviewQuestion } from '@/lib/review-deck-analyzer'
 import type { WordQuestion } from '@/lib/japanese/words'
 import { useReaderI18n as useI18n } from '../i18n'
 import type { Segment } from '../lib/analyze'
-import { getKanji, type Word } from '../lib/dictionary'
+import { getKanji, getKanjiVersion, subscribeKanji, type Word } from '../lib/dictionary'
 import { furigana, hepburn, isKanji, type FuriganaPart } from '../lib/japanese'
 import { ActiveKanji } from './active-kanji'
 import { Badge, Card, Ruby, SpeakButton } from './ui'
@@ -22,7 +22,7 @@ function More({ count, open, onToggle, label }: { count: number; open: boolean; 
       aria-expanded={open}
       aria-label={label}
       title={label}
-      className="inline-flex min-h-6 min-w-6 items-center justify-center gap-0.5 rounded px-1.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground sm:min-h-6 sm:min-w-6 sm:rounded sm:px-1.5 sm:hover:bg-transparent"
     >
       <ChevronDown aria-hidden="true" className={`size-3.5 transition ${open ? 'rotate-180' : ''}`} />
       {open ? '' : `+${count}`}
@@ -93,11 +93,12 @@ export function KanjiHint({ wide, panelOpen = false }: { wide: boolean; panelOpe
 export function KanjiChips({ text, extra = '', onKanji }: { text: string; extra?: string; onKanji: (c: string) => void }) {
   const { t } = useI18n()
   const active = useContext(ActiveKanji)
-  // Kanji from `extra` (another spelling of the word) only appear when KANJIDIC has them.
-  const chars = useMemo(
-    () => [...new Set([...text].filter(isKanji).concat([...extra].filter((c) => isKanji(c) && getKanji(c))))],
-    [text, extra],
-  )
+  const kanjiVersion = useSyncExternalStore(subscribeKanji, getKanjiVersion, getKanjiVersion)
+  // Only characters present in KANJIDIC appear as interactive chips.
+  const chars = useMemo(() => {
+    void kanjiVersion
+    return [...new Set([...text, ...extra].filter((c) => isKanji(c) && Boolean(getKanji(c))))]
+  }, [text, extra, kanjiVersion])
   if (!chars.length) return null
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -112,7 +113,7 @@ export function KanjiChips({ text, extra = '', onKanji }: { text: string; extra?
             onClick={() => onKanji(c)}
             title={label}
             aria-pressed={active !== undefined ? open : undefined}
-            className={`group inline-flex items-center gap-1.5 rounded-lg border p-1 text-left transition hover:border-primary hover:bg-primary-soft ${
+            className={`group inline-flex min-h-11 items-center gap-1.5 rounded-lg border p-1.5 text-left transition hover:border-primary hover:bg-primary-soft sm:min-h-0 sm:p-1 ${
               open ? 'border-primary bg-primary-soft' : 'border-border bg-background'
             }`}
           >
