@@ -1,3 +1,28 @@
+# [3.36.0](https://github.com/franprince/nihongo-renshuu/compare/v3.35.0...v3.36.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **a11y:** make MobileWordsetModal scroll body keyboard focusable ([#467](https://github.com/franprince/nihongo-renshuu/issues/467)) ([74bde6b](https://github.com/franprince/nihongo-renshuu/commit/74bde6bcf6a13db7b87bb235b0f5f7fcaf5abb74))
+* **reader:** filter non-dictionary kanji chips and add inspector fallback ([#462](https://github.com/franprince/nihongo-renshuu/issues/462)) ([7a8d857](https://github.com/franprince/nihongo-renshuu/commit/7a8d857015d8cab5d2608c802ae5934a4416ae94))
+* **reader:** reset stale analysis results on clear and mode switches ([#466](https://github.com/franprince/nihongo-renshuu/issues/466)) ([8e769d1](https://github.com/franprince/nihongo-renshuu/commit/8e769d1fd1cf3dc24ee12619a063eba0e864402d))
+* **reader:** separate saved Kana IME preference from active mode state ([#469](https://github.com/franprince/nihongo-renshuu/issues/469)) ([d71bb94](https://github.com/franprince/nihongo-renshuu/commit/d71bb94c89f8c1ac1a5e0349535d9657477d86b3))
+* **reader:** suppress analysis and translation on locked-mode mismatch ([#468](https://github.com/franprince/nihongo-renshuu/issues/468)) ([e15f94d](https://github.com/franprince/nihongo-renshuu/commit/e15f94d4e38f022e66bde40db4dea887688516d5))
+
+
+### Features
+
+* add inline exit confirmation for active review sessions ([#426](https://github.com/franprince/nihongo-renshuu/issues/426)) ([6b111df](https://github.com/franprince/nihongo-renshuu/commit/6b111dff8b6fa95827368ea899b29840543662ba))
+* **mobile:** standardize 44px touch targets and unify MobileWordsetModal ([#460](https://github.com/franprince/nihongo-renshuu/issues/460)) ([35f9fd7](https://github.com/franprince/nihongo-renshuu/commit/35f9fd7ac923495e653d03974f9a661ee2952f99))
+* **reader:** add symmetric mode-mismatch recovery, Spotify auto resets, and history guards ([#463](https://github.com/franprince/nihongo-renshuu/issues/463)) ([d842626](https://github.com/franprince/nihongo-renshuu/commit/d842626500c9029d6de8b998b51972669f8d55b2))
+* **reader:** standardize Analyzer controls on 44px mobile primitives ([#470](https://github.com/franprince/nihongo-renshuu/issues/470)) ([d013dc3](https://github.com/franprince/nihongo-renshuu/commit/d013dc33b5654da9be2f880d7cbea332b71c60e7))
+* **session:** warn before early session end and align summary counts ([#461](https://github.com/franprince/nihongo-renshuu/issues/461)) ([d07b973](https://github.com/franprince/nihongo-renshuu/commit/d07b973e3158da3e8d8161d90d03024aa0b4f256))
+
+
+### Performance Improvements
+
+* **wordsets:** hydrate binary wordsets lazily with columnar views ([#337](https://github.com/franprince/nihongo-renshuu/issues/337)) ([07a18a0](https://github.com/franprince/nihongo-renshuu/commit/07a18a093ea60c2dfe7c69141b9564862327bdc9))
+
 # [3.35.0](https://github.com/franprince/nihongo-renshuu/compare/v3.34.0...v3.35.0) (2026-12-30)
 
 
