@@ -67,7 +67,10 @@ for (const game of ['words', 'numbers', 'dates', 'kanji'] as const) {
                     await page.getByRole('button', { name: next, exact: true }).click()
                 }
             } else {
-                await expect(page.getByText(game === 'dates' ? 'Incorrect' : 'Correct!', { exact: true })).toBeVisible()
+                await expect(page.getByText(game === 'dates' ? 'Skipped' : 'Correct!', { exact: true })).toBeVisible()
+                if (game === 'dates') {
+                    await expect(page.getByText('Incorrect', { exact: true })).toBeHidden()
+                }
                 await page.getByRole('button', { name: 'View Summary', exact: true }).click()
             }
         }
