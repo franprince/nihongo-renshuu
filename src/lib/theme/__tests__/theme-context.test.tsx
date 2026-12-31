@@ -7,7 +7,10 @@ import {
   NOTEBOOK_CJK_CORE_FONTS_LINK_ID,
   NOTEBOOK_CJK_EXTENDED_FONTS_HREF,
   NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID,
+  THEME_BOOTSTRAP_SCRIPT,
   THEME_STORAGE_KEY,
+  THEME_SWATCHES,
+  VALID_THEMES,
 } from "../constants"
 import {
   ThemeProvider,
@@ -38,6 +41,10 @@ function getExtendedFontLinks() {
   return document.head.querySelectorAll(`link[rel="stylesheet"][href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"]`)
 }
 
+function getThemeColorMetas() {
+  return document.head.querySelectorAll('meta[name="theme-color"]')
+}
+
 function renderAtPath(pathname: string) {
   return render(
     <PathnameContext value={pathname}>
@@ -52,12 +59,12 @@ function resetThemeTestDom() {
   localStorage.clear()
   document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
   window.history.replaceState(null, "", "/")
-  for (const link of Array.from(
+  for (const el of Array.from(
     document.head.querySelectorAll(
-      `#${NOTEBOOK_CJK_CORE_FONTS_LINK_ID}, #${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}, link[href="${NOTEBOOK_CJK_CORE_FONTS_HREF}"], link[href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"]`,
+      `#${NOTEBOOK_CJK_CORE_FONTS_LINK_ID}, #${NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID}, link[href="${NOTEBOOK_CJK_CORE_FONTS_HREF}"], link[href="${NOTEBOOK_CJK_EXTENDED_FONTS_HREF}"], meta[name="theme-color"]`,
     ),
   )) {
-    link.remove()
+    el.remove()
   }
 }
 
@@ -225,5 +232,93 @@ describe("ThemeProvider async CJK font loading", () => {
 
     expect(getExtendedFontLinks()).toHaveLength(1)
     expect(preExisting.media).toBe("all")
+  })
+})
+
+describe("ThemeProvider browser theme-color synchronization", () => {
+  it("creates meta[name='theme-color'] in document.head when missing on initial mount", () => {
+    expect(getThemeColorMetas()).toHaveLength(0)
+
+    renderAtPath("/")
+
+    const metas = getThemeColorMetas()
+    expect(metas).toHaveLength(1)
+    expect(metas[0]?.getAttribute("content")).toBe(THEME_SWATCHES[DEFAULT_THEME].background)
+  })
+
+  it("updates an existing meta[name='theme-color'] in place on mount, route changes, and setTheme without duplicating", () => {
+    const existingMeta = document.createElement("meta")
+    existingMeta.name = "theme-color"
+    existingMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(existingMeta)
+
+    localStorage.setItem(THEME_STORAGE_KEY, "midnight")
+    const { rerender } = renderAtPath("/")
+
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(getThemeColorMetas()[0]).toBe(existingMeta)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    rerender(
+      <PathnameContext value="/kanji">
+        <ThemeProvider>
+          <ThemeHarness />
+        </ThemeProvider>
+      </PathnameContext>,
+    )
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    act(() => {
+      screen.getByRole("button", { name: "notebook-dark" }).click()
+    })
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES["notebook-dark"].background)
+
+    act(() => {
+      screen.getByRole("button", { name: "daylight" }).click()
+    })
+    expect(getThemeColorMetas()).toHaveLength(1)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+  })
+
+  it("syncs meta[name='theme-color'] for all 11 themes during pre-paint bootstrap and after ThemeProvider mount", () => {
+    const existingMeta = document.createElement("meta")
+    existingMeta.name = "theme-color"
+    existingMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(existingMeta)
+
+    for (const theme of VALID_THEMES) {
+      document.documentElement.setAttribute("data-theme", DEFAULT_THEME)
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+
+      new Function(THEME_BOOTSTRAP_SCRIPT)()
+      expect(getThemeColorMetas()).toHaveLength(1)
+      expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES[theme].background)
+
+      const { unmount } = renderAtPath("/")
+      expect(getThemeColorMetas()).toHaveLength(1)
+      expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES[theme].background)
+      unmount()
+    }
+  })
+
+  it("deduplicates multiple meta[name='theme-color'] tags to a single synced element", () => {
+    const first = document.createElement("meta")
+    first.name = "theme-color"
+    first.content = THEME_SWATCHES.lavender.background
+    const second = document.createElement("meta")
+    second.name = "theme-color"
+    second.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(first)
+    document.head.appendChild(second)
+
+    localStorage.setItem(THEME_STORAGE_KEY, "lavender")
+    renderAtPath("/")
+
+    const metas = getThemeColorMetas()
+    expect(metas).toHaveLength(1)
+    expect(metas[0]).toBe(second)
+    expect(metas[0]?.getAttribute("content")).toBe(THEME_SWATCHES.lavender.background)
   })
 })

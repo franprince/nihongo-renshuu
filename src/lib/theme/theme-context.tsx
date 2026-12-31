@@ -12,6 +12,7 @@ import {
   NOTEBOOK_CJK_CORE_FONTS_LINK_ID,
   NOTEBOOK_CJK_EXTENDED_FONTS_HREF,
   NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID,
+  THEME_BACKGROUND_COLORS,
   THEME_STORAGE_KEY,
   isNotebookTheme,
   isTheme,
@@ -76,6 +77,28 @@ function ensureStylesheetLoaded(
   }
 }
 
+function syncThemeColorMeta(theme: Theme): void {
+  try {
+    const color = THEME_BACKGROUND_COLORS[theme] ?? THEME_BACKGROUND_COLORS[DEFAULT_THEME]
+    const metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    if (metas.length > 0) {
+      const target = metas[metas.length - 1]!
+      target.setAttribute("content", color)
+      for (let i = 0; i < metas.length - 1; i += 1) {
+        metas[i]?.remove()
+      }
+      return
+    }
+    if (!document.head) return
+    const meta = document.createElement("meta")
+    meta.name = "theme-color"
+    meta.setAttribute("content", color)
+    document.head.appendChild(meta)
+  } catch {
+    // Ignore DOM access failures in restricted environments.
+  }
+}
+
 export function ensureNotebookExtendedCjkFonts(theme?: Theme): void {
   if (typeof document === "undefined") return
   const activeTheme = theme ?? document.documentElement.getAttribute("data-theme")
@@ -101,6 +124,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // trigger a spurious CJK font stylesheet request.
     const effectiveTheme = !hasExplicitChangeRef.current ? (readStoredTheme() ?? theme) : theme
     document.documentElement.setAttribute("data-theme", effectiveTheme)
+    syncThemeColorMeta(effectiveTheme)
     if (isNotebookTheme(effectiveTheme)) {
       ensureStylesheetLoaded(NOTEBOOK_CJK_CORE_FONTS_LINK_ID, NOTEBOOK_CJK_CORE_FONTS_HREF)
       const currentPath = pathname ?? (typeof window !== "undefined" ? window.location.pathname : null)

@@ -3,21 +3,14 @@
 import { useEffect, useState } from "react"
 import { BrandMark, ErrorStateCard } from "@/components/error-state-card"
 import { DEFAULT_LANG, type Language } from "@/lib/i18n/translations"
+import {
+  DEFAULT_THEME,
+  THEME_STORAGE_KEY,
+  THEME_SWATCHES,
+  isTheme,
+} from "@/lib/theme/constants"
+import type { Theme } from "@/types/ui"
 import "./globals.css"
-
-const ALLOWED_THEMES = new Set([
-  "notebook",
-  "daylight",
-  "lavender",
-  "mint",
-  "notebook-dark",
-  "notebook-indigo",
-  "midnight",
-  "sakura",
-  "ocean",
-  "forest",
-  "sunset",
-])
 
 const STATIC_COPY: Record<
   Language,
@@ -63,21 +56,21 @@ const STATIC_COPY: Record<
   },
 }
 
-function readSavedPreferences(): { theme: string; lang: Language } {
+function readSavedPreferences(): { theme: Theme; lang: Language } {
   if (typeof window === "undefined") {
-    return { theme: "notebook", lang: DEFAULT_LANG }
+    return { theme: DEFAULT_THEME, lang: DEFAULT_LANG }
   }
 
-  let theme = "notebook"
+  let theme: Theme = DEFAULT_THEME
   let lang: Language = DEFAULT_LANG
 
   try {
-    const savedTheme = window.localStorage.getItem("theme")
-    if (savedTheme && ALLOWED_THEMES.has(savedTheme)) {
+    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (isTheme(savedTheme)) {
       theme = savedTheme
     }
   } catch {
-    theme = "notebook"
+    theme = DEFAULT_THEME
   }
 
   try {
@@ -115,6 +108,7 @@ export default function GlobalError({
     <html lang={lang} data-theme={theme} suppressHydrationWarning>
       <head>
         <title>{copy.pageTitle}</title>
+        <meta name="theme-color" content={THEME_SWATCHES[theme].background} />
       </head>
       <body className="flex min-h-screen flex-col bg-background text-foreground antialiased">
         <header className="site-header border-b border-border bg-card px-4 sm:px-6">
