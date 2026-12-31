@@ -409,12 +409,13 @@ describe("localized document.title sync in I18nProvider", () => {
     )
     expect(document.title).toBe("Práctica de Rōmaji | Nihongo Renshū")
 
-    // Simulate Next.js streaming metadata inserting a static English <title> into <head>.
+    // Simulate Next.js streaming metadata inserting a static English <title> before the existing <title> in <head>.
     const titleEl = document.createElement("title")
     titleEl.textContent = "Words Practice — Kana Romaji Drills | Nihongo Renshū"
-    document.head.appendChild(titleEl)
+    document.head.prepend(titleEl)
 
     try {
+      expect(document.title).toBe("Words Practice — Kana Romaji Drills | Nihongo Renshū")
       await waitFor(() => expect(document.title).toBe("Práctica de Rōmaji | Nihongo Renshū"))
     } finally {
       titleEl.remove()
