@@ -38,7 +38,7 @@ function percentile(values: number[], p: number): number {
   return sorted[Math.floor(sorted.length * p)]!
 }
 
-describe('wordsWithKanji lazy inverted index', () => {
+describe('wordsWithKanjiAsync lazy inverted index', () => {
   const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
   const commonWords = toWords(commonRaw)
 
@@ -46,7 +46,7 @@ describe('wordsWithKanji lazy inverted index', () => {
     dict.resetDictionary()
   })
 
-  it('matches reference full-scan ordering identically across words-common.json', () => {
+  it('matches reference full-scan ordering identically across words-common.json', async () => {
     dict.addWords(commonRaw)
 
     const testChars = [
@@ -75,7 +75,7 @@ describe('wordsWithKanji lazy inverted index', () => {
 
     for (const ch of testChars) {
       for (const limit of [1, 5, 12, 50]) {
-        const actual = dict.wordsWithKanji(ch, limit)
+        const actual = await dict.wordsWithKanjiAsync(ch, limit)
         const expected = referenceWordsWithKanji(commonWords, ch, limit)
         expect(actual.map((w) => w.id)).toEqual(expected.map((w) => w.id))
         expect(new Set(actual.map((w) => w.id)).size).toBe(actual.length)
@@ -83,12 +83,12 @@ describe('wordsWithKanji lazy inverted index', () => {
     }
 
     // Repeated call on already-sorted bucket returns identical results.
-    expect(dict.wordsWithKanji('日', 20).map((w) => w.id)).toEqual(
+    expect((await dict.wordsWithKanjiAsync('日', 20)).map((w) => w.id)).toEqual(
       referenceWordsWithKanji(commonWords, '日', 20).map((w) => w.id),
     )
   })
 
-  it('deduplicates repeated characters within a word and handles surrogate pairs cleanly', () => {
+  it('deduplicates repeated characters within a word and handles surrogate pairs cleanly', async () => {
     const fixture: RawWord[] = [
       makeWord(['日々', '日日'], 'ひび', 'every day', { common: true, jlpt: 'N3' }),
       makeWord(['日曜日'], 'にちようび', 'Sunday', { common: true, jlpt: 'N5' }),
@@ -101,18 +101,18 @@ describe('wordsWithKanji lazy inverted index', () => {
     dict.addWords(fixture)
 
     for (const ch of ['日', '々', '𠮷', '𠮟', '野']) {
-      const actual = dict.wordsWithKanji(ch, 12)
+      const actual = await dict.wordsWithKanjiAsync(ch, 12)
       const expected = referenceWordsWithKanji(expectedWords, ch, 12)
       expect(actual.map((w) => w.id)).toEqual(expected.map((w) => w.id))
       expect(new Set(actual.map((w) => w.id)).size).toBe(actual.length)
     }
 
     // Non-BMP surrogate pair matches only the exact astral character, not a BMP prefix.
-    expect(dict.wordsWithKanji('𠮷').map((w) => w.kanji[0])).toEqual(['𠮷𠮷', '𠮷野家'])
-    expect(dict.wordsWithKanji('𠮟').map((w) => w.kanji[0])).toEqual(['𠮟る'])
+    expect((await dict.wordsWithKanjiAsync('𠮷')).map((w) => w.kanji[0])).toEqual(['𠮷𠮷', '𠮷野家'])
+    expect((await dict.wordsWithKanjiAsync('𠮟')).map((w) => w.kanji[0])).toEqual(['𠮟る'])
   })
 
-  it('handles limit <= 0 and falls back for empty, multi-character, and lone-surrogate inputs', () => {
+  it('handles limit <= 0 and falls back for empty, multi-character, and lone-surrogate inputs', async () => {
     const fixture: RawWord[] = [
       makeWord(['日本'], 'にほん', 'Japan', { common: true, jlpt: 'N5' }),
       makeWord(['日本語'], 'にほんご', 'Japanese language', { common: true, jlpt: 'N5' }),
@@ -123,28 +123,28 @@ describe('wordsWithKanji lazy inverted index', () => {
     const expectedWords = toWords(fixture)
     dict.addWords(fixture)
 
-    expect(dict.wordsWithKanji('日', 0)).toEqual([])
-    expect(dict.wordsWithKanji('日', -5)).toEqual([])
-    expect(dict.wordsWithKanji('日本', 0)).toEqual([])
+    expect(await dict.wordsWithKanjiAsync('日', 0)).toEqual([])
+    expect(await dict.wordsWithKanjiAsync('日', -5)).toEqual([])
+    expect(await dict.wordsWithKanjiAsync('日本', 0)).toEqual([])
 
     // Multi-character fallback matches substring via k.includes(char)
-    expect(dict.wordsWithKanji('日本', 10).map((w) => w.id)).toEqual(
+    expect((await dict.wordsWithKanjiAsync('日本', 10)).map((w) => w.id)).toEqual(
       referenceWordsWithKanji(expectedWords, '日本', 10).map((w) => w.id),
     )
 
     // Empty string fallback matches all words with at least one kanji spelling
-    expect(dict.wordsWithKanji('', 10).map((w) => w.id)).toEqual(
+    expect((await dict.wordsWithKanjiAsync('', 10)).map((w) => w.id)).toEqual(
       referenceWordsWithKanji(expectedWords, '', 10).map((w) => w.id),
     )
 
     // Lone high surrogate falls back to String.prototype.includes equivalence
     const highSurrogate = '𠮷'[0]!
-    expect(dict.wordsWithKanji(highSurrogate, 10).map((w) => w.id)).toEqual(
+    expect((await dict.wordsWithKanjiAsync(highSurrogate, 10)).map((w) => w.id)).toEqual(
       referenceWordsWithKanji(expectedWords, highSurrogate, 10).map((w) => w.id),
     )
   })
 
-  it('incrementally indexes words appended by a second addWords call (loadRest)', () => {
+  it('incrementally indexes words appended by a second addWords call (loadRest)', async () => {
     const initialBatch: RawWord[] = [
       makeWord(['木曜日'], 'もくようび', 'Thursday', { common: true, jlpt: 'N5' }),
       makeWord(['材木'], 'ざいもく', 'lumber', { common: false, jlpt: '' }),
@@ -153,8 +153,8 @@ describe('wordsWithKanji lazy inverted index', () => {
     dict.addWords(initialBatch)
 
     // Trigger initial indexing and sorting for both '木' and '山'.
-    expect(dict.wordsWithKanji('木').map((w) => w.kanji[0])).toEqual(['木曜日', '材木'])
-    expect(dict.wordsWithKanji('山').map((w) => w.kanji[0])).toEqual(['山道'])
+    expect((await dict.wordsWithKanjiAsync('木')).map((w) => w.kanji[0])).toEqual(['木曜日', '材木'])
+    expect((await dict.wordsWithKanjiAsync('山')).map((w) => w.kanji[0])).toEqual(['山道'])
 
     // Simulate loadRest appending a higher-ranked '木' word, a lower-ranked '木' word, and a new '川' word.
     const restBatch: RawWord[] = [
@@ -165,45 +165,45 @@ describe('wordsWithKanji lazy inverted index', () => {
     dict.addWords(restBatch)
 
     const allWords = toWords([...initialBatch, ...restBatch])
-    expect(dict.wordsWithKanji('木').map((w) => w.id)).toEqual(
+    expect((await dict.wordsWithKanjiAsync('木')).map((w) => w.id)).toEqual(
       referenceWordsWithKanji(allWords, '木').map((w) => w.id),
     )
-    expect(dict.wordsWithKanji('木').map((w) => w.kanji[0])).toEqual(['木', '木曜日', '大木', '材木'])
-    expect(dict.wordsWithKanji('山').map((w) => w.kanji[0])).toEqual(['山道'])
-    expect(dict.wordsWithKanji('川').map((w) => w.kanji[0])).toEqual(['川'])
+    expect((await dict.wordsWithKanjiAsync('木')).map((w) => w.kanji[0])).toEqual(['木', '木曜日', '大木', '材木'])
+    expect((await dict.wordsWithKanjiAsync('山')).map((w) => w.kanji[0])).toEqual(['山道'])
+    expect((await dict.wordsWithKanjiAsync('川')).map((w) => w.kanji[0])).toEqual(['川'])
   })
 
-  it('clears kanji index state on resetDictionary()', () => {
+  it('clears kanji index state on resetDictionary()', async () => {
     dict.addWords([
       makeWord(['本'], 'ほん', 'book', { common: true, jlpt: 'N5' }),
       makeWord(['日本'], 'にほん', 'Japan', { common: true, jlpt: 'N5' }),
     ])
-    expect(dict.wordsWithKanji('本').map((w) => w.kanji[0])).toEqual(['本', '日本'])
+    expect((await dict.wordsWithKanjiAsync('本')).map((w) => w.kanji[0])).toEqual(['本', '日本'])
 
     dict.resetDictionary()
-    expect(dict.wordsWithKanji('本')).toEqual([])
+    expect(await dict.wordsWithKanjiAsync('本')).toEqual([])
 
     dict.addWords([
       makeWord(['本当'], 'ほんとう', 'truth', { common: true, jlpt: 'N5' }),
     ])
-    const results = dict.wordsWithKanji('本')
+    const results = await dict.wordsWithKanjiAsync('本')
     expect(results.map((w) => w.kanji[0])).toEqual(['本当'])
     expect(results.map((w) => w.id)).toEqual([0])
   })
 
-  it('delivers sub-millisecond p50 lookups at common (23,111) and full JMdict (207,999) scale', () => {
+  it('delivers sub-millisecond p50 lookups at common (23,111) and full JMdict (207,999) scale', async () => {
     const sampleKanji = ['日', '人', '本', '学', '生', '見', '行', '大', '中', '出', '時', '年']
 
     // Common scale: 23,111 words (baseline: 2.48 ms p50)
     dict.addWords(commonRaw)
     // Warm up initial lazy index and bucket sorts
-    for (const ch of sampleKanji) dict.wordsWithKanji(ch)
+    for (const ch of sampleKanji) await dict.wordsWithKanjiAsync(ch)
 
     const commonTimes: number[] = []
     for (let i = 0; i < 60; i++) {
       const ch = sampleKanji[i % sampleKanji.length]!
       const start = performance.now()
-      const res = dict.wordsWithKanji(ch)
+      const res = await dict.wordsWithKanjiAsync(ch)
       commonTimes.push(performance.now() - start)
       expect(res.length).toBeGreaterThan(0)
     }
@@ -217,13 +217,13 @@ describe('wordsWithKanji lazy inverted index', () => {
     expect(dict.wordCount()).toBe(commonRaw.length * 9)
 
     // Warm up incremental tail index and touched bucket sorts
-    for (const ch of sampleKanji) dict.wordsWithKanji(ch)
+    for (const ch of sampleKanji) await dict.wordsWithKanjiAsync(ch)
 
     const fullTimes: number[] = []
     for (let i = 0; i < 60; i++) {
       const ch = sampleKanji[i % sampleKanji.length]!
       const start = performance.now()
-      const res = dict.wordsWithKanji(ch)
+      const res = await dict.wordsWithKanjiAsync(ch)
       fullTimes.push(performance.now() - start)
       expect(res.length).toBeGreaterThan(0)
     }
@@ -243,7 +243,7 @@ describe('wordsWithKanjiAsync and time-sliced kanji indexing', () => {
   const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
   const commonWords = toWords(commonRaw)
 
-  it('matches wordsWithKanji and referenceWordsWithKanji identically across words-common.json and edge cases', async () => {
+  it('matches referenceWordsWithKanji identically across words-common.json and edge cases', async () => {
     const fresh = await loadFreshDictionary('kanji-async-parity')
     fresh.addWords(commonRaw)
 
@@ -274,7 +274,6 @@ describe('wordsWithKanjiAsync and time-sliced kanji indexing', () => {
         const actual = await fresh.wordsWithKanjiAsync(ch, limit)
         const expected = referenceWordsWithKanji(commonWords, ch, limit)
         expect(actual.map((w) => w.id)).toEqual(expected.map((w) => w.id))
-        expect(actual.map((w) => w.id)).toEqual(fresh.wordsWithKanji(ch, limit).map((w) => w.id))
         expect(new Set(actual.map((w) => w.id)).size).toBe(actual.length)
       }
     }
@@ -307,12 +306,11 @@ describe('wordsWithKanjiAsync and time-sliced kanji indexing', () => {
       const actual = await fresh.wordsWithKanjiAsync(ch, 12)
       const expected = referenceWordsWithKanji(expectedFixture, ch, 12)
       expect(actual.map((w) => w.id)).toEqual(expected.map((w) => w.id))
-      expect(actual.map((w) => w.id)).toEqual(fresh.wordsWithKanji(ch, 12).map((w) => w.id))
       expect(new Set(actual.map((w) => w.id)).size).toBe(actual.length)
     }
   })
 
-  it('shares one in-flight pass across concurrent callers and covers mid-pass addWords and interleaved sync calls', async () => {
+  it('shares one in-flight pass across concurrent callers and covers mid-pass addWords', async () => {
     const fresh = await loadFreshDictionary('kanji-async-concurrency')
     // Use 4x commonRaw so indexing reliably yields at least twice.
     for (let i = 0; i < 4; i++) fresh.addWords(commonRaw)
@@ -322,7 +320,6 @@ describe('wordsWithKanjiAsync and time-sliced kanji indexing', () => {
     const prevScheduler = g.scheduler
     let yieldCalls = 0
     let appendedMidPass = false
-    let syncInterleaved = false
 
     g.scheduler = {
       yield: async () => {
@@ -331,10 +328,6 @@ describe('wordsWithKanjiAsync and time-sliced kanji indexing', () => {
           appendedMidPass = true
           // Simulate loadRest appending a higher-ranked word while the async pass is yielded.
           fresh.addWords([makeWord(['𠀋'], 'こうぞく', 'appended astral word', { common: true, jlpt: 'N5' })])
-        } else if (!syncInterleaved) {
-          syncInterleaved = true
-          // Interleave a synchronous lookup mid-pass.
-          fresh.wordsWithKanji('𠀋')
         }
         await new Promise<void>((resolve) => setTimeout(resolve, 0))
       },

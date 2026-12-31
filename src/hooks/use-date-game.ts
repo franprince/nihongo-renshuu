@@ -7,7 +7,7 @@ import { matchesJapaneseReading } from "@/lib/japanese/shared"
 import { createRandomSeed, createSeededRandom } from "@/lib/core/random"
 import { useBaseGame } from "./use-base-game"
 import { useHydrated } from "./use-hydrated"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
 import type { TranslationKey } from "@/lib/i18n/translations"
 
@@ -26,6 +26,7 @@ export interface UseDateGameReturn {
     setUserInput: (value: string) => void
     showResult: boolean
     isCorrect: boolean
+    feedback: SessionOutcome | null
     showNumbers: boolean
     setShowNumbers: (value: boolean) => void
     inputRef: React.RefObject<HTMLInputElement | null>
@@ -41,6 +42,9 @@ export function useDateGame({
     mode,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     disableNext = false,
     reviewQuestions,
     onQuestionMissed,
@@ -101,14 +105,22 @@ export function useDateGame({
 
     const handleNext = useCallback(() => {
         if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
         generateNewQuestion()
-    }, [disableNext, generateNewQuestion])
+    }, [disableNext, awaitingSummary, onViewSummary, generateNewQuestion])
 
     const handleSkip = useCallback(() => {
         if (disableNext || !skipQuestion()) return
         if (question) onQuestionMissed?.(question)
+        if (isFinalQuestion) {
+            setUserInput("")
+            return
+        }
         generateNewQuestion()
-    }, [disableNext, skipQuestion, generateNewQuestion, question, onQuestionMissed])
+    }, [disableNext, skipQuestion, isFinalQuestion, setUserInput, generateNewQuestion, question, onQuestionMissed])
 
     const handleDelete = useCallback(() => {
         if (showResult || disableNext) return
@@ -136,6 +148,7 @@ export function useDateGame({
         setUserInput,
         showResult,
         isCorrect,
+        feedback,
         showNumbers,
         setShowNumbers,
         inputRef,

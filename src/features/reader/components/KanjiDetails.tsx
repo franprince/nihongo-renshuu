@@ -1,13 +1,15 @@
 import Link from 'next/link'
-import { ArrowRight, RotateCcw, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, RotateCcw, X } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
+import { useAnnounce } from '@/components/ui/live-region'
+import { focusFirstAvailableTarget } from '@/lib/a11y/focus'
 import { useI18n as useCoreI18n } from '@/lib/i18n'
 import { useReviewDeck } from '@/hooks/use-review-deck'
 import { createKanjiReviewEntry } from '@/lib/review-deck-analyzer'
 import { useReaderI18n as useI18n } from '../i18n'
-import { getKanji, getStrokes, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
+import { getKanji, getKanjiVersion, getStrokes, subscribeKanji, wordsWithKanjiAsync, wordsWithKanjiIfReady, type Word } from '../lib/dictionary'
 import { hepburn, toRomaji } from '../lib/japanese'
 import { Badge, IconButton, SpeakButton } from './ui'
 
@@ -98,19 +100,29 @@ export const KanjiDetails = memo(function KanjiDetails({
   dictVersion = 0,
   onKanji,
   onClose,
+  previousKanji,
+  onBack,
 }: {
   char: string
   dictVersion?: number
   onKanji: (c: string) => void
   onClose?: () => void
+  previousKanji?: string
+  onBack?: () => void
 }) {
   const { t } = useI18n()
   const { t: tCore } = useCoreI18n()
+  const announce = useAnnounce()
+  const detailsRootRef = useRef<HTMLDivElement | null>(null)
+  const backButtonRef = useRef<HTMLButtonElement | null>(null)
+  const pendingNavigationFocusRef = useRef(false)
   const kanjiDeck = useReviewDeck('kanji')
+  const kanjiVersion = useSyncExternalStore(subscribeKanji, getKanjiVersion, getKanjiVersion)
   const k = useMemo(() => {
     void dictVersion
+    void kanjiVersion
     return getKanji(char)
-  }, [char, dictVersion])
+  }, [char, dictVersion, kanjiVersion])
   const warmExamples = useMemo(() => {
     void dictVersion
     return wordsWithKanjiIfReady(char)
@@ -139,12 +151,45 @@ export const KanjiDetails = memo(function KanjiDetails({
         : null,
     [char, k],
   )
+  const handleBack = useCallback(() => {
+    if (!onBack) return
+    pendingNavigationFocusRef.current = true
+    onBack()
+  }, [onBack])
+  const handleExampleKanji = useCallback((nextChar: string) => {
+    if (nextChar === char) return
+    pendingNavigationFocusRef.current = true
+    onKanji(nextChar)
+  }, [char, onKanji])
+  useEffect(() => {
+    if (!pendingNavigationFocusRef.current) return
+    pendingNavigationFocusRef.current = false
+    focusFirstAvailableTarget([backButtonRef, detailsRootRef], { includeMainFallback: true })
+    announce(t('reader.kanji.label', { char }))
+  }, [announce, char, t])
   return (
-    <div className="space-y-5">
+    <div
+      ref={detailsRootRef}
+      tabIndex={-1}
+      className="space-y-5 rounded-lg focus-visible:outline-none! focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
       <div className="flex items-start gap-4">
         <StrokeOrder key={char} char={char} />
         <div className="min-w-0 flex-1 space-y-2 pt-1">
           <div className="flex items-center justify-end gap-1">
+            {previousKanji && onBack && (
+              <button
+                ref={backButtonRef}
+                type="button"
+                onClick={handleBack}
+                aria-label={t('reader.kanji.backTo', { char: previousKanji })}
+                title={t('reader.kanji.backTo', { char: previousKanji })}
+                className="mr-auto inline-flex min-h-11 items-center gap-1 rounded-full border border-border bg-background px-3 text-xs font-medium text-foreground transition hover:border-primary hover:bg-secondary sm:h-8 sm:min-h-8 sm:px-2.5"
+              >
+                <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span lang="ja" className="font-hand text-sm leading-none">{previousKanji}</span>
+              </button>
+            )}
             <SpeakButton text={char} />
             {onClose && (
               <IconButton label={t('reader.close')} onClick={onClose}>
@@ -152,7 +197,7 @@ export const KanjiDetails = memo(function KanjiDetails({
               </IconButton>
             )}
           </div>
-          {k && (
+          {k ? (
             <>
               <p className="font-hand text-lg font-medium leading-snug">
                 <LangText lang="en">{k.meanings.join(', ')}</LangText>
@@ -166,6 +211,8 @@ export const KanjiDetails = memo(function KanjiDetails({
                 {k.jlpt && <Badge tone="accent">JLPT {k.jlpt}</Badge>}
               </div>
             </>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t('reader.kanji.unavailable')}</p>
           )}
         </div>
       </div>
@@ -177,7 +224,7 @@ export const KanjiDetails = memo(function KanjiDetails({
           {kanjiDeck.count > 0 && (
             <Link
               href="/kanji?review=1"
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:bg-primary-soft hover:text-primary-soft-foreground sm:min-h-8"
             >
               <span>{tCore('reviewDeck.practiceSavedKanji')}</span>
               <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
@@ -195,15 +242,15 @@ export const KanjiDetails = memo(function KanjiDetails({
         <div className="border-t border-dashed border-border pt-2">
           <ul className="divide-y divide-border" aria-label={t('reader.kanji.wordsWith', { char })}>
             {examples.map((w) => (
-              <li key={w.id} className="flex items-baseline gap-3 py-2">
+              <li key={w.id} className="flex items-baseline gap-3 py-1 sm:py-2">
                 <span lang="ja" className="inline-flex shrink-0 items-baseline font-hand text-lg">
                   {[...w.kanji[0]!].map((c, i) =>
                     c !== char && getKanji(c) ? (
                       <button
                         key={i}
                         type="button"
-                        onClick={() => onKanji(c)}
-                        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-0.5 hover:text-primary"
+                        onClick={() => handleExampleKanji(c)}
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-0.5 transition hover:bg-secondary hover:text-primary sm:min-h-6 sm:min-w-6 sm:hover:bg-transparent"
                       >
                         {c}
                       </button>

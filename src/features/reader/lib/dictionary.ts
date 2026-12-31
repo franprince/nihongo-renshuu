@@ -65,6 +65,24 @@ const words: Word[] = []
 const preNormalizedGlosses: (PreNormalizedWordGlosses | undefined)[] = []
 const byForm = new Map<string, Word[]>()
 const kanjiByChar = new Map<string, Kanji>()
+let kanjiVersion = 0
+const kanjiListeners = new Set<() => void>()
+
+function notifyKanjiListeners(): void {
+  kanjiVersion++
+  for (const listener of kanjiListeners) listener()
+}
+
+/** Subscribes to kanji dictionary load and reset updates. */
+export function subscribeKanji(listener: () => void): () => void {
+  kanjiListeners.add(listener)
+  return () => {
+    kanjiListeners.delete(listener)
+  }
+}
+
+/** Monotonic version incremented whenever the kanji dictionary loads or resets. */
+export const getKanjiVersion = (): number => kanjiVersion
 let glossIndex: Record<string, GlossPosting[] | undefined> = Object.create(null)
 let coreGlossBatch: GlossBatch | undefined
 let restGlossBatch: GlossBatch | undefined
@@ -163,6 +181,7 @@ async function loadKanjiOnce(): Promise<Meta> {
   for (const [char, meanings, onyomi, kunyomi, strokeCount, grade, jlpt] of kanji) {
     kanjiByChar.set(char, { char, meanings, onyomi, kunyomi, strokeCount, grade, jlpt })
   }
+  notifyKanjiListeners()
   return meta
 }
 
@@ -334,6 +353,7 @@ export function resetDictionary(): void {
   strokeBuckets.clear()
   wordClassesCache = new WeakMap<Word, Set<WordClass>>()
   clearRomajiCache()
+  notifyKanjiListeners()
 }
 
 export function getStrokes(char: string): Promise<string[] | undefined> {
@@ -452,13 +472,7 @@ function createWordIndexer(
   }
 
   return {
-    getIndexedCount: () => indexedCount,
     isReady: () => indexedCount >= words.length,
-    sync() {
-      while (indexedCount < words.length) {
-        indexItem(words[indexedCount++]!)
-      }
-    },
     ensure(): Promise<void> {
       if (indexedCount >= words.length) return Promise.resolve()
       if (inFlight) return inFlight
@@ -820,16 +834,6 @@ export function wordsWithKanjiIfReady(char: string, limit = 12): Word[] | undefi
   if (limit <= 0 || words.length === 0) return []
   if (!isSingleCodePoint(char) || !kanjiIndexer.isReady()) return undefined
   return queryKanjiBucket(char, limit)
-}
-
-/** Words written with a kanji, common and JLPT-listed first. */
-export function wordsWithKanji(char: string, limit = 12): Word[] {
-  if (limit <= 0) return []
-  if (isSingleCodePoint(char)) {
-    kanjiIndexer.sync()
-    return queryKanjiBucket(char, limit)
-  }
-  return scanWordsWithKanji(char, limit)
 }
 
 /** Words written with a kanji, building the kanji index in time-sliced chunks when needed. */

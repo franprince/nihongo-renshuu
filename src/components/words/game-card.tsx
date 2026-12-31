@@ -2,11 +2,10 @@
 import type { PracticeReviewProps } from "@/hooks/use-mistake-review"
 import type { WordQuestion } from "@/lib/japanese/words"
 
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/core"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import type { WordFilter } from "@/lib/japanese/words"
 import { useI18n } from "@/lib/i18n"
 import type { GameMode, WordsGameType } from "@/types/game"
@@ -15,17 +14,17 @@ import { BookOpen, Check, ExternalLink, X } from "lucide-react"
 import { useWordGame, type InitialWordQuestion } from "@/hooks/use-word-game"
 import { useGameFocusHandoff } from "@/hooks/use-game-focus-handoff"
 import { ReviewDeckSaveButton } from "@/components/game/review-deck-save-button"
-import { GameCardContainer, QuestionDisplay, AnswerSection, ResultDisplay, ActionBar, OptionStateIndicator } from "@/components/game/primitives"
+import { GameCardContainer, PracticeStatusCard, QuestionDisplay, AnswerSection, ResultDisplay, ActionBar, OptionStateIndicator } from "@/components/game/primitives"
 import { LangText } from "@/components/ui/lang-text"
-import { useAnnounce } from "@/components/ui/live-region"
+import { useAnnounceStatus } from "@/components/ui/live-region"
 import { useEffect, useRef } from "react"
 import { preloadKanaDictionary } from "@/lib/japanese/shared"
 import { normalizeLang } from "@/lib/japanese/wordsets"
 import { extractFirstKanji } from "@/lib/review-deck"
 import { ensureNotebookExtendedCjkFonts } from "@/lib/theme"
 
-function FeedbackIcon({ feedback }: { feedback: "correct" | "incorrect" | null }) {
-  if (!feedback) return null
+function FeedbackIcon({ feedback }: { feedback: SessionOutcome | null }) {
+  if (!feedback || feedback === "skipped") return null
   return (
     <div
       className={cn(
@@ -45,6 +44,7 @@ interface GameCardProps extends GameSessionProps, PracticeReviewProps<WordQuesti
   suppressFocus?: boolean
   onRequestOpenSettings?: () => void
   disableNext?: boolean
+  deferLoad?: boolean
   focusOnMount?: boolean
   initialQuestion?: InitialWordQuestion
   initialIncorrectChars?: Map<string, { count: number; romaji: string }>
@@ -57,14 +57,19 @@ export function GameCard({
   gameType,
   sessionId,
   onSessionEvent,
+  isFinalQuestion = false,
+  awaitingSummary = false,
+  onViewSummary,
   suppressFocus = false,
   onRequestOpenSettings,
   disableNext = false,
+  deferLoad = false,
   focusOnMount = false,
   initialQuestion,
   initialIncorrectChars,
   onIncorrectCharsChange,
   reviewQuestions,
+  reviewSource,
   onQuestionMissed,
   onQuestionCorrect,
 }: GameCardProps) {
@@ -101,12 +106,17 @@ export function GameCard({
     filter,
     gameType,
     disableNext,
+    deferLoad,
     suppressFocus,
     lang,
     sessionId,
     onSessionEvent,
+    isFinalQuestion,
+    awaitingSummary,
+    onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
+    reviewSource,
     onQuestionMissed,
     onQuestionCorrect,
     initialQuestion,
@@ -131,33 +141,22 @@ export function GameCard({
   })
 
   
-  const announce = useAnnounce()
-  const lastStatusRef = useRef<"loading" | "loadError" | "noWords" | "optionsError" | "ready" | null>(null)
-  const status: "loading" | "loadError" | "noWords" | "optionsError" | "ready" = isLoading
-    ? "loading"
-    : loadError
-      ? "loadError"
-      : noWordsAvailable
-        ? "noWords"
-        : currentWord && gameType === "guess" && !options
-          ? "optionsError"
-          : "ready"
-  useEffect(() => {
-    if (lastStatusRef.current === status) return
-    lastStatusRef.current = status
-    if (status === "loading") announce(t("loading"), "polite")
-    else if (status === "loadError" || status === "optionsError") announce(t("practice.loadingError"), "assertive")
-    else if (status === "noWords") announce(t("noWordsTitle"), "polite")
-  }, [announce, status, t])
+  useAnnounceStatus(
+    isLoading
+      ? { key: "loading", message: t("loading"), politeness: "polite" }
+      : loadError
+        ? { key: "loadError", message: t("practice.loadingError"), politeness: "assertive" }
+        : noWordsAvailable
+          ? { key: "noWords", message: t("noWordsTitle"), politeness: "polite" }
+          : currentWord && gameType === "guess" && !options
+            ? { key: "optionsError", message: t("practice.loadingError"), politeness: "assertive" }
+            : null,
+  )
 
   if (isLoading) {
     return (
       <div className="w-full max-w-none mx-auto">
-        <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
-          <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground animate-pulse">{t("loading")}</p>
-          </CardContent>
-        </Card>
+        <PracticeStatusCard status="loading" message={t("loading")} />
       </div>
     )
   }
@@ -165,40 +164,26 @@ export function GameCard({
   if (loadError) {
     return (
       <div className="w-full max-w-none mx-auto">
-        <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
-          <CardContent className="py-12 text-center space-y-4">
-            <p className="text-muted-foreground">{t("practice.loadingError")}</p>
-            <Button onClick={() => void loadNewWord()} className="min-h-11">
-              {t("practice.retry")}
-            </Button>
-          </CardContent>
-        </Card>
+        <PracticeStatusCard
+          status="error"
+          message={t("practice.loadingError")}
+          actionLabel={t("practice.retry")}
+          onAction={() => void loadNewWord()}
+        />
       </div>
     )
   }
 
-
-
-
   if (noWordsAvailable) {
     return (
       <div className="w-full max-w-none mx-auto">
-        <Card className="border-border/50 bg-card/80 backdrop-blur-sm">
-          <CardContent className="py-12 text-center space-y-4">
-            <div>
-              <p className="text-muted-foreground mb-2">{t("noWordsTitle")}</p>
-              <p className="text-sm text-muted-foreground">{t("noWordsBody")}</p>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="cursor-pointer"
-              onClick={() => onRequestOpenSettings?.()}
-            >
-              {t("settings")}
-            </Button>
-          </CardContent>
-        </Card>
+        <PracticeStatusCard
+          status="empty"
+          message={t("noWordsTitle")}
+          description={t("noWordsBody")}
+          actionLabel={t("settings")}
+          onAction={() => onRequestOpenSettings?.()}
+        />
       </div>
     )
   }
@@ -270,12 +255,14 @@ export function GameCard({
                   )
                 })
               ) : (
-                <div className="col-span-full space-y-3 rounded-xl border bg-card p-5 text-center">
-                  <p className="text-muted-foreground">{t("practice.loadingError")}</p>
-                  <Button onClick={() => void loadNewWord()} className="min-h-11">
-                    {t("practice.retry")}
-                  </Button>
-                </div>
+                <PracticeStatusCard
+                  status="error"
+                  surface="inline"
+                  className="col-span-full"
+                  message={t("practice.loadingError")}
+                  actionLabel={t("practice.retry")}
+                  onAction={() => void loadNewWord()}
+                />
               )}
             </div>
           ) : (
@@ -294,6 +281,7 @@ export function GameCard({
                   "transition-[box-shadow,background-color] duration-200", // Focused transition only for specific props
                   feedback === "correct" && "border-success",
                   feedback === "incorrect" && "border-destructive",
+                  feedback === "skipped" && "border-border",
                   !feedback && "border-border focus:border-primary focus:ring-1 focus:ring-primary/20"
                 )}
                 readOnly={feedback !== null || disableNext}
@@ -320,7 +308,7 @@ export function GameCard({
                 <ReviewDeckSaveButton kind="words" question={reviewQuestion} />
                 <Link
                   href={analyzerHref}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-3 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-3 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:h-8 sm:min-h-8"
                 >
                   <BookOpen className="size-3.5" aria-hidden="true" />
                   <span>{t("studyBridge.inspectInAnalyzer")}</span>
@@ -330,7 +318,7 @@ export function GameCard({
                     href={`https://jisho.org/search/${encodeURIComponent(currentWord.kanji)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition hover:text-foreground hover:underline"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition hover:text-foreground hover:underline sm:h-8 sm:min-h-8"
                   >
                     <span>{t("studyBridge.openInJisho")}</span>
                     <span className="sr-only"> {t("common.opensInNewTab")}</span>
@@ -343,6 +331,7 @@ export function GameCard({
             return (
               <ResultDisplay
                 isCorrect={feedback === "correct"}
+                status={feedback}
                 expectedAnswer={displayRomaji || currentWord.romaji}
                 userAnswer={userInput}
                 speechText={query}
@@ -422,7 +411,7 @@ export function GameCard({
             returnFocusTarget={gameType === "guess" ? firstGuessOptionRef : inputRef}
             nextButtonRef={nextButtonRef}
             manageFocus={false}
-            nextLabel={t("nextWord")}
+            nextLabel={awaitingSummary ? t("viewSummary") : t("nextWord")}
             t={t}
           />
         </AnswerSection>

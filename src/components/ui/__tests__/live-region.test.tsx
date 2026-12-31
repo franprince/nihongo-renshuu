@@ -1,7 +1,14 @@
 import { describe, expect, it, mock } from "bun:test"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { I18nProvider } from "@/lib/i18n"
-import { LiveAnnouncerProvider, LiveRegion, useAnnounce, type LiveAnnouncement } from "@/components/ui/live-region"
+import {
+  LiveAnnouncerProvider,
+  LiveRegion,
+  useAnnounce,
+  useAnnounceStatus,
+  type LiveAnnouncement,
+  type StatusAnnouncement,
+} from "@/components/ui/live-region"
 import { ResultDisplay } from "@/components/game/primitives/result-display"
 import { SessionSummaryCard } from "@/components/game/session-summary-card"
 import { NumberGameCard } from "@/components/numbers/number-game-card"
@@ -211,6 +218,95 @@ describe("LiveAnnouncerProvider and LiveRegion", () => {
   })
 })
 
+describe("useAnnounceStatus", () => {
+  function StatusAnnouncerHarness({ announcement }: { announcement: StatusAnnouncement | null }) {
+    useAnnounceStatus(announcement)
+    return null
+  }
+
+  it("announces initial status politely by default and deduplicates re-renders with the same key", () => {
+    const { container, rerender } = render(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+
+    const firstChild = politeSlots(container)[0]!.firstChild
+
+    // Re-rendering with a new object but identical key must not re-announce.
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Still loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+    expect(politeSlots(container)[0]!.firstChild).toBe(firstChild)
+  })
+
+  it("resets deduplication when announcement becomes null so recurring states announce again", () => {
+    const { container, rerender } = render(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={null} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+
+    // Returning to the same key after null announces again in the alternate polite slot.
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading..." }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["", "Loading..."])
+  })
+
+  it("routes polite and assertive announcements to their respective channels and announces distinct key transitions", () => {
+    const { container, rerender } = render(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={null} />
+      </LiveAnnouncerProvider>,
+    )
+
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loading", message: "Loading...", politeness: "polite" }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(politeSlots(container).map(slot => slot.textContent)).toEqual(["Loading...", ""])
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", ""])
+
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "loadError", message: "Failed to load", politeness: "assertive" }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["Failed to load", ""])
+
+    // Direct transition to a distinct error key with identical text still announces in the alternate assertive slot.
+    rerender(
+      <LiveAnnouncerProvider>
+        <StatusAnnouncerHarness announcement={{ key: "optionsError", message: "Failed to load", politeness: "assertive" }} />
+      </LiveAnnouncerProvider>,
+    )
+    expect(assertiveSlots(container).map(slot => slot.textContent)).toEqual(["", "Failed to load"])
+  })
+})
+
 describe("Accessible live announcements across components", () => {
   it("announces ResultDisplay and SessionSummaryCard without duplicate inline role=status", () => {
     const { container } = render(
@@ -246,6 +342,35 @@ describe("Accessible live announcements across components", () => {
     const announced = politeSlots(container).map(slot => slot.textContent)
     expect(announced).toContain("Correct! Correct answer: 一 (ichi)")
     expect(announced).toContain("Session complete. 5 Target · 100% Accuracy")
+  })
+
+  it("displays and announces answeredCount instead of targetCount when a session ends early", () => {
+    const { container, getByRole } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <SessionSummaryCard
+            title="Session complete"
+            targetLabel="Completed"
+            accuracyLabel="Accuracy"
+            answeredCount={7}
+            targetCount={5}
+            accuracy={71}
+            missedCount={2}
+            onRestart={mock()}
+            onSwitchToInfinite={mock()}
+            restartLabel="Restart session"
+            switchLabel="Switch to Infinite"
+          />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    const summary = getByRole("region", { name: "Session complete" })
+    expect(summary.textContent).toContain("7 Completed")
+    expect(summary.textContent).toContain("71% Accuracy")
+    expect(summary.textContent).toContain("2 items to review")
+    const announced = politeSlots(container).map(slot => slot.textContent)
+    expect(announced).toContain("Session complete. 7 Completed · 71% Accuracy")
   })
 
   it("announces ResultDisplay expectedAnswer with expectedSubtext cleanly and preserves lang tags", () => {

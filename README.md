@@ -122,7 +122,7 @@ E2E tests verify critical user flows including game interactions, settings chang
 ### Git Hooks
 
 The project uses Husky for Git hooks:
-- **Pre-push**: Runs typecheck, lint, unit tests, the production build, and wordset generation (CI skips the last two).
+- **Pre-push**: Runs typecheck, lint, unit tests, the production build, and wordset generation (CI builds once and uses the published wordsets).
 
 ## 🔄 CI/CD
 

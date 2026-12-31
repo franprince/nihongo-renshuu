@@ -463,16 +463,46 @@ describe('ReaderApp translation decoupling and discrete-action timer bypass', ()
     expect(recorded).not.toContain(900)
     expect(await screen.findByText('I want to eat sushi.')).toBeInTheDocument()
 
-    // Mode switch to Japanese runs analysis and translation with 0 ms delay.
+    // Mode switch from English back to matching Romaji runs analysis and translation with 0 ms delay.
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
     recorded.length = 0
     tokenizeSpy.mockClear()
     translateSpy.mockClear()
-    fireEvent.click(screen.getByRole('radio', { name: 'Japanese' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Romaji' }))
     await waitFor(() => {
-      expect(tokenizeSpy).toHaveBeenCalledWith('watashi wa sushi ga tabetai desu')
-      expect(translateSpy).toHaveBeenCalledWith('watashi wa sushi ga tabetai desu', 'EN-US', expect.any(AbortSignal))
+      expect(tokenizeSpy).toHaveBeenCalledWith('わたしはすしがたべたいです')
+      expect(translateSpy).toHaveBeenCalledWith('わたしはすしがたべたいです', 'EN-US', expect.any(AbortSignal))
     })
     expect(recorded).not.toContain(280)
     expect(recorded).not.toContain(900)
+  })
+
+  it('publishes untranslated state in ReaderApp for low-Japanese input without calling /api/reader/translate or showing DeepL badge', async () => {
+    setUrl(`http://localhost:3000/analyzer?q=${encodeURIComponent('My favorite city is 東京')}`)
+    mockConfiguredLanguages()
+    vi.spyOn(dictionary, 'loadCore').mockResolvedValue({ words: 'test', kanji: 'test', restCount: 0 })
+    vi.spyOn(dictionary, 'loadRest').mockResolvedValue(0)
+    vi.spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    vi.spyOn(tokenizer, 'tokenize').mockResolvedValue([
+      makeToken('My favorite city is ', '名詞', 'My favorite city is '),
+      makeToken('東京', '名詞', 'トウキョウ'),
+    ])
+    const fetchSpy = vi.fn(async () => Response.json({ text: 'Should not be called' }))
+    vi.stubGlobal('fetch', fetchSpy)
+
+    render(<ReaderApp title="Text Analyzer" />, { wrapper: Wrapper })
+
+    await waitFor(() => {
+      const messages = screen.getAllByText('Automatic translation needs more Japanese text.')
+      expect(messages.some((message) => message.closest('[aria-live="polite"]'))).toBe(true)
+      expect(messages.some((message) => !message.closest('[aria-live]'))).toBe(true)
+    })
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(screen.queryByRole('link', { name: /Translated by/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy translation' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Open in Google Translate' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in DeepL' })).toBeInTheDocument()
+    expect(sessionStorage.getItem('reader-cache-translations')).toBeNull()
   })
 })

@@ -24,14 +24,6 @@ export function isBoolean(value: unknown): value is boolean {
   return typeof value === "boolean"
 }
 
-export function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string")
-}
-
-export function isStringRecord(value: unknown): value is Record<string, string> {
-  return isPlainObject(value) && Object.values(value).every((item) => typeof item === "string")
-}
-
 export function removeKey(key: string): boolean {
   const storage = getStorage()
   if (!storage) return false

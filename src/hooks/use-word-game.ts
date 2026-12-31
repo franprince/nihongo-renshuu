@@ -9,7 +9,7 @@ import { normalizeLang, requestFullWordset, subscribeWordsetUpdates } from "@/li
 import type { DatasetLanguage } from "@/lib/japanese/wordsets"
 import type { ErrorDetectionResult } from "@/types/japanese"
 import type { GameMode, WordsGameType } from "@/types/game"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import type { Language } from "@/lib/i18n/translations"
 import { useBaseGame } from "./use-base-game"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
@@ -23,6 +23,13 @@ export interface InitialWordQuestion {
 
 export const DESKTOP_FULL_TIER_ROUND_THRESHOLD = 10
 
+// Random kana prompts keep strict readings when their mistakes are reviewed,
+// while deck vocabulary cards preserve their vocabulary provenance across
+// follow-up mistake retries. Module scope survives the card unmounting
+// between a session and its review.
+const missedCharacterPrompts = new WeakSet<JapaneseWord>()
+const deckVocabularyWords = new WeakSet<JapaneseWord>()
+
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect
 
 export interface UseWordGameProps extends GameSessionProps, PracticeReviewProps<WordQuestion> {
@@ -30,6 +37,7 @@ export interface UseWordGameProps extends GameSessionProps, PracticeReviewProps<
     filter: WordFilter
     gameType: WordsGameType
     disableNext: boolean
+    deferLoad?: boolean
     suppressFocus: boolean
     lang: Language
     initialQuestion?: InitialWordQuestion
@@ -43,7 +51,7 @@ export interface UseWordGameReturn {
     isVocabularyWord: boolean
     userInput: string
     setUserInput: (value: string) => void
-    feedback: "correct" | "incorrect" | null
+    feedback: SessionOutcome | null
     noWordsAvailable: boolean
     loadError: boolean
     isLoading: boolean
@@ -69,12 +77,17 @@ export function useWordGame({
     filter,
     gameType,
     disableNext,
+    deferLoad = false,
     suppressFocus,
     lang,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     onIncorrectCharsChange,
     reviewQuestions,
+    reviewSource,
     onQuestionMissed,
     onQuestionCorrect,
     initialQuestion,
@@ -157,7 +170,7 @@ export function useWordGame({
         !pending &&
         !reviewQuestions?.length
     )
-    const isLoading = pending || !loaded || (!disableNext && !isDesktopUpgrade && loaded.configKey !== configKey)
+    const isLoading = pending || !loaded || (!disableNext && !deferLoad && !isDesktopUpgrade && loaded.configKey !== configKey)
     const generation = useRef<string | null>(configKey)
     useIsomorphicLayoutEffect(() => {
         generation.current = configKey
@@ -270,7 +283,13 @@ export function useWordGame({
         } else if (word) {
             setLoadError(false)
             setCurrentWord(word)
-            setIsVocabularyWord(isFromReview || gameType === "words")
+            if (isFromReview && reviewSource === "deck") {
+                deckVocabularyWords.add(word)
+            }
+            setIsVocabularyWord(
+                (isFromReview && (reviewSource === "deck" || deckVocabularyWords.has(word))) ||
+                (gameType === "words" && !missedCharacterPrompts.has(word)),
+            )
             setDisplayRomaji(word.romaji)
             setNoWordsAvailable(false)
             setOptions(nextOptions)
@@ -283,10 +302,15 @@ export function useWordGame({
             setOptions(null)
         }
 
-    }, [mode, stableFilter, effectiveDatasetLang, gameType, sessionId, baseConfigKey, configKey, reviewQuestions, setUserInput, onIncorrectCharsChange])
+    }, [mode, stableFilter, effectiveDatasetLang, gameType, sessionId, baseConfigKey, configKey, reviewQuestions, reviewSource, setUserInput, onIncorrectCharsChange])
 
     const loadNewWord = useCallback(async () => {
-        if (disableNext || generation.current !== configKey) return
+        if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
+        if (generation.current !== configKey) return
         setLoadError(false)
         setPending(true)
         if (activeDatasetLang !== datasetLang) {
@@ -294,7 +318,7 @@ export function useWordGame({
             return
         }
         await generateWord()
-    }, [disableNext, configKey, activeDatasetLang, datasetLang, generateWord])
+    }, [disableNext, awaitingSummary, onViewSummary, configKey, activeDatasetLang, datasetLang, generateWord])
 
     const checkAnswer = useCallback(async (value?: string | React.MouseEvent) => {
         const answerToTest = (typeof value === "string" ? value : userInput).trim()
@@ -303,7 +327,9 @@ export function useWordGame({
         if (validationRequestRef.current === requestId) return
         validationRequestRef.current = requestId
 
-        const evaluation = evaluateWordAnswer(currentWord, answerToTest, gameType)
+        const evaluationGameType: WordsGameType =
+            gameType === "characters" && isVocabularyWord && !missedCharacterPrompts.has(currentWord) ? "words" : gameType
+        const evaluation = evaluateWordAnswer(currentWord, answerToTest, evaluationGameType)
         const outcome = evaluation instanceof Promise ? await evaluation : evaluation
         const { isCorrect, errorDetails: detectionResult, diagnosticError } = outcome
         if ("diagnosticError" in outcome) console.error("Validation error:", diagnosticError)
@@ -312,6 +338,7 @@ export function useWordGame({
         if (requestId !== requestIdRef.current || !submitAnswer(isCorrect)) return
         recordPracticeDemand()
         if (gameType === "guess") setSelectedOption(answerToTest)
+        if (!isCorrect && gameType === "characters" && !isVocabularyWord) missedCharacterPrompts.add(currentWord)
         if (isCorrect) onQuestionCorrect?.({ word: currentWord, options })
         else onQuestionMissed?.({ word: currentWord, options })
         setDisplayRomaji(currentWord.romaji.toLowerCase().trim())
@@ -336,14 +363,20 @@ export function useWordGame({
                 setIncorrectChars(newMap)
             })
         }
-    }, [currentWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
+    }, [currentWord, isVocabularyWord, userInput, feedback, disableNext, isLoading, submitAnswer, recordPracticeDemand, startTransition, gameType, onQuestionMissed, onQuestionCorrect, options, onIncorrectCharsChange])
 
     const skipWord = useCallback(() => {
-        if (!currentWord || isLoading || !skipQuestion()) return
+        if (disableNext || !currentWord || isLoading || !skipQuestion()) return
         recordPracticeDemand()
+        if (gameType === "characters" && !isVocabularyWord) missedCharacterPrompts.add(currentWord)
         onQuestionMissed?.({ word: currentWord, options })
-        setDisplayRomaji(currentWord.romaji)
-    }, [currentWord, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options])
+        setUserInput("")
+        if (isFinalQuestion) {
+            setDisplayRomaji(currentWord.romaji)
+            return
+        }
+        void loadNewWord()
+    }, [disableNext, currentWord, isVocabularyWord, gameType, isLoading, skipQuestion, recordPracticeDemand, onQuestionMissed, options, setUserInput, isFinalQuestion, loadNewWord])
 
     
     const handleClear = useCallback(() => {
@@ -374,7 +407,7 @@ export function useWordGame({
 
     
     useEffect(() => {
-        if (disableNext) return
+        if (disableNext || deferLoad) return
         if (initialConfigKeyRef.current === configKey && requestIdRef.current === 1 && !reviewQuestions?.length) {
             void generateWord(true)
             return () => { requestIdRef.current += 1 }
@@ -391,17 +424,17 @@ export function useWordGame({
         initialConfigKeyRef.current = null
         void generateWord(upgradingFromInitial)
         return () => { requestIdRef.current += 1 }
-    }, [generateWord, disableNext, configKey, reviewQuestions, initialQuestion, gameType])
+    }, [generateWord, disableNext, deferLoad, configKey, reviewQuestions, initialQuestion, gameType])
 
     useEffect(() => {
-        if (!noWordsAvailable || disableNext) return
+        if (!noWordsAvailable || disableNext || deferLoad) return
         if (gameType !== "characters" && !reviewQuestions?.length) {
             void requestFullWordset(effectiveDatasetLang)
         }
         return subscribeWordsetUpdates(event => {
             if (event.type === "tier-upgraded" && event.lang === effectiveDatasetLang) void generateWord()
         })
-    }, [noWordsAvailable, disableNext, gameType, reviewQuestions, effectiveDatasetLang, generateWord])
+    }, [noWordsAvailable, disableNext, deferLoad, gameType, reviewQuestions, effectiveDatasetLang, generateWord])
 
     
     const visibleIncorrectChars = useMemo(() => loaded?.sessionId === sessionId ? incorrectChars : new Map<string, { count: number; romaji: string }>(), [loaded?.sessionId, sessionId, incorrectChars])
@@ -412,7 +445,7 @@ export function useWordGame({
         isVocabularyWord,
         userInput: loaded?.sessionId === sessionId ? userInput : "",
         setUserInput,
-        feedback,
+        feedback: isLoading ? null : feedback,
         noWordsAvailable,
         loadError: isLoading ? false : loadError,
         isLoading,

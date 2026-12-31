@@ -20,8 +20,8 @@ export default defineConfig({
     retries: process.env.CI ? 2 : 0,
     failOnFlakyTests: !!process.env.CI,
 
-    /* Opt out of parallel tests on CI */
-    workers: process.env.CI ? 1 : 2,
+    /* Bound browser concurrency on both hosted and local runners. */
+    workers: 2,
 
     /* Reporter to use */
     reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],

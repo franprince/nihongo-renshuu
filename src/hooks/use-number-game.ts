@@ -14,7 +14,7 @@ import { createRandomSeed, createSeededRandom } from "@/lib/core/random"
 import { useBaseGame } from "./use-base-game"
 import { useHydrated } from "./use-hydrated"
 import { useStoredPreference } from "./use-stored-preference"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import { DEFAULT_LANG, type Language } from "@/lib/i18n/translations"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
 
@@ -45,6 +45,7 @@ export interface UseNumberGameReturn {
     userAnswer: string
     showResult: boolean
     isCorrect: boolean
+    feedback: SessionOutcome | null
     shuffleNumbers: boolean
     setShuffleNumbers: (checked: boolean) => void
     correctAnswerKanji: string
@@ -68,6 +69,9 @@ export function useNumberGame({
     lang = DEFAULT_LANG,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     disableNext = false,
     reviewQuestions,
     onQuestionMissed,
@@ -126,14 +130,22 @@ export function useNumberGame({
 
     const handleNext = useCallback(() => {
         if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
         generateNewNumber()
-    }, [disableNext, generateNewNumber])
+    }, [disableNext, awaitingSummary, onViewSummary, generateNewNumber])
 
     const handleSkip = useCallback(() => {
         if (disableNext || !skipQuestion()) return
         onQuestionMissed?.(currentNumber)
+        if (isFinalQuestion) {
+            setUserAnswer("")
+            return
+        }
         generateNewNumber()
-    }, [disableNext, skipQuestion, generateNewNumber, onQuestionMissed, currentNumber])
+    }, [disableNext, skipQuestion, isFinalQuestion, setUserAnswer, generateNewNumber, onQuestionMissed, currentNumber])
 
     useKeyboardNavigation(
         {
@@ -173,6 +185,7 @@ export function useNumberGame({
         userAnswer,
         showResult,
         isCorrect,
+        feedback,
         shuffleNumbers,
         setShuffleNumbers: setShufflePreference,
         correctAnswerKanji,

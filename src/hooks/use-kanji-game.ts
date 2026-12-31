@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { getRandomKanji, getRandomOptions, loadKanjiByLevels, type KanjiEntry, type KanjiDifficulty } from "@/lib/japanese/kanji"
 import { useBaseGame } from "./use-base-game"
 import { useHydrated } from "./use-hydrated"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
 
 export interface InitialKanjiQuestion {
@@ -30,6 +30,7 @@ export interface UseKanjiGameReturn {
     selectedOption: KanjiEntry | null
     isRevealed: boolean
     isCorrect: boolean
+    feedback: SessionOutcome | null
 
     
     handleOptionClick: (option: KanjiEntry) => void
@@ -86,6 +87,9 @@ export function useKanjiGame({
     difficulty,
     sessionId,
     onSessionEvent,
+    isFinalQuestion = false,
+    awaitingSummary = false,
+    onViewSummary,
     disableNext = false,
     reviewQuestions,
     onQuestionMissed,
@@ -259,14 +263,18 @@ export function useKanjiGame({
 
     const handleNext = useCallback(() => {
         if (disableNext) return
+        if (awaitingSummary) {
+            onViewSummary?.()
+            return
+        }
         loadNewKanji(currentKanji)
-    }, [loadNewKanji, currentKanji, disableNext])
+    }, [loadNewKanji, currentKanji, disableNext, awaitingSummary, onViewSummary])
 
     const handleSkip = useCallback(() => {
         if (disableNext || !currentKanji || !skipQuestion()) return
         onQuestionMissed?.(currentKanji)
-        loadNewKanji(currentKanji)
-    }, [disableNext, currentKanji, skipQuestion, onQuestionMissed, loadNewKanji])
+        if (!isFinalQuestion) loadNewKanji(currentKanji)
+    }, [disableNext, currentKanji, skipQuestion, isFinalQuestion, onQuestionMissed, loadNewKanji])
 
     const handleDigit = useCallback((digit: string) => {
         if (isRevealed || disableNext) return
@@ -292,6 +300,7 @@ export function useKanjiGame({
         selectedOption: ready ? selectedOption : null,
         isRevealed,
         isCorrect,
+        feedback: ready ? feedback : null,
 
         
         handleOptionClick,

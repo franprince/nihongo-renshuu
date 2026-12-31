@@ -16,7 +16,7 @@ interface DateGameCardProps extends GameSessionProps, PracticeReviewProps<DateQu
   focusOnMount?: boolean
 }
 
-export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed }: DateGameCardProps) {
+export function DateGameCard({ mode, sessionId, onSessionEvent, isFinalQuestion = false, awaitingSummary = false, onViewSummary, disableNext = false, focusOnMount = false, reviewQuestions, onQuestionMissed }: DateGameCardProps) {
   const { t } = useI18n()
   const {
     question,
@@ -24,6 +24,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = fa
     setUserInput,
     showResult,
     isCorrect,
+    feedback,
     showNumbers,
     setShowNumbers,
     inputRef,
@@ -31,7 +32,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = fa
     handleSubmit,
     handleSkip,
     generateNewQuestion,
-  } = useDateGame({ mode, sessionId, onSessionEvent, disableNext, t, reviewQuestions, onQuestionMissed })
+  } = useDateGame({ mode, sessionId, onSessionEvent, isFinalQuestion, awaitingSummary, onViewSummary, disableNext, t, reviewQuestions, onQuestionMissed })
 
   if (!question) return null
 
@@ -66,8 +67,6 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = fa
   const displayLang = /[\u3040-\u30ff\u3400-\u9fff]/.test(displayValue || "") ? "ja" : undefined
   const userAnswerLang = /[ぁ-ヿ一-龯]/.test(userInput) ? "ja" : undefined
 
-  const feedback = showResult ? (isCorrect ? "correct" : "incorrect") : null
-
   return (
     <GameCardContainer feedback={feedback}>
       {usesNumberToggle && (
@@ -96,7 +95,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = fa
         <label htmlFor="date-answer" className="mb-1.5 block text-sm font-medium">{t("practice.dateLabel")}</label>
         <input
           id="date-answer"
-          aria-invalid={showResult && !isCorrect}
+          aria-invalid={feedback === "incorrect"}
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
           ref={inputRef}
           type="text"
@@ -117,6 +116,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = fa
         <div className="mb-4">
           <ResultDisplay
             isCorrect={isCorrect}
+            status={feedback ?? undefined}
             expectedAnswer={question.answer}
             expectedAnswerLang="ja"
             userAnswer={userInput}
@@ -140,7 +140,7 @@ export function DateGameCard({ mode, sessionId, onSessionEvent, disableNext = fa
         returnFocusTarget={inputRef}
         roundKey={roundId}
         focusOnMount={focusOnMount}
-        nextLabel={t("nextDate")}
+        nextLabel={awaitingSummary ? t("viewSummary") : t("nextDate")}
         t={t}
       />
     </GameCardContainer>
