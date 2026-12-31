@@ -70,6 +70,7 @@
   "kanjiReviewSubtitle": "Mazo de repaso: Elige la lectura correcta (1, 2 o 3) para tus kanji guardados y fallados y presiona Enter para continuar.",
   "correct": "¡Correcto!",
   "incorrect": "Incorrecto",
+  "skipped": "Saltada",
   "nextKanji": "Siguiente Kanji",
   "selectDifficulty": "Seleccionar Dificultad",
   "kanjiEasyHint": "Lectura + Romaji + Significado",
