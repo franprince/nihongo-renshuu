@@ -2,6 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:te
 import { cleanup, render, screen } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import GlobalError from "../../../app/global-error"
+import {
+  DEFAULT_THEME,
+  THEME_STORAGE_KEY,
+  THEME_SWATCHES,
+  VALID_THEMES,
+} from "@/lib/theme/constants"
+
+const DEFAULT_THEME_COLOR = THEME_SWATCHES[DEFAULT_THEME].background
 
 const EXPECTED_BY_LANG = {
   en: {
@@ -42,7 +50,9 @@ describe("GlobalError document title and localized brand subtitle", () => {
       const expected = EXPECTED_BY_LANG[lang]
 
       const markup = renderToStaticMarkup(<GlobalError error={error} reset={reset} />)
-      expect(markup).toContain(`<head><title>${expected.pageTitle}</title></head>`)
+      expect(markup).toContain(
+        `<head><title>${expected.pageTitle}</title><meta name="theme-color" content="${DEFAULT_THEME_COLOR}"/></head>`,
+      )
       expect(markup).toContain(`<span>${expected.brandSubtitle}</span>`)
 
       render(<GlobalError error={error} reset={reset} />)
@@ -57,7 +67,9 @@ describe("GlobalError document title and localized brand subtitle", () => {
 
     const markup = renderToStaticMarkup(<GlobalError error={error} reset={reset} />)
     expect(markup).toContain('<html lang="es"')
-    expect(markup).toContain(`<head><title>${EXPECTED_BY_LANG.es.pageTitle}</title></head>`)
+    expect(markup).toContain(
+      `<head><title>${EXPECTED_BY_LANG.es.pageTitle}</title><meta name="theme-color" content="${DEFAULT_THEME_COLOR}"/></head>`,
+    )
     expect(markup).toContain(`<span>${EXPECTED_BY_LANG.es.brandSubtitle}</span>`)
 
     render(<GlobalError error={error} reset={reset} />)
@@ -72,7 +84,9 @@ describe("GlobalError document title and localized brand subtitle", () => {
 
     const markup = renderToStaticMarkup(<GlobalError error={error} reset={reset} />)
     expect(markup).toContain('<html lang="es"')
-    expect(markup).toContain(`<head><title>${EXPECTED_BY_LANG.es.pageTitle}</title></head>`)
+    expect(markup).toContain(
+      `<head><title>${EXPECTED_BY_LANG.es.pageTitle}</title><meta name="theme-color" content="${DEFAULT_THEME_COLOR}"/></head>`,
+    )
     expect(markup).toContain(`<span>${EXPECTED_BY_LANG.es.brandSubtitle}</span>`)
 
     render(<GlobalError error={error} reset={reset} />)
@@ -90,7 +104,9 @@ describe("GlobalError document title and localized brand subtitle", () => {
     try {
       const markup = renderToStaticMarkup(<GlobalError error={error} reset={reset} />)
       expect(markup).toContain('<html lang="es"')
-      expect(markup).toContain(`<head><title>${EXPECTED_BY_LANG.es.pageTitle}</title></head>`)
+      expect(markup).toContain(
+        `<head><title>${EXPECTED_BY_LANG.es.pageTitle}</title><meta name="theme-color" content="${DEFAULT_THEME_COLOR}"/></head>`,
+      )
       expect(markup).toContain(`<span>${EXPECTED_BY_LANG.es.brandSubtitle}</span>`)
 
       render(<GlobalError error={error} reset={reset} />)
@@ -99,5 +115,30 @@ describe("GlobalError document title and localized brand subtitle", () => {
     } finally {
       getItemSpy.mockRestore()
     }
+  })
+
+  it("renders matching data-theme and meta[name='theme-color'] for every saved theme", () => {
+    const error = new Error("Themed root error")
+    const reset = mock()
+
+    for (const theme of VALID_THEMES) {
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+      const markup = renderToStaticMarkup(<GlobalError error={error} reset={reset} />)
+
+      expect(markup).toContain(`data-theme="${theme}"`)
+      expect(markup).toContain(
+        `<meta name="theme-color" content="${THEME_SWATCHES[theme].background}"/>`,
+      )
+    }
+  })
+
+  it("falls back to default notebook theme color when stored theme is invalid", () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "nonexistent-theme")
+    const error = new Error("Invalid theme error")
+    const reset = mock()
+
+    const markup = renderToStaticMarkup(<GlobalError error={error} reset={reset} />)
+    expect(markup).toContain(`data-theme="${DEFAULT_THEME}"`)
+    expect(markup).toContain(`<meta name="theme-color" content="${DEFAULT_THEME_COLOR}"/>`)
   })
 })
