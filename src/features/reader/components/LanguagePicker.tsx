@@ -204,7 +204,7 @@ export const LanguagePicker = memo(function LanguagePicker({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(l)}
                   onMouseEnter={() => setActive(i)}
-                  className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm ${
+                  className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm sm:min-h-8 sm:items-baseline ${
                     i === activeIndex ? 'bg-primary-soft text-primary-soft-foreground' : ''
                   }`}
                 >

@@ -1,10 +1,14 @@
 import { useAnnounce } from "@/components/ui/live-region"
+import { cn } from '@/lib/core/utils'
 import { Check, Copy } from 'lucide-react'
 import { useReaderI18n as useI18n } from '../i18n'
-import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { FuriganaPart } from '../lib/japanese'
 
 export { SpeakButton } from '@/components/ui/speak-button'
+
+export const ICON_BUTTON_CLASS =
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40 sm:size-8'
 
 export function IconButton({
   ref,
@@ -14,6 +18,7 @@ export function IconButton({
   disabled,
   pressed,
   className = '',
+  ...props
 }: {
   ref?: Ref<HTMLButtonElement>
   label: string
@@ -22,9 +27,10 @@ export function IconButton({
   disabled?: boolean
   pressed?: boolean
   className?: string
-}) {
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'title' | 'aria-label' | 'aria-pressed' | 'onClick' | 'disabled' | 'children' | 'className'>) {
   return (
     <button
+      {...props}
       ref={ref}
       type="button"
       title={label}
@@ -32,10 +38,68 @@ export function IconButton({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40 sm:size-8 ${className}`}
+      className={cn(ICON_BUTTON_CLASS, className)}
     >
       {children}
     </button>
+  )
+}
+
+const ACTION_BUTTON_BASE =
+  'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 transition disabled:pointer-events-none disabled:opacity-40'
+
+const ACTION_BUTTON_SIZES = {
+  default: 'sm:h-8 sm:min-h-8',
+  lg: 'sm:min-h-10',
+} as const
+
+const ACTION_BUTTON_VARIANTS = {
+  primary:
+    'rounded-full border border-primary bg-primary-soft px-3.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs hover:border-primary hover:bg-primary/15 aria-disabled:opacity-60',
+  secondary:
+    'rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground shadow-2xs hover:border-primary hover:bg-secondary',
+  subtle:
+    'rounded-full border border-border bg-secondary/60 px-3.5 text-xs font-medium text-foreground hover:bg-secondary',
+  ghost:
+    'rounded-lg px-2.5 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground',
+  danger:
+    'rounded-lg border border-destructive bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary',
+} as const
+
+export type ActionButtonVariant = keyof typeof ACTION_BUTTON_VARIANTS
+export type ActionButtonSize = keyof typeof ACTION_BUTTON_SIZES
+
+export function actionButtonClassName({
+  variant = 'secondary',
+  size = 'default',
+  className,
+}: {
+  variant?: ActionButtonVariant
+  size?: ActionButtonSize
+  className?: string
+} = {}) {
+  return cn(ACTION_BUTTON_BASE, ACTION_BUTTON_SIZES[size], ACTION_BUTTON_VARIANTS[variant], className)
+}
+
+export function ActionButton({
+  ref,
+  variant = 'secondary',
+  size = 'default',
+  className,
+  type = 'button',
+  ...props
+}: {
+  ref?: Ref<HTMLButtonElement>
+  variant?: ActionButtonVariant
+  size?: ActionButtonSize
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...props}
+      ref={ref}
+      type={type}
+      className={actionButtonClassName({ variant, size, className })}
+    />
   )
 }
 

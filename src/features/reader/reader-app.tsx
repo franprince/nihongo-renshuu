@@ -24,7 +24,7 @@ import {
   SentenceViewSkeleton,
   TranscriptionsSkeleton,
 } from './components/ResultSkeletons'
-import { Card, IconButton, Skeleton, ToggleChip } from './components/ui'
+import { ActionButton, actionButtonClassName, Card, ICON_BUTTON_CLASS, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
 import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
 import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
@@ -1464,7 +1464,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     type="button"
                     aria-pressed={!showingRecent}
                     onClick={() => setChipTab('examples')}
-                    className={`rounded-full px-3 py-1 text-xs transition-colors ${
+                    className={`inline-flex min-h-11 items-center rounded-full px-3 text-xs transition-colors sm:h-7 sm:min-h-7 sm:py-1 ${
                       !showingRecent ? 'bg-foreground font-semibold text-card' : 'font-medium text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -1474,7 +1474,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     type="button"
                     aria-pressed={showingRecent}
                     onClick={() => setChipTab('recent')}
-                    className={`rounded-full px-3 py-1 text-xs transition-colors ${
+                    className={`inline-flex min-h-11 items-center rounded-full px-3 text-xs transition-colors sm:h-7 sm:min-h-7 sm:py-1 ${
                       showingRecent ? 'bg-foreground font-semibold text-card' : 'font-medium text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -1498,12 +1498,12 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   })
                 : EXAMPLES.map((ex) => ({ ...ex, mode: 'auto' as Mode, modeLabel: undefined, title: undefined }))
               ).slice(0, 6).map((ex) => (
-                <button
+                <ActionButton
                   key={ex.value}
-                  type="button"
+                  variant="secondary"
                   title={ex.title}
                   onClick={(e) => handleChipSelect(ex.value, ex.mode, e.currentTarget)}
-                  className="inline-flex max-w-[14rem] items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 font-hand text-sm text-muted-foreground transition hover:border-primary hover:text-primary sm:max-w-[16rem]"
+                  className="max-w-[14rem] justify-start truncate px-3 py-1 font-hand text-sm font-normal text-muted-foreground shadow-none hover:bg-card hover:text-primary sm:max-w-[16rem]"
                 >
                   {showingRecent && <Clock className="size-3 shrink-0" />}
                   {parseSpotifyLink(ex.value) && <Music className="size-3 shrink-0 text-[#1db954]" />}
@@ -1513,31 +1513,31 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                       {ex.modeLabel}
                     </span>
                   )}
-                </button>
+                </ActionButton>
               ))}
               {!input && showingRecent && (
-                <button
-                  type="button"
+                <ActionButton
+                  variant="ghost"
                   onClick={(e) => clearHistory(e.currentTarget)}
                   title={t("reader.clearHistory")}
-                  className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                  className="rounded-full px-2.5 text-xs"
                 >
                   {t("reader.clear")}
-                </button>
+                </ActionButton>
               )}
-              <button
-                type="button"
+              <ActionButton
+                variant={activeIme ? 'primary' : 'secondary'}
                 onClick={toggleIme}
                 aria-pressed={activeIme}
-                className={`ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`ml-auto whitespace-nowrap shadow-none transition-colors ${
                   activeIme
-                    ? 'border-primary bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft'
-                    : 'border-border bg-card text-muted-foreground hover:border-primary hover:text-foreground'
+                    ? 'hover:bg-primary-soft'
+                    : 'font-semibold text-muted-foreground hover:bg-card hover:text-foreground'
                 }`}
               >
                 <span lang="ja" aria-hidden="true" className="text-sm leading-none">あ</span>
                 <span>{t("reader.ime.label")}</span>
-              </button>
+              </ActionButton>
             </div>
             {activeIme && (
               <div className="border-t border-border/60 bg-background/40 px-4 py-2">
@@ -1576,24 +1576,23 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
-                  <button
-                    type="button"
+                  <ActionButton
+                    variant="secondary"
                     onClick={(e) => handleChipSelect(EXAMPLE_SONG_URL, 'auto', e.currentTarget)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                   >
                     <Music aria-hidden="true" className="size-3.5 text-primary" />
                     <span>{t('reader.spotify.invalid.tryExample')}</span>
-                  </button>
-                  <button
-                    type="button"
+                  </ActionButton>
+                  <ActionButton
+                    variant="ghost"
                     onClick={() => {
                       handleTextChange('', 'discrete')
                       textarea.current?.focus()
                     }}
-                    className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-primary/10 hover:text-foreground"
+                    className="rounded-full px-3 text-xs hover:bg-primary/10"
                   >
                     {t('reader.clear')}
-                  </button>
+                  </ActionButton>
                 </div>
               </div>
             </div>
@@ -1622,14 +1621,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             <Card className="border-destructive/40 bg-destructive-soft p-4 text-sm text-destructive-soft-foreground">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>{t(loadError)}</span>
-                <button
-                  type="button"
-                  onClick={(e) => retryLoad(e.currentTarget)}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-3 text-xs font-medium text-foreground transition hover:bg-secondary"
-                >
+                <ActionButton variant="danger" onClick={(e) => retryLoad(e.currentTarget)}>
                   <RotateCcw className="size-3.5" aria-hidden="true" />
                   {t("reader.spotify.retry")}
-                </button>
+                </ActionButton>
               </div>
             </Card>
           )}
@@ -1638,8 +1633,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             <Card className="border-destructive/40 bg-destructive-soft p-4 text-sm text-destructive-soft-foreground">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>{t(visibleAnalysisError)}</span>
-                <button
-                  type="button"
+                <ActionButton
+                  variant="danger"
                   onClick={(e) => {
                     const shouldRestore = hasActiveControlFocus(e.currentTarget)
                     changeSource.current = 'discrete'
@@ -1647,11 +1642,10 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                     setAnalysisRetry((n) => n + 1)
                     restoreFocusToTextarea(shouldRestore)
                   }}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-destructive bg-card px-3 text-xs font-medium text-foreground transition hover:bg-secondary"
                 >
                   <RotateCcw className="size-3.5" aria-hidden="true" />
                   {t("reader.spotify.retry")}
-                </button>
+                </ActionButton>
               </div>
             </Card>
           )}
@@ -1676,17 +1670,16 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
-                  <button
-                    type="button"
+                  <ActionButton
+                    variant="primary"
                     onClick={(e) => {
                       const shouldRestore = hasActiveControlFocus(e.currentTarget)
                       handleModeChange('auto')
                       restoreFocusToTextarea(shouldRestore)
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:bg-primary/15"
                   >
                     <span>{t('reader.englishEmpty.switchToAuto')}</span>
-                  </button>
+                  </ActionButton>
                 </div>
               </div>
             </Card>
@@ -1763,15 +1756,16 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                   </div>
                   {remainingWordCount > 0 && (
                     <div ref={loadMoreSentinelRef} className="mt-5 flex justify-center">
-                      <button
+                      <ActionButton
                         ref={showMoreButtonRef}
-                        type="button"
+                        variant="secondary"
+                        size="lg"
                         onClick={handleShowMoreWords}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-5 py-2 text-sm font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+                        className="gap-2 px-5 py-2 text-sm"
                       >
                         <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
                         <span>{t('reader.words.showMore', { remaining: remainingWordCount })}</span>
-                      </button>
+                      </ActionButton>
                     </div>
                   )}
                 </section>
@@ -1803,36 +1797,34 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 self-end md:self-center">
                         {lockedEnglishMismatch ? (
-                          <button
-                            type="button"
+                          <ActionButton
+                            variant="primary"
                             onClick={(e) => {
                               const shouldRestore = hasActiveControlFocus(e.currentTarget)
                               handleModeChange('auto')
                               restoreFocusToTextarea(shouldRestore)
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:bg-primary/15"
                           >
                             <span>{t('reader.englishEmpty.switchToAuto')}</span>
-                          </button>
+                          </ActionButton>
                         ) : emptyQueryMode === 'english' ? (
-                          <button
-                            type="button"
+                          <ActionButton
+                            variant="secondary"
                             onClick={(e) => {
                               const trigger = e.currentTarget
                               const shouldRestore = hasActiveControlFocus(trigger)
                               handleTextChange(EXAMPLE_ENGLISH_QUERY, 'discrete')
                               restoreFocusToTextarea(shouldRestore, { allowActiveElement: trigger })
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
                           >
                             <span>{t('reader.englishEmpty.tryExample')}</span>
-                          </button>
+                          </ActionButton>
                         ) : null}
                         <a
                           href={emptyDeeplUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-3.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-secondary"
+                          className={actionButtonClassName({ variant: 'subtle' })}
                         >
                           <span>{t('reader.translation.openIn', { provider: 'DeepL' })}</span>
                           <ExternalLink aria-hidden="true" className="size-3 text-muted-foreground" />
@@ -2119,9 +2111,9 @@ export function SpotifySource({
           </div>
         </div>
         {onDismiss && (
-          <button
+          <IconButton
             ref={loadingDismissButtonRef}
-            type="button"
+            label={t('reader.spotify.dismiss')}
             onClick={onDismiss}
             onFocus={() => {
               loadingDismissFocusedRef.current = true
@@ -2132,12 +2124,9 @@ export function SpotifySource({
                 loadingDismissFocusedRef.current = false
               }
             }}
-            aria-label={t('reader.spotify.dismiss')}
-            title={t('reader.spotify.dismiss')}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <X className="size-4" aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </div>
     )
@@ -2193,18 +2182,17 @@ export function SpotifySource({
 
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
         {state.status === 'error' && onRetry && (
-          <button
-            type="button"
+          <ActionButton
+            variant="ghost"
             onClick={(e) => {
               pendingRetryFocusRef.current = hasActiveControlFocus(e.currentTarget)
               onRetry()
             }}
             aria-describedby={linkErrorId}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
             {t("reader.spotify.retry")}
-          </button>
+          </ActionButton>
         )}
         {lyrics?.status === 'missing' && (
           <span className="text-muted-foreground">
@@ -2217,8 +2205,8 @@ export function SpotifySource({
           </span>
         )}
         {lyrics && lyrics.status !== 'done' && lyrics.status !== 'missing' && onRequestLyrics && (
-          <button
-            type="button"
+          <ActionButton
+            variant="primary"
             onClick={(e) => {
               if (lyrics.status === 'loading') return
               pendingLyricsFocusRef.current = hasActiveControlFocus(e.currentTarget)
@@ -2227,7 +2215,6 @@ export function SpotifySource({
             aria-disabled={lyrics.status === 'loading' || undefined}
             aria-busy={lyrics.status === 'loading' || undefined}
             aria-describedby={lyrics.status === 'error' ? lyricsErrorId : undefined}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary bg-primary-soft px-3.5 text-xs font-semibold text-primary-soft-foreground shadow-2xs transition hover:border-primary hover:bg-primary/15 aria-disabled:opacity-60"
           >
             {lyrics.status === 'loading' ? (
               <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
@@ -2243,7 +2230,7 @@ export function SpotifySource({
                   ? t('reader.spotify.retry')
                   : t('reader.spotify.loadLyrics')}
             </span>
-          </button>
+          </ActionButton>
         )}
         {state.status === 'done' && lyrics?.status === 'done' && onSelectText && (
           <div className="flex items-center gap-1" role="group" aria-label={t('reader.spotify.songContent')}>
@@ -2271,21 +2258,18 @@ export function SpotifySource({
           rel="noreferrer"
           aria-label={t('reader.spotify.openInSpotify')}
           title={t('reader.spotify.openInSpotify')}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+          className={ICON_BUTTON_CLASS}
         >
           <ExternalLink className="size-4" aria-hidden="true" />
         </a>
         {onDismiss && (
-          <button
+          <IconButton
             ref={dismissButtonRef}
-            type="button"
+            label={t('reader.spotify.dismiss')}
             onClick={onDismiss}
-            aria-label={t('reader.spotify.dismiss')}
-            title={t('reader.spotify.dismiss')}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             <X className="size-4" aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </div>
     </div>
