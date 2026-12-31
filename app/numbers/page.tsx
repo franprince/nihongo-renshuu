@@ -13,12 +13,16 @@ function renderModeLabel(mode: "arabicToKanji" | "kanjiToArabic", t: (key: Trans
   return <>{before}<LangText lang="ja">漢</LangText>{after}</>
 }
 
+function getNumbersSubtitleKey(mode: "arabicToKanji" | "kanjiToArabic"): TranslationKey {
+  return mode === "kanjiToArabic" ? "numbersSubtitleKanjiToArabic" : "numbersSubtitle"
+}
+
 export default function Page() {
   return <PracticePageShell<"numbers", number>
     kind="numbers"
     kicker="数字の練習"
     titleKey="numbersTitle"
-    subtitleKey="numbersSubtitle"
+    subtitleKey={settings => getNumbersSubtitleKey(settings.mode)}
     formatConfiguration={(settings, t) => <span>
       {`${t(settings.difficulty)} (${difficultyRanges[settings.difficulty].label}) · `}
       {renderModeLabel(settings.mode, t)}

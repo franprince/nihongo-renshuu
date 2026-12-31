@@ -530,7 +530,7 @@ describe('recent history pills and persistence guards', () => {
       expect(textarea).toHaveValue('home')
       expect(englishRadio).toHaveAttribute('aria-checked', 'true')
       expect(imeButton).toHaveAttribute('aria-pressed', 'false')
-      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(false)
+      expect(JSON.parse(localStorage.getItem(READER_STORAGE_KEYS.ime) ?? 'null')).toBe(true)
 
       await waitFor(() => {
         expect(deps.searchEnglish).toHaveBeenCalledWith('home')
@@ -542,11 +542,12 @@ describe('recent history pills and persistence guards', () => {
         expect(window.location.search).toBe('?q=home&m=english')
       })
 
-      // Clicking a curated Example chip resets mode back to Auto.
+      // Clicking a curated Example chip resets mode back to Auto and restores Kana IME.
       fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
       fireEvent.click(screen.getByRole('button', { name: 'Examples' }))
       fireEvent.click(screen.getByRole('button', { name: 'to remember' }))
       expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+      expect(imeButton).toHaveAttribute('aria-pressed', 'true')
     } finally {
       globalThis.setTimeout = originalSetTimeout
     }

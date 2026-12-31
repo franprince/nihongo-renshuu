@@ -59,6 +59,10 @@ export const THEME_SWATCHES: Record<Theme, ThemeSwatch> = {
   sunset: { background: "#261c18", card: "#362a24", primary: "#ffc095" },
 }
 
+export const THEME_BACKGROUND_COLORS: Record<Theme, string> = Object.fromEntries(
+  VALID_THEMES.map((theme) => [theme, THEME_SWATCHES[theme].background]),
+) as Record<Theme, string>
+
 const DARK_THEME_SET: ReadonlySet<Theme> = new Set<Theme>(DARK_THEMES)
 const VALID_THEME_SET: ReadonlySet<string> = new Set<string>(VALID_THEMES)
 
@@ -77,4 +81,4 @@ export const needsExtendedCjkFonts = (pathname: string | null | undefined): bool
   return false
 }
 
-export const THEME_BOOTSTRAP_SCRIPT = `(function(){var d=document.documentElement;try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(t&&${JSON.stringify(VALID_THEMES)}.indexOf(t)!==-1){d.setAttribute("data-theme",t)}}catch(e){}try{if((d.getAttribute("data-theme")||"").indexOf("notebook")===0){var a=function(i,h,n){if(!document.getElementById(i)){var l=document.createElement("link");l.id=i;l.rel="stylesheet";if(n){l.media="print";l.onload=function(){l.onload=null;l.media="all"}}l.href=h;document.head.appendChild(l);if(n&&l.sheet){l.onload=null;l.media="all"}}};a(${JSON.stringify(NOTEBOOK_CJK_CORE_FONTS_LINK_ID)},${JSON.stringify(NOTEBOOK_CJK_CORE_FONTS_HREF)});var p=location.pathname,r=${JSON.stringify(EXTENDED_CJK_ROUTES)};for(var k=0;k<r.length;k++){if(p===r[k]||p.indexOf(r[k]+"/")===0){a(${JSON.stringify(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID)},${JSON.stringify(NOTEBOOK_CJK_EXTENDED_FONTS_HREF)},1);break}}}}catch(e){}})()`
+export const THEME_BOOTSTRAP_SCRIPT = `(function(){var d=document.documentElement,c=${JSON.stringify(THEME_BACKGROUND_COLORS)},o=Object.prototype.hasOwnProperty;try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(t&&o.call(c,t)){d.setAttribute("data-theme",t)}}catch(e){}try{var b=d.getAttribute("data-theme"),v=b&&o.call(c,b)?c[b]:c[${JSON.stringify(DEFAULT_THEME)}],m=document.querySelector('meta[name="theme-color"]');if(!m&&document.head){m=document.createElement("meta");m.name="theme-color";document.head.appendChild(m)}if(m){m.setAttribute("content",v)}}catch(e){}try{if((d.getAttribute("data-theme")||"").indexOf("notebook")===0){var a=function(i,h,n){if(!document.getElementById(i)){var l=document.createElement("link");l.id=i;l.rel="stylesheet";if(n){l.media="print";l.onload=function(){l.onload=null;l.media="all"}}l.href=h;document.head.appendChild(l);if(n&&l.sheet){l.onload=null;l.media="all"}}};a(${JSON.stringify(NOTEBOOK_CJK_CORE_FONTS_LINK_ID)},${JSON.stringify(NOTEBOOK_CJK_CORE_FONTS_HREF)});var p=location.pathname,r=${JSON.stringify(EXTENDED_CJK_ROUTES)};for(var k=0;k<r.length;k++){if(p===r[k]||p.indexOf(r[k]+"/")===0){a(${JSON.stringify(NOTEBOOK_CJK_EXTENDED_FONTS_LINK_ID)},${JSON.stringify(NOTEBOOK_CJK_EXTENDED_FONTS_HREF)},1);break}}}}catch(e){}})()`
