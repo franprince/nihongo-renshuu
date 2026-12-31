@@ -80,12 +80,12 @@ function ensureStylesheetLoaded(
 function syncThemeColorMeta(theme: Theme): void {
   try {
     const color = THEME_BACKGROUND_COLORS[theme] ?? THEME_BACKGROUND_COLORS[DEFAULT_THEME]
-    const metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
     if (metas.length > 0) {
-      const target = metas[metas.length - 1]!
-      target.setAttribute("content", color)
-      for (let i = 0; i < metas.length - 1; i += 1) {
-        metas[i]?.remove()
+      for (const meta of Array.from(metas)) {
+        if (meta.getAttribute("content") !== color) {
+          meta.setAttribute("content", color)
+        }
       }
       return
     }
@@ -97,6 +97,21 @@ function syncThemeColorMeta(theme: Theme): void {
   } catch {
     // Ignore DOM access failures in restricted environments.
   }
+}
+
+function hasAddedThemeColorMeta(records: MutationRecord[]): boolean {
+  for (const record of records) {
+    for (const node of Array.from(record.addedNodes)) {
+      if (
+        node.nodeType === 1 &&
+        (node as Element).tagName.toUpperCase() === "META" &&
+        (node as Element).getAttribute("name")?.toLowerCase() === "theme-color"
+      ) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 export function ensureNotebookExtendedCjkFonts(theme?: Theme): void {
@@ -133,6 +148,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           nonBlocking: true,
         })
       }
+    }
+
+    if (typeof MutationObserver === "undefined" || !document.head) return
+    try {
+      const observer = new MutationObserver((records) => {
+        if (hasAddedThemeColorMeta(records)) {
+          syncThemeColorMeta(effectiveTheme)
+        }
+      })
+      observer.observe(document.head, { childList: true })
+      return () => {
+        observer.disconnect()
+      }
+    } catch {
+      // Ignore MutationObserver failures in restricted environments.
     }
   }, [theme, pathname])
 

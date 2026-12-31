@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test"
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import {
   DEFAULT_THEME,
   NOTEBOOK_CJK_CORE_FONTS_HREF,
@@ -303,7 +303,7 @@ describe("ThemeProvider browser theme-color synchronization", () => {
     }
   })
 
-  it("deduplicates multiple meta[name='theme-color'] tags to a single synced element", () => {
+  it("syncs all existing meta[name='theme-color'] tags without removing React-managed nodes", () => {
     const first = document.createElement("meta")
     first.name = "theme-color"
     first.content = THEME_SWATCHES.lavender.background
@@ -316,9 +316,75 @@ describe("ThemeProvider browser theme-color synchronization", () => {
     localStorage.setItem(THEME_STORAGE_KEY, "lavender")
     renderAtPath("/")
 
-    const metas = getThemeColorMetas()
-    expect(metas).toHaveLength(1)
-    expect(metas[0]).toBe(second)
-    expect(metas[0]?.getAttribute("content")).toBe(THEME_SWATCHES.lavender.background)
+    const metas = Array.from(getThemeColorMetas())
+    expect(metas).toHaveLength(2)
+    expect(metas[0]).toBe(first)
+    expect(metas[1]).toBe(second)
+    expect(first.getAttribute("content")).toBe(THEME_SWATCHES.lavender.background)
+    expect(second.getAttribute("content")).toBe(THEME_SWATCHES.lavender.background)
+  })
+
+  it("syncs late meta[name='theme-color'] tags inserted into document.head before and after theme changes and disconnects on unmount", async () => {
+    const existingMeta = document.createElement("meta")
+    existingMeta.name = "theme-color"
+    existingMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(existingMeta)
+
+    localStorage.setItem(THEME_STORAGE_KEY, "midnight")
+    const { unmount } = renderAtPath("/")
+
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    // Simulate Next.js inserting the default viewport theme-color tag after ThemeProvider's effect runs.
+    const lateNavMeta = document.createElement("meta")
+    lateNavMeta.name = "theme-color"
+    lateNavMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(lateNavMeta)
+
+    await waitFor(() => {
+      expect(lateNavMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+    })
+    const metasAfterNav = Array.from(getThemeColorMetas())
+    expect(metasAfterNav).toHaveLength(2)
+    expect(metasAfterNav[0]).toBe(existingMeta)
+    expect(metasAfterNav[1]).toBe(lateNavMeta)
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.midnight.background)
+
+    // Switch theme and verify all tags update, plus another late-inserted default tag gets the new theme color.
+    act(() => {
+      screen.getByRole("button", { name: "daylight" }).click()
+    })
+    expect(existingMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+    expect(lateNavMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+
+    const lateAfterSwitchMeta = document.createElement("meta")
+    lateAfterSwitchMeta.name = "theme-color"
+    lateAfterSwitchMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(lateAfterSwitchMeta)
+
+    await waitFor(() => {
+      expect(lateAfterSwitchMeta.getAttribute("content")).toBe(THEME_SWATCHES.daylight.background)
+    })
+    const metasAfterSwitch = Array.from(getThemeColorMetas())
+    expect(metasAfterSwitch).toHaveLength(3)
+    expect(metasAfterSwitch[0]).toBe(existingMeta)
+    expect(metasAfterSwitch[1]).toBe(lateNavMeta)
+    expect(metasAfterSwitch[2]).toBe(lateAfterSwitchMeta)
+
+    // After unmount, the head observer must be disconnected so newly inserted tags are left untouched.
+    const disconnectSpy = spyOn(MutationObserver.prototype, "disconnect")
+    try {
+      unmount()
+      expect(disconnectSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      disconnectSpy.mockRestore()
+    }
+    const afterUnmountMeta = document.createElement("meta")
+    afterUnmountMeta.name = "theme-color"
+    afterUnmountMeta.content = THEME_SWATCHES[DEFAULT_THEME].background
+    document.head.appendChild(afterUnmountMeta)
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(afterUnmountMeta.getAttribute("content")).toBe(THEME_SWATCHES[DEFAULT_THEME].background)
   })
 })
