@@ -72,7 +72,12 @@ export function MobileWordsetModal({
                     <header className="shrink-0 border-b p-5">
                         <DialogTitle className="font-hand text-2xl font-semibold text-foreground">{title}</DialogTitle>
                     </header>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                    <div
+                        tabIndex={0}
+                        role="region"
+                        aria-label={title}
+                        className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    >
                         <DialogDescription className={cn("text-sm text-muted-foreground", !error && !busy && "!mb-0")}>
                             {message}
                         </DialogDescription>
