@@ -1848,6 +1848,98 @@ describe('JapaneseTextarea accessibility', () => {
       setJapaneseTextareaImeLoaderForTests()
     }
   })
+
+  it('preserves both preceding and shifted following preloaded romaji ranges across cuts during delayed IME load', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeMultiRangeCutHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('前後')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeMultiRangeCutHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+      textarea.focus()
+      textarea.setSelectionRange(1, 1)
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+
+      // Type "ka" between 前 and 後, move to start, and type "ki" before the lazy IME chunk resolves.
+      await user.keyboard('ka')
+      expect(textarea).toHaveValue('前ka後')
+
+      fireEvent.keyDown(textarea, { key: 'Home' })
+      textarea.setSelectionRange(0, 0)
+      await user.keyboard('ki')
+      expect(textarea).toHaveValue('ki前ka後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+
+      // Cut 前 between "ki" and "ka", then cut trailing 後 before the lazy IME chunk resolves.
+      textarea.setSelectionRange(2, 3)
+      await user.cut()
+      expect(textarea).toHaveValue('kika後')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+
+      textarea.setSelectionRange(4, 5)
+      await user.cut()
+      expect(textarea).toHaveValue('kika')
+      expect(textarea.selectionStart).toBe(4)
+      expect(textarea.selectionEnd).toBe(4)
+
+      // Resolve the lazy IME module: both "ki" and shifted "ka" must convert to "きか" with the caret at 2.
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      await waitFor(() => {
+        expect(textarea).toHaveValue('きか')
+      })
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+      expect(document.querySelector('[data-ime="compose"]')).toBeNull()
+
+      // Continuing to type must append kana at the restored caret.
+      await user.keyboard('ku')
+      expect(textarea).toHaveValue('きかく')
+      expect(textarea.selectionStart).toBe(3)
+      expect(textarea.selectionEnd).toBe(3)
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
+  })
 })
 
 describe('LanguagePicker accessibility and focus', () => {
