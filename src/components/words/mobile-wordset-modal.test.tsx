@@ -205,4 +205,23 @@ describe("MobileWordsetModal", () => {
         expect(globalsCss).toMatch(/\[data-theme\^="notebook"\]\s+\.mobile-wordset-dialog\s*\{[^}]*overflow-y:\s*auto/)
         expect(globalsCss).not.toMatch(/\[data-theme\^="notebook"\]\s+\.mobile-wordset-dialog\s*\{[^}]*overflow:\s*hidden/)
     })
+
+    it("makes the scrollable body keyboard focusable as a named region with a focus-visible outline", () => {
+        render(<MobileWordsetModal {...baseProps} />)
+
+        const scrollBody = screen.getByRole("region", { name: baseProps.title })
+        expect(scrollBody).toHaveAttribute("tabindex", "0")
+        expect(scrollBody).toHaveClass(
+            "overflow-y-auto",
+            "focus-visible:outline-2",
+            "focus-visible:-outline-offset-2",
+            "focus-visible:outline-ring",
+        )
+
+        scrollBody.focus()
+        expect(document.activeElement).toBe(scrollBody)
+
+        const globalsCss = readFileSync(resolve(import.meta.dir, "../../../app/globals.css"), "utf8")
+        expect(globalsCss).toMatch(/\.mobile-wordset-dialog\s+\[role="region"\]:focus-visible\s*\{\s*outline-offset:\s*-2px;\s*\}/)
+    })
 })

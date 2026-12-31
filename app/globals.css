@@ -421,6 +421,7 @@ body:has([data-study-dock-active="true"]) footer[data-site-footer] { padding-bot
   .lang-switch > button, .seg-switch > button { position: relative; }
   .lang-switch > :focus-visible, .seg-switch > :focus-visible { z-index: 1; outline-offset: 2px; }
   .reader textarea:focus-visible { outline-offset: -4px; }
+  .mobile-wordset-dialog [role="region"]:focus-visible { outline-offset: -2px; }
   @media (forced-colors: active) {
     :focus-visible { outline-color: Highlight; }
   }
