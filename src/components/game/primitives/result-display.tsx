@@ -2,8 +2,9 @@
 
 import { useEffect } from "react"
 import type React from "react"
-import { Check, X } from "lucide-react"
+import { Check, SkipForward, X } from "lucide-react"
 import { cn } from "@/lib/core"
+import type { SessionOutcome } from "@/lib/core/game-session"
 import type { Language, TranslationKey } from "@/lib/i18n"
 import { LangText } from "@/components/ui/lang-text"
 import { useAnnounce, type LiveAnnouncementPart } from "@/components/ui/live-region"
@@ -11,6 +12,7 @@ import { SpeakButton } from "@/components/ui/speak-button"
 
 interface ResultDisplayProps {
     isCorrect: boolean
+    status?: SessionOutcome
     expectedAnswer: string
     expectedAnswerLang?: Language
     expectedSubtext?: string
@@ -34,6 +36,7 @@ interface ResultDisplayProps {
 
 export function ResultDisplay({
     isCorrect,
+    status,
     expectedAnswer,
     expectedAnswerLang,
     expectedSubtext,
@@ -54,7 +57,10 @@ export function ResultDisplay({
     className,
 }: ResultDisplayProps) {
     const announce = useAnnounce()
-    const statusLabel = isCorrect ? t("correct") : t("incorrect")
+    const resolvedStatus: SessionOutcome = status ?? (isCorrect ? "correct" : "incorrect")
+    const isResultCorrect = resolvedStatus === "correct"
+    const isSkipped = resolvedStatus === "skipped"
+    const statusLabel = isResultCorrect ? t("correct") : isSkipped ? t("skipped") : t("incorrect")
     const correctAnswerLabel = t("correctAnswer")
 
     useEffect(() => {
@@ -93,22 +99,34 @@ export function ResultDisplay({
 
     return (
         <div
+            data-status={resolvedStatus}
             className={cn(
                 "result-sheet p-4 rounded-xl border transition-all",
-                isCorrect ? "bg-success/10 border-success/30" : "bg-destructive/10 border-destructive/30",
+                isResultCorrect
+                    ? "bg-success/10 border-success/30"
+                    : isSkipped
+                        ? "bg-secondary/50 border-border"
+                        : "bg-destructive/10 border-destructive/30",
                 className
             )}
         >
             <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                        {isCorrect && <span lang="ja" aria-hidden="true" className="hanko notebook-only mr-2 size-14 shrink-0 text-2xl">正</span>}
-                        {isCorrect ? (
-                            <Check className="w-5 h-5 shrink-0 text-success" />
+                        {isResultCorrect && <span lang="ja" aria-hidden="true" className="hanko notebook-only mr-2 size-14 shrink-0 text-2xl">正</span>}
+                        {isResultCorrect ? (
+                            <Check className="w-5 h-5 shrink-0 text-success" aria-hidden="true" />
+                        ) : isSkipped ? (
+                            <SkipForward className="w-5 h-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                         ) : (
-                            <X className="w-5 h-5 shrink-0 text-destructive" />
+                            <X className="w-5 h-5 shrink-0 text-destructive" aria-hidden="true" />
                         )}
-                        <span className={cn("font-medium", isCorrect ? "text-success" : "text-destructive")}>
+                        <span
+                            className={cn(
+                                "font-medium",
+                                isResultCorrect ? "text-success" : isSkipped ? "text-foreground" : "text-destructive",
+                            )}
+                        >
                             {statusLabel}
                         </span>
                     </div>
@@ -134,24 +152,26 @@ export function ResultDisplay({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                        <span className="text-muted-foreground">{t("yourAnswer")}:</span>
-                        <div className="flex min-w-0 flex-col items-end break-words text-right [overflow-wrap:anywhere]">
-                            <p
-                                lang={userAnswer && userAnswer !== "—" ? userAnswerLang : undefined}
-                                className={cn("result-user min-w-0 break-all font-hand text-lg font-bold leading-snug", isCorrect ? "text-success" : "text-destructive")}
-                                data-correct={isCorrect}
-                            >
-                                {userAnswer || "—"}
-                            </p>
-                            {userSubtext && (
-                                <p className="mt-0.5 inline-flex flex-wrap items-center justify-end gap-1.5 text-xs text-muted-foreground">
-                                    <LangText lang={userSubtextLang}>{userSubtext}</LangText>
-                                    {userSubtextBadge}
+                    {!isSkipped && (
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <span className="text-muted-foreground">{t("yourAnswer")}:</span>
+                            <div className="flex min-w-0 flex-col items-end break-words text-right [overflow-wrap:anywhere]">
+                                <p
+                                    lang={userAnswer && userAnswer !== "—" ? userAnswerLang : undefined}
+                                    className={cn("result-user min-w-0 break-all font-hand text-lg font-bold leading-snug", isResultCorrect ? "text-success" : "text-destructive")}
+                                    data-correct={isResultCorrect}
+                                >
+                                    {userAnswer || "—"}
                                 </p>
-                            )}
+                                {userSubtext && (
+                                    <p className="mt-0.5 inline-flex flex-wrap items-center justify-end gap-1.5 text-xs text-muted-foreground">
+                                        <LangText lang={userSubtextLang}>{userSubtext}</LangText>
+                                        {userSubtextBadge}
+                                    </p>
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
 
                 {hasAdditionalInfo && !hasActions && hasSpeech ? (

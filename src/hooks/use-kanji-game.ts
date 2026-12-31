@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { getRandomKanji, getRandomOptions, loadKanjiByLevels, type KanjiEntry, type KanjiDifficulty } from "@/lib/japanese/kanji"
 import { useBaseGame } from "./use-base-game"
 import { useHydrated } from "./use-hydrated"
-import type { GameSessionProps } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome } from "@/lib/core/game-session"
 import { useKeyboardNavigation } from "./use-keyboard-navigation"
 
 export interface InitialKanjiQuestion {
@@ -30,6 +30,7 @@ export interface UseKanjiGameReturn {
     selectedOption: KanjiEntry | null
     isRevealed: boolean
     isCorrect: boolean
+    feedback: SessionOutcome | null
 
     
     handleOptionClick: (option: KanjiEntry) => void
@@ -299,6 +300,7 @@ export function useKanjiGame({
         selectedOption: ready ? selectedOption : null,
         isRevealed,
         isCorrect,
+        feedback: ready ? feedback : null,
 
         
         handleOptionClick,
