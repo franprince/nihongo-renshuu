@@ -1014,4 +1014,107 @@ describe('JapaneseTextarea scroll coalescing, syncScroll, and memoization', () =
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
     }
   })
+
+  it('anchors the popup to a visible fragment when a wrapped marked span has its first fragment scrolled above the textarea', async () => {
+    const user = userEvent.setup()
+    const originalVisualViewport = window.visualViewport
+    const { vv } = createMockVisualViewport({ width: 800, height: 600 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      // Fragment 0 is scrolled above textarea [80, 240]; fragment 1 is visible inside it
+      const fragments = [
+        makeRect(180, 70, 60, 20), // top=50, bottom=70 (outside above)
+        makeRect(40, 110, 80, 20), // top=90, bottom=110 (visible inside)
+      ]
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return fragments as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-candidates')) return makeRect(0, 180, 176, 180)
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 240, 500, 160) // top=80, bottom=240
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+
+      const hint = document.querySelector('.ime-hint') as HTMLButtonElement | null
+      expect(hint).not.toBeNull()
+      // Anchored to fragment 1: left=40, top=bottom(110)+4=114
+      expect(hint?.style.left).toBe('40px')
+      expect(hint?.style.top).toBe('114px')
+
+      await user.keyboard(' ')
+
+      const listbox = await screen.findByRole('listbox')
+      const popup = listbox.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      expect(popup?.style.left).toBe('40px')
+      expect(popup?.style.top).toBe('114px')
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('hides the popup when all fragments of a wrapped marked span are outside the textarea bounds', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const { vv } = createMockVisualViewport({ width: 800, height: 600 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      let fragments = [
+        makeRect(180, 70, 60, 20), // outside above
+        makeRect(40, 110, 80, 20), // visible inside [80, 240]
+      ]
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return fragments as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-hint')) return makeRect(0, 28, 160, 28)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 240, 500, 160) // top=80, bottom=240
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'ka')
+
+      expect(document.querySelector('.ime-hint')).not.toBeNull()
+
+      // Both fragments scrolled above textarea top (80)
+      fragments = [
+        makeRect(180, 50, 60, 20),
+        makeRect(40, 75, 80, 20),
+      ]
+      act(() => {
+        textarea.dispatchEvent(new Event('scroll', { bubbles: false }))
+        raf.flushAll()
+      })
+      expect(document.querySelector('.ime-hint')).toBeNull()
+
+      // Both fragments scrolled below textarea bottom (240)
+      fragments = [
+        makeRect(180, 270, 60, 20), // top=250
+        makeRect(40, 300, 80, 20),  // top=280
+      ]
+      act(() => {
+        textarea.dispatchEvent(new Event('scroll', { bubbles: false }))
+        raf.flushAll()
+      })
+      expect(document.querySelector('.ime-hint')).toBeNull()
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
 })

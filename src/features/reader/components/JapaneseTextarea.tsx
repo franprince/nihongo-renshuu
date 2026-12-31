@@ -295,12 +295,23 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const place = useCallback(() => {
     const span = marked.current
     if (!span) return
-    const rect = span.getClientRects()[0] ?? span.getBoundingClientRect()
+    const clientRects = Array.from(span.getClientRects())
+    const rects = clientRects.length > 0 ? clientRects : [span.getBoundingClientRect()]
     const textareaRect = textareaRef.current?.getBoundingClientRect()
-    if (textareaRect && textareaRect.height > 0 && (rect.bottom <= textareaRect.top || rect.top >= textareaRect.bottom)) {
-      placedWithPopup.current = false
-      setPopup(undefined)
-      return
+    let rect = rects[0]!
+    if (textareaRect && textareaRect.height > 0) {
+      const visibleRect = rects.find(
+        (r) =>
+          r.bottom > textareaRect.top &&
+          r.top < textareaRect.bottom &&
+          (textareaRect.width <= 0 || (r.right > textareaRect.left && r.left < textareaRect.right)),
+      )
+      if (!visibleRect) {
+        placedWithPopup.current = false
+        setPopup(undefined)
+        return
+      }
+      rect = visibleRect
     }
     const vv = window.visualViewport
     const viewportLeft = vv?.offsetLeft ?? 0
