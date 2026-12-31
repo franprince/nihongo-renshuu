@@ -242,7 +242,7 @@ export const KanjiDetails = memo(function KanjiDetails({
         <div className="border-t border-dashed border-border pt-2">
           <ul className="divide-y divide-border" aria-label={t('reader.kanji.wordsWith', { char })}>
             {examples.map((w) => (
-              <li key={w.id} className="flex items-baseline gap-3 py-2">
+              <li key={w.id} className="flex items-baseline gap-3 py-1 sm:py-2">
                 <span lang="ja" className="inline-flex shrink-0 items-baseline font-hand text-lg">
                   {[...w.kanji[0]!].map((c, i) =>
                     c !== char && getKanji(c) ? (
@@ -250,7 +250,7 @@ export const KanjiDetails = memo(function KanjiDetails({
                         key={i}
                         type="button"
                         onClick={() => handleExampleKanji(c)}
-                        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-0.5 hover:text-primary"
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-0.5 transition hover:bg-secondary hover:text-primary sm:min-h-6 sm:min-w-6 sm:hover:bg-transparent"
                       >
                         {c}
                       </button>
