@@ -303,6 +303,13 @@ describe("theme contrast tokens in app/globals.css", () => {
             `${theme}: --foreground on ${label}`,
           ).toBeGreaterThanOrEqual(4.5)
         }
+
+        const mutedFgRgb = resolveColorRgb(requireToken(tokens, "--muted-foreground", theme), tokens)
+        const skippedSurfaceRgb = blendRgb(secondaryRgb, cardRgb, 0.5)
+        expect(
+          contrastRatioRgb(mutedFgRgb, skippedSurfaceRgb),
+          `${theme}: --muted-foreground on skipped ResultDisplay bg-secondary/50 over --card`,
+        ).toBeGreaterThanOrEqual(4.5)
       })
 
       it("meets >= 3.0:1 contrast for disabled primary button tokens while remaining distinct from enabled primary", () => {

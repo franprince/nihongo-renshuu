@@ -35,6 +35,7 @@ export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, is
     userAnswer,
     showResult,
     isCorrect,
+    feedback,
     shuffleNumbers,
     setShuffleNumbers,
     questionText,
@@ -80,9 +81,6 @@ export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, is
 
   const promptLabel = mode === "arabicToKanji" ? t("writeInJapanese") : t("writeInArabic")
 
-  
-  const feedback = showResult ? (isCorrect ? "correct" : "incorrect") : null
-
   return (
     <div className="space-y-4">
       <GameCardContainer feedback={feedback} className="backdrop-blur-sm">
@@ -109,6 +107,7 @@ export function NumberGameCard({ difficulty, mode, sessionId, onSessionEvent, is
         {showResult && (
           <ResultDisplay
             isCorrect={isCorrect}
+            status={feedback ?? undefined}
             expectedAnswer={correctAnswerDisplay}
             expectedAnswerLang={mode === "arabicToKanji" ? "ja" : undefined}
             userAnswer={userAnswer || "—"}
