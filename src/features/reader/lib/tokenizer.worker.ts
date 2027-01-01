@@ -3,6 +3,7 @@ import { convert, type Lexicon } from './convert'
 import type { RawWord } from './dictionary'
 import {
   buildBrowserTokenizerWithHash,
+  evictCachedLexiconIndex,
   readCachedLexiconIndex,
   writeCachedLexiconIndex,
   type BrowserTokenizerResult,
@@ -18,25 +19,34 @@ import {
 } from './lexicon'
 
 let tokenizer: Promise<BrowserTokenizerResult> | undefined
+let tokenizerPreloadedLexiconIndex = false
 let lexicon: Promise<Lexicon> | undefined
 
 function isRemoteDicPath(dicPath: string): boolean {
   return /^https?:\/\//i.test(dicPath)
 }
 
-function build(dicPath: string, dictHash?: string) {
-  tokenizer ??= (
-    isRemoteDicPath(dicPath)
-      ? buildBrowserTokenizerWithHash(dicPath, dictHash ? { dictHash } : undefined)
-      : new Promise<BrowserTokenizerResult>((resolve, reject) =>
-          kuromoji.builder({ dicPath }).build((err, t) =>
-            err ? reject(err) : resolve({ tokenizer: t, dictHash: undefined }),
-          ),
-        )
-  ).catch((err) => {
-    tokenizer = undefined
-    throw err
-  })
+function build(dicPath: string, dictHash?: string, includeLexiconIndex = false) {
+  if (!tokenizer) {
+    const remote = isRemoteDicPath(dicPath)
+    tokenizerPreloadedLexiconIndex = remote && includeLexiconIndex
+    tokenizer = (
+      remote
+        ? buildBrowserTokenizerWithHash(dicPath, {
+            ...(dictHash ? { dictHash } : {}),
+            ...(includeLexiconIndex ? { includeLexiconIndex: true } : {}),
+          })
+        : new Promise<BrowserTokenizerResult>((resolve, reject) =>
+            kuromoji.builder({ dicPath }).build((err, t) =>
+              err ? reject(err) : resolve({ tokenizer: t, dictHash: undefined }),
+            ),
+          )
+    ).catch((err) => {
+      tokenizer = undefined
+      tokenizerPreloadedLexiconIndex = false
+      throw err
+    })
+  }
   return tokenizer
 }
 
@@ -73,17 +83,34 @@ function buildLexicon(dicPath: string, imeCommonUrl?: string, dictHash?: string)
     const commonPromise = loadCommonWords(imeCommonUrl)
     // Prevent unhandled rejection if build(dicPath, dictHash) rejects before commonPromise is awaited.
     commonPromise.catch(() => undefined)
-    lexicon = build(dicPath, dictHash)
-      .then(async ({ tokenizer: t, dictHash: resolvedDictHash }) => {
-        const [common, cachedIndex] = await Promise.all([
-          commonPromise,
-          resolvedDictHash ? readCachedLexiconIndex(resolvedDictHash) : Promise.resolve(undefined),
-        ])
+    const willStartBuild = !tokenizer
+    const tokenizerPromise = build(dicPath, dictHash, true)
+    const concurrentCachedIndexPromise =
+      !willStartBuild && !tokenizerPreloadedLexiconIndex && dictHash && isRemoteDicPath(dicPath)
+        ? readCachedLexiconIndex(dictHash)
+        : undefined
+    concurrentCachedIndexPromise?.catch(() => undefined)
+
+    lexicon = tokenizerPromise
+      .then(async ({ tokenizer: t, dictHash: resolvedDictHash, lexiconIndex: preloadedIndex }) => {
+        const cachedIndexPromise = preloadedIndex
+          ? Promise.resolve(preloadedIndex)
+          : tokenizerPreloadedLexiconIndex
+            ? Promise.resolve(undefined)
+            : concurrentCachedIndexPromise && resolvedDictHash === dictHash
+              ? concurrentCachedIndexPromise
+              : resolvedDictHash
+                ? readCachedLexiconIndex(resolvedDictHash)
+                : Promise.resolve(undefined)
+        const [common, cachedIndex] = await Promise.all([commonPromise, cachedIndexPromise])
         if (cachedIndex) {
           try {
             return kuromojiLexiconFromIndex(t, cachedIndex, common)
           } catch {
-            // Fall back to scanning IPADIC if the cached index cannot be hydrated.
+            // Evict corrupt or mismatched index before rebuilding from IPADIC.
+            if (resolvedDictHash) {
+              void evictCachedLexiconIndex(resolvedDictHash)
+            }
           }
         }
         if (resolvedDictHash) {
@@ -130,7 +157,10 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     self.postMessage({ id, tokens: text === undefined ? [] : t.tokenize(text) })
   } catch (err) {
     if (isLexiconRequest) lexicon = undefined
-    else tokenizer = undefined
+    else {
+      tokenizer = undefined
+      tokenizerPreloadedLexiconIndex = false
+    }
     self.postMessage({ id, error: String(err) })
   }
 }
