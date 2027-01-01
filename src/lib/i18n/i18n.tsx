@@ -1,8 +1,14 @@
 "use client"
 
-import { createContext, useContext, useMemo, useEffect, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useMemo, useEffect, useRef, type ReactNode } from "react"
 import { DEFAULT_LANG, type Language, type TranslationKey } from "@/lib/i18n/translations"
 import { createTranslationCatalog, type TranslationLoader, type TranslationParams } from "@/lib/i18n/catalog"
+import {
+  formatPageTitle,
+  setDocumentTitle,
+  useRoutePageTitleKey,
+  type PageTitleKey,
+} from "@/lib/i18n/page-title"
 import es from "@/locales/es.json"
 import { useStoredPreference } from "@/hooks/use-stored-preference"
 
@@ -15,6 +21,7 @@ interface I18nContextValue {
   setLang: (lang: Language) => void
   t: (key: TranslationKey, params?: TranslationParams) => string
   isLoading: boolean
+  setPageTitleOverride: (key: PageTitleKey | null) => void
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null)
@@ -70,10 +77,51 @@ export function I18nProvider({ children, initialLang = DEFAULT_LANG, translation
 }) {
   const [lang, setLang] = useStoredPreference(LANG_STORAGE_KEY, initialLang, isLanguage)
   const { t, isLoading } = coreCatalog.useCatalog(lang, translationLoader)
+  const routeTitleKey = useRoutePageTitleKey()
+  const titleOverrideRef = useRef<PageTitleKey | null>(null)
+  const expectedTitleRef = useRef<string | null>(null)
+  const syncTitleRef = useRef<() => void>(() => {})
 
   useEffect(() => { document.documentElement.lang = lang }, [lang])
 
-  const value = useMemo<I18nContextValue>(() => ({ lang, setLang, t, isLoading }), [lang, setLang, t, isLoading])
+  const syncDocumentTitle = useCallback(() => {
+    if (isLoading) return
+    const key = titleOverrideRef.current ?? routeTitleKey
+    if (!key) {
+      expectedTitleRef.current = null
+      return
+    }
+    const nextTitle = formatPageTitle(key, t(key))
+    expectedTitleRef.current = nextTitle
+    setDocumentTitle(nextTitle)
+  }, [isLoading, routeTitleKey, t])
+
+  useEffect(() => {
+    syncTitleRef.current = syncDocumentTitle
+    syncDocumentTitle()
+  }, [syncDocumentTitle])
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined" || !document.head) return
+    const observer = new MutationObserver(() => {
+      const expected = expectedTitleRef.current
+      if (expected !== null && document.title !== expected) {
+        setDocumentTitle(expected)
+      }
+    })
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+    return () => observer.disconnect()
+  }, [])
+
+  const setPageTitleOverride = useCallback((key: PageTitleKey | null) => {
+    titleOverrideRef.current = key
+    syncTitleRef.current()
+  }, [])
+
+  const value = useMemo<I18nContextValue>(
+    () => ({ lang, setLang, t, isLoading, setPageTitleOverride }),
+    [lang, setLang, t, isLoading, setPageTitleOverride],
+  )
 
   return <I18nContext value={value}>{children}</I18nContext>
 }

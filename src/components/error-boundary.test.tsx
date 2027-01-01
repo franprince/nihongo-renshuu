@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
 import { I18nProvider } from "@/lib/i18n"
 import { ThemeProvider } from "@/lib/theme"
 import ErrorPage from "../../app/error"
@@ -12,6 +13,7 @@ import es from "@/locales/es.json"
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  document.title = ""
 })
 
 function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }) {
@@ -164,51 +166,75 @@ describe("ErrorBoundary", () => {
 })
 
 describe("Error recovery pages localized brand subtitle", () => {
-  it("renders localized brand.subtitle on NotFoundPage in en, es, and ja", async () => {
+  it("renders localized brand.subtitle and syncs document.title on NotFoundPage in en, es, and ja", async () => {
     const cases = [
-      { lang: "en" as const, expected: "practice notebook" },
-      { lang: "es" as const, expected: "cuaderno de práctica" },
-      { lang: "ja" as const, expected: "練習ノート" },
+      { lang: "en" as const, expected: "practice notebook", expectedTitle: "Page not found | Nihongo Renshū" },
+      { lang: "es" as const, expected: "cuaderno de práctica", expectedTitle: "Página no encontrada | Nihongo Renshū" },
+      { lang: "ja" as const, expected: "練習ノート", expectedTitle: "ページが見つかりません | Nihongo Renshū" },
     ]
 
-    for (const { lang, expected } of cases) {
+    for (const { lang, expected, expectedTitle } of cases) {
       cleanup()
       render(
-        <ThemeProvider>
-          <I18nProvider initialLang={lang}>
-            <NotFoundPage />
-          </I18nProvider>
-        </ThemeProvider>,
+        <PathnameContext value="/does-not-exist">
+          <ThemeProvider>
+            <I18nProvider initialLang={lang}>
+              <NotFoundPage />
+            </I18nProvider>
+          </ThemeProvider>
+        </PathnameContext>,
       )
 
       await waitFor(() => {
         expect(screen.getByText(expected)).toBeInTheDocument()
+        expect(document.title).toBe(expectedTitle)
       })
     }
   })
 
-  it("renders localized brand.subtitle on ErrorPage in en, es, and ja", async () => {
+  it("renders localized brand.subtitle and syncs document.title on ErrorPage in en, es, and ja", async () => {
     const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {})
     const cases = [
-      { lang: "en" as const, expected: "practice notebook" },
-      { lang: "es" as const, expected: "cuaderno de práctica" },
-      { lang: "ja" as const, expected: "練習ノート" },
+      { lang: "en" as const, expected: "practice notebook", expectedTitle: "Something went wrong | Nihongo Renshū" },
+      { lang: "es" as const, expected: "cuaderno de práctica", expectedTitle: "Algo salió mal | Nihongo Renshū" },
+      { lang: "ja" as const, expected: "練習ノート", expectedTitle: "エラー | Nihongo Renshū" },
     ]
 
     try {
-      for (const { lang, expected } of cases) {
+      for (const { lang, expected, expectedTitle } of cases) {
         cleanup()
-        render(
-          <ThemeProvider>
-            <I18nProvider initialLang={lang}>
-              <ErrorPage error={new Error("Boom")} reset={() => {}} />
-            </I18nProvider>
-          </ThemeProvider>,
+        const view = render(
+          <PathnameContext value="/words">
+            <ThemeProvider>
+              <I18nProvider initialLang={lang}>
+                <ErrorPage error={new Error("Boom")} reset={() => {}} />
+              </I18nProvider>
+            </ThemeProvider>
+          </PathnameContext>,
         )
 
         await waitFor(() => {
           expect(screen.getByText(expected)).toBeInTheDocument()
+          expect(document.title).toBe(expectedTitle)
         })
+
+        // Recovering from the route error restores the underlying route tab title.
+        view.rerender(
+          <PathnameContext value="/words">
+            <ThemeProvider>
+              <I18nProvider initialLang={lang}>
+                <div>Recovered words route</div>
+              </I18nProvider>
+            </ThemeProvider>
+          </PathnameContext>,
+        )
+        const expectedWordsTitle =
+          lang === "en"
+            ? "Romaji Practice | Nihongo Renshū"
+            : lang === "es"
+              ? "Práctica de Rōmaji | Nihongo Renshū"
+              : "ローマ字練習 | Nihongo Renshū"
+        expect(document.title).toBe(expectedWordsTitle)
       }
     } finally {
       consoleErrorSpy.mockRestore()
