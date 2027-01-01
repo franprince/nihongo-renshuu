@@ -73,6 +73,7 @@
   "reader.word.dictionaryForm": "Dictionary form",
   "reader.word.otherMatchOne": "{count} other dictionary match",
   "reader.word.otherMatchMany": "{count} other dictionary matches",
+  "reader.word.showingMatchesCount": "Showing {shown} of {total} matches",
   "reader.kanjiHint.wide": "Click a kanji to see it in the panel",
   "reader.kanjiHint.narrow": "Tap a kanji for its details",
   "reader.kanji.label": "Kanji {char}",

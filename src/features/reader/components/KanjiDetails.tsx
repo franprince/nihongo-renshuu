@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, RotateCcw, X } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ReviewDeckSaveButton } from '@/components/game/review-deck-save-button'
 import { LangText } from '@/components/ui/lang-text'
 import { useAnnounce } from '@/components/ui/live-region'
@@ -64,11 +64,16 @@ function StrokeOrder({ char }: { char: string }) {
   )
 }
 
-/** On'yomi are written in katakana and kun'yomi in hiragana, so the script itself tells them apart. */
+const SECTION_LABEL_CLASS = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground'
+
 function Readings({ label, items }: { label: string; items: string[] }) {
+  const headingId = useId()
   if (!items.length) return null
   return (
-    <div role="group" aria-label={label}>
+    <div role="group" aria-labelledby={headingId}>
+      <h3 id={headingId} className={SECTION_LABEL_CLASS}>
+        {label}
+      </h3>
       <div className="flex flex-wrap gap-1.5">
         {items.map((r) => {
           // KANJIDIC marks okurigana with a dot (つ.ぐ) and affixes with a dash.
@@ -113,6 +118,7 @@ export const KanjiDetails = memo(function KanjiDetails({
   const { t } = useI18n()
   const { t: tCore } = useCoreI18n()
   const announce = useAnnounce()
+  const examplesHeadingId = useId()
   const detailsRootRef = useRef<HTMLDivElement | null>(null)
   const backButtonRef = useRef<HTMLButtonElement | null>(null)
   const pendingNavigationFocusRef = useRef(false)
@@ -232,25 +238,29 @@ export const KanjiDetails = memo(function KanjiDetails({
           )}
         </div>
       )}
-      {k && (
-        <div className="space-y-2">
+      {k && (k.onyomi.length > 0 || k.kunyomi.length > 0) && (
+        <div className="space-y-3">
           <Readings label={t('reader.kanji.onyomi')} items={k.onyomi} />
           <Readings label={t('reader.kanji.kunyomi')} items={k.kunyomi} />
         </div>
       )}
       {examples.length > 0 && (
-        <div className="border-t border-dashed border-border pt-2">
-          <ul className="divide-y divide-border" aria-label={t('reader.kanji.wordsWith', { char })}>
+        <div className="border-t border-dashed border-border pt-3">
+          <h3 id={examplesHeadingId} className={SECTION_LABEL_CLASS}>
+            {t('reader.kanji.wordsWith', { char })}
+          </h3>
+          <ul className="divide-y divide-border" aria-labelledby={examplesHeadingId}>
             {examples.map((w) => (
               <li key={w.id} className="flex items-baseline gap-3 py-1 sm:py-2">
-                <span lang="ja" className="inline-flex shrink-0 items-baseline font-hand text-lg">
+                <span lang="ja" className="inline-flex shrink-0 items-baseline gap-0.5 font-hand text-lg">
                   {[...w.kanji[0]!].map((c, i) =>
                     c !== char && getKanji(c) ? (
                       <button
                         key={i}
                         type="button"
+                        title={t('reader.kanji.label', { char: c })}
                         onClick={() => handleExampleKanji(c)}
-                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-0.5 transition hover:bg-secondary hover:text-primary sm:min-h-6 sm:min-w-6 sm:hover:bg-transparent"
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-secondary/60 px-1 underline decoration-muted-foreground/60 underline-offset-2 transition hover:border-primary hover:bg-secondary hover:text-primary hover:decoration-primary sm:min-h-6 sm:min-w-6"
                       >
                         {c}
                       </button>
