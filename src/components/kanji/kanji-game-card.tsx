@@ -31,6 +31,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
     selectedOption,
     isRevealed,
     isCorrect,
+    feedback,
     handleOptionClick,
     handleNext,
     handleSkip,
@@ -70,7 +71,6 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
   const selectedUsedEnglishMeaning = selectedMeaning?.usedEnglishFallback ?? false
   const levelLabel = currentKanji.jlpt ? currentKanji.jlpt.toUpperCase().replace("JLPT-", "JLPT ") : null
   const promptLabel = t("practice.choosePrompt")
-  const feedback = isRevealed ? (isCorrect ? "correct" : "incorrect") : null
   const englishFallbackPill = (
     <span
       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/50 px-1.5 py-[1px] text-[10px] text-muted-foreground"
@@ -123,6 +123,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
         <div className="mt-4">
           <ResultDisplay
             isCorrect={isCorrect}
+            status={feedback ?? undefined}
             expectedAnswer={currentKanji.reading ?? t("reading")}
             expectedAnswerLang={currentKanji.reading ? "ja" : undefined}
             expectedSubtext={meaning}

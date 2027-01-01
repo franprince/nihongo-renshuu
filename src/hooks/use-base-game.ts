@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useCallback, useRef, useLayoutEffect } from "react"
-import type { GameSessionProps, SessionOutcomeEvent } from "@/lib/core/game-session"
+import type { GameSessionProps, SessionOutcome, SessionOutcomeEvent } from "@/lib/core/game-session"
 
 interface UseBaseGameProps extends GameSessionProps {
     questionId: number
@@ -10,7 +10,7 @@ interface UseBaseGameProps extends GameSessionProps {
 
 // Owns question feedback and admission only. The session reducer owns scoring.
 export function useBaseGame({ sessionId, questionId, onSessionEvent, disabled = false }: UseBaseGameProps) {
-    const [result, setResult] = useState<{ sessionId: number; questionId: number; correct: boolean } | null>(null)
+    const [result, setResult] = useState<{ sessionId: number; questionId: number; feedback: SessionOutcome } | null>(null)
     const question = useRef({ sessionId, questionId, settled: false, active: false, disabled })
     useLayoutEffect(() => {
         const previous = question.current
@@ -28,14 +28,19 @@ export function useBaseGame({ sessionId, questionId, onSessionEvent, disabled = 
     const emitOutcome = useCallback((outcome: { type: "answer-submitted"; correct: boolean } | { type: "question-skipped" }) => {
         if (!isCurrentQuestion() || question.current.settled) return false
         question.current.settled = true
-        setResult({ sessionId, questionId, correct: outcome.type === "answer-submitted" && outcome.correct })
+        const nextFeedback: SessionOutcome = outcome.type === "question-skipped"
+            ? "skipped"
+            : outcome.correct
+                ? "correct"
+                : "incorrect"
+        setResult({ sessionId, questionId, feedback: nextFeedback })
         const event: SessionOutcomeEvent = { ...outcome, sessionId, questionId }
         onSessionEvent(event)
         return true
     }, [isCurrentQuestion, onSessionEvent, sessionId, questionId])
 
-    const feedback = result?.sessionId === sessionId && result.questionId === questionId
-        ? result.correct ? "correct" as const : "incorrect" as const : null
+    const feedback: SessionOutcome | null =
+        result?.sessionId === sessionId && result.questionId === questionId ? result.feedback : null
     const submitAnswer = useCallback((correct: boolean) => emitOutcome({ type: "answer-submitted", correct }), [emitOutcome])
     const skipQuestion = useCallback(() => emitOutcome({ type: "question-skipped" }), [emitOutcome])
     return { feedback, submitAnswer, skipQuestion, isCurrentQuestion }
