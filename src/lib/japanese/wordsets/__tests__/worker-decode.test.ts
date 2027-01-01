@@ -363,10 +363,19 @@ describe("WordsetAcquisition worker decoder delegation", () => {
     service.subscribeUpdates(event => events.push(event))
 
     // 1. Cold acquire delegates download decoding to async decoder
+    const durable = new Promise<void>(resolve => {
+      const unsub = service.subscribe(state => {
+        if (state.status === "ready" && state.persistence === "durable") {
+          unsub()
+          resolve()
+        }
+      })
+    })
     const acquired = await service.acquire("en")
     expect(acquired.version).toBe(1)
     expect(decodeDownloadedBytes).toHaveBeenCalledTimes(1)
     expect(decodeEnvelope).toHaveBeenCalledTimes(0)
+    await durable
 
     // 2. Cache read delegates envelope decoding to async decoder
     const cached = await service.readCache("en")
@@ -1571,7 +1580,14 @@ describe("binary columnar wordset codec and worker transfer", () => {
       confirmation: () => {},
     })
 
+    let resolveDurable!: () => void
+    const durable = new Promise<void>(resolve => { resolveDurable = resolve })
+    validEmptyService.subscribe(state => {
+      if (state.status === "ready" && state.persistence === "durable") resolveDurable()
+    })
+
     const acquiredEmpty = await validEmptyService.acquire("en")
+    await durable
     expect(validEmptyWrite).toHaveBeenCalledTimes(1)
     expect(validEmptyEntries.has("en")).toBe(true)
     expect(acquiredEmpty.hiraganaWords[0]).toMatchObject({ kana: "ゝ", romaji: "", groups: [], meaning: "repeat" })
