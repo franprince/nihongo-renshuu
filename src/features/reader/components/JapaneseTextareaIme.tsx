@@ -38,7 +38,7 @@ type Range = { start: number; end: number }
 type Conversion = { start: number; phrases: (Phrase & { chosen: number })[]; active: number }
 
 export type PreloadedImeSegment = { start: number; end: number; commit?: 'enter' | 'cancel'; convert?: boolean }
-export type PreloadedImeRange = { ranges: PreloadedImeSegment[]; caret: number }
+export type PreloadedImeRange = { value: string; ranges: PreloadedImeSegment[]; caret: number }
 export type JapaneseTextareaImeAria = { hasListbox: boolean; activeDescendant?: string }
 export interface JapaneseTextareaImeController {
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -193,6 +193,7 @@ export function JapaneseTextareaIme({
     const el = textareaRef.current
     if (
       !el ||
+      preloaded.value !== currentValue ||
       preloaded.ranges.length === 0 ||
       preloaded.caret < 0 ||
       preloaded.caret > currentValue.length

@@ -88,12 +88,28 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
   const preloadedRangeRef = useRef<PreloadedImeRange | undefined>(undefined)
   const [imeAria, setImeAria] = useState<JapaneseTextareaImeAria>({ hasListbox: false })
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!ime) {
       imeLoadFailedRef.current = false
       preloadedRangeRef.current = undefined
     }
   }, [ime])
+
+  useIsomorphicLayoutEffect(() => {
+    if (preloadedRangeRef.current && preloadedRangeRef.current.value !== value) {
+      preloadedRangeRef.current = undefined
+    }
+  }, [value])
+
+  const getPreloadedRange = () => {
+    const preloaded = preloadedRangeRef.current
+    if (!preloaded) return undefined
+    if (preloaded.value !== value) {
+      preloadedRangeRef.current = undefined
+      return undefined
+    }
+    return preloaded
+  }
 
   const handleImeAriaChange = useCallback((next: JapaneseTextareaImeAria) => {
     setImeAria((prev) =>
@@ -114,7 +130,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       preloadedRangeRef.current = undefined
       return
     }
-    const preloaded = preloadedRangeRef.current
+    const preloaded = getPreloadedRange()
     if (!preloaded) return
     const activeIndex = preloaded.ranges.findIndex((r) => !r.commit)
     if (activeIndex >= 0) {
@@ -122,6 +138,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       const ranges = preloaded.ranges.slice()
       ranges[activeIndex] = { start: active.start, end: active.end, commit: 'cancel' }
       preloadedRangeRef.current = {
+        value: preloaded.value,
         ranges,
         caret: preloaded.caret,
       }
@@ -143,7 +160,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       return
     }
     if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
-    const preloaded = preloadedRangeRef.current
+    const preloaded = getPreloadedRange()
     const activeIndex = preloaded ? preloaded.ranges.findIndex((r) => !r.commit) : -1
     const active = activeIndex >= 0 ? preloaded!.ranges[activeIndex] : undefined
     const el = e.currentTarget
@@ -157,6 +174,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       const ranges = preloaded!.ranges.slice()
       ranges[activeIndex] = { ...active, convert: true }
       preloadedRangeRef.current = {
+        value: preloaded!.value,
         ranges,
         caret: active.end,
       }
@@ -165,6 +183,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       const ranges = preloaded!.ranges.slice()
       ranges[activeIndex] = { start: active.start, end: active.end, commit: 'enter' }
       preloadedRangeRef.current = {
+        value: preloaded!.value,
         ranges,
         caret: active.end,
       }
@@ -226,7 +245,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
         el.value.slice(replaceStart, insertEnd) === native.data &&
         el.value.slice(insertEnd) === value.slice(replaceEnd)
       const isPureInsert = isValidReplace && replaceEnd === replaceStart
-      const prev = preloadedRangeRef.current
+      const prev = getPreloadedRange()
       const activeIndex = prev ? prev.ranges.findIndex((r) => !r.commit) : -1
       const active = activeIndex >= 0 ? prev!.ranges[activeIndex] : undefined
       if (prev && isPureInsert && active && active.end === insertStart && prev.caret === insertStart) {
@@ -235,6 +254,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
           return r.start >= insertStart ? { ...r, start: r.start + insertLen, end: r.end + insertLen } : r
         })
         preloadedRangeRef.current = {
+          value: el.value,
           ranges,
           caret: insertEnd,
         }
@@ -262,11 +282,13 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
           ranges.push({ start: insertStart, end: insertEnd })
         }
         preloadedRangeRef.current = {
+          value: el.value,
           ranges,
           caret: insertEnd,
         }
       } else {
         preloadedRangeRef.current = {
+          value: el.value,
           ranges: [{ start: insertStart, end: insertEnd }],
           caret: insertEnd,
         }
@@ -277,7 +299,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       !native.isComposing &&
       el.selectionStart === el.selectionEnd
     ) {
-      const prev = preloadedRangeRef.current
+      const prev = getPreloadedRange()
       const insertEnd = el.selectionEnd
       const replaceStart = insertEnd - 1
       const suffixLen = el.value.length - insertEnd
@@ -304,7 +326,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
             )
           }
         }
-        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: insertEnd } : undefined
+        preloadedRangeRef.current = ranges.length > 0 ? { value: el.value, ranges, caret: insertEnd } : undefined
       } else {
         preloadedRangeRef.current = undefined
       }
@@ -316,7 +338,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
       !native.isComposing &&
       el.selectionStart === el.selectionEnd
     ) {
-      const prev = preloadedRangeRef.current
+      const prev = getPreloadedRange()
       const activeIndex = prev ? prev.ranges.findIndex((r) => !r.commit) : -1
       const active = activeIndex >= 0 ? prev!.ranges[activeIndex] : undefined
       const removed = value.length - el.value.length
@@ -347,7 +369,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
             ranges.push(r)
           }
         }
-        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: end } : undefined
+        preloadedRangeRef.current = ranges.length > 0 ? { value: el.value, ranges, caret: end } : undefined
       } else if (prev && isPureDelete) {
         const ranges: PreloadedImeSegment[] = []
         for (const r of prev.ranges) {
@@ -362,12 +384,12 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
               : { start: shifted.start, end: shifted.end, commit: 'cancel' },
           )
         }
-        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: deleteStart } : undefined
+        preloadedRangeRef.current = ranges.length > 0 ? { value: el.value, ranges, caret: deleteStart } : undefined
       } else {
         preloadedRangeRef.current = undefined
       }
     } else if (isPaste && !native.isComposing && el.selectionStart === el.selectionEnd) {
-      const prev = preloadedRangeRef.current
+      const prev = getPreloadedRange()
       const insertEnd = el.selectionEnd
       let replaceStart = -1
       let replaceEnd = -1
@@ -423,7 +445,7 @@ export const JapaneseTextarea = memo(function JapaneseTextarea({
             )
           }
         }
-        preloadedRangeRef.current = ranges.length > 0 ? { ranges, caret: insertEnd } : undefined
+        preloadedRangeRef.current = ranges.length > 0 ? { value: el.value, ranges, caret: insertEnd } : undefined
       } else {
         preloadedRangeRef.current = undefined
       }

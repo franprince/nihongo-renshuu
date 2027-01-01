@@ -1940,6 +1940,176 @@ describe('JapaneseTextarea accessibility', () => {
       setJapaneseTextareaImeLoaderForTests()
     }
   })
+
+  it('discards preloaded romaji ranges when value is replaced externally during delayed IME load', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeExternalReplaceHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setValue('watashi')
+            }}
+          >
+            Paste external
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeExternalReplaceHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+      expect(document.activeElement).toBe(textarea)
+
+      // Type "ka" while the lazy IME chunk is still loading, then replace the value externally.
+      await user.keyboard('ka')
+      expect(textarea).toHaveValue('ka')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+
+      await user.click(screen.getByRole('button', { name: 'Paste external' }))
+      expect(textarea).toHaveValue('watashi')
+
+      // Resolve the lazy IME module: stale ranges from "ka" must be discarded so "watashi" stays intact.
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      expect(textarea).toHaveValue('watashi')
+      expect(document.querySelector('[data-ime="compose"]')).toBeNull()
+
+      // Verify IME mounted and is active without having converted any prefix of "watashi".
+      textarea.focus()
+      textarea.setSelectionRange(7, 7)
+      await user.keyboard('ki')
+      expect(textarea).toHaveValue('watashiき')
+      expect(textarea.selectionStart).toBe(8)
+      expect(textarea.selectionEnd).toBe(8)
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
+  })
+
+  it('discards stale preloaded ranges when cleared externally and converts newly typed romaji during delayed IME load', async () => {
+    const user = userEvent.setup()
+    type ImeModule = typeof import('../components/JapaneseTextareaIme')
+    let resolveImeModule!: (mod: ImeModule) => void
+    const deferredImeModule = new Promise<ImeModule>((resolve) => {
+      resolveImeModule = resolve
+    })
+
+    setJapaneseTextareaImeLoaderForTests(() => deferredImeModule)
+
+    function DelayedImeExternalClearHarness() {
+      const [ime, setIme] = useState(false)
+      const [value, setValue] = useState('')
+      const ref = useRef<HTMLTextAreaElement>(null)
+      return (
+        <>
+          <JapaneseTextarea
+            aria-label="Japanese text"
+            value={value}
+            onValueChange={setValue}
+            ime={ime}
+            textareaRef={ref}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setIme(true)
+              ref.current?.focus()
+            }}
+          >
+            Enable IME
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setValue('')
+              ref.current?.focus()
+            }}
+          >
+            Clear external
+          </button>
+        </>
+      )
+    }
+
+    try {
+      render(<DelayedImeExternalClearHarness />)
+      const textarea = screen.getByRole('textbox', { name: 'Japanese text' }) as HTMLTextAreaElement
+
+      await user.click(screen.getByRole('button', { name: 'Enable IME' }))
+      expect(document.activeElement).toBe(textarea)
+
+      // Type "ka", clear externally, and type "ki" before the lazy IME chunk resolves.
+      await user.keyboard('ka')
+      expect(textarea).toHaveValue('ka')
+
+      await user.click(screen.getByRole('button', { name: 'Clear external' }))
+      expect(textarea).toHaveValue('')
+      expect(document.activeElement).toBe(textarea)
+
+      await user.keyboard('ki')
+      expect(textarea).toHaveValue('ki')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+
+      // Resolve the lazy IME module: stale "ka" range must be gone so "ki" converts to "き".
+      const imeMod = await import('../components/JapaneseTextareaIme')
+      await act(async () => {
+        resolveImeModule(imeMod)
+        await deferredImeModule
+      })
+
+      await waitFor(() => {
+        expect(textarea).toHaveValue('き')
+      })
+      expect(textarea.selectionStart).toBe(1)
+      expect(textarea.selectionEnd).toBe(1)
+      expect(document.querySelector('[data-ime="compose"]')?.textContent).toBe('き')
+
+      await user.keyboard('ku')
+      expect(textarea).toHaveValue('きく')
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+    } finally {
+      setJapaneseTextareaImeLoaderForTests()
+    }
+  })
 })
 
 describe('LanguagePicker accessibility and focus', () => {
