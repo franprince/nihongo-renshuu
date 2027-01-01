@@ -1,9 +1,11 @@
 'use client'
 // Nihongo Rubi's reader, ported from github.com/franprince/nihongo-traductor and restyled for the notebook themes.
 import dynamic from 'next/dynamic'
+import { ErrorBoundary } from "@/components/error-boundary"
 import { LiveRegion, useAnnounce, useAnnounceStatus } from "@/components/ui/live-region"
 import { RadioOptionGroup } from "@/components/ui/radio-option-group"
 import { ScrollCueContainer } from "@/components/ui/scroll-cue-container"
+import { useReviewDeckCounts } from "@/hooks/use-review-deck"
 import { focusFirstAvailableTarget, scheduleFocusRestore, type FocusTarget } from "@/lib/a11y/focus"
 import { BookOpen, ChevronDown, ClipboardPaste, Clock, ExternalLink, LoaderCircle, Music, PanelRightClose, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react'
@@ -13,7 +15,7 @@ import { JapaneseTextarea, type TextChangeSource } from './components/JapaneseTe
 import { ActiveKanji } from './components/active-kanji'
 import { targetOf, type LanguageChoice } from './components/LanguagePicker'
 import type { DisplayOptions, Translation } from './components/SentenceView'
-import { StudyBridgeBar, type StudyBridgeSource } from './components/StudyBridgeBar'
+import type { StudyBridgeSource } from './components/StudyBridgeBar'
 import {
   EntryCardSkeleton,
   KanjiDetailsSkeleton,
@@ -26,8 +28,8 @@ import {
 } from './components/ResultSkeletons'
 import { ActionButton, actionButtonClassName, Card, ICON_BUTTON_CLASS, IconButton, Skeleton, ToggleChip } from './components/ui'
 import type { ReadingLine, Segment } from './lib/analyze'
-import { getKanji, loadCore, loadKanji, loadRest, searchEnglishAsync, wordCount, type Meta, type Word } from './lib/dictionary'
-import { hasJapanese, looksLikeRomaji, romajiToKana } from './lib/japanese'
+import type { Meta, Word } from './lib/dictionary'
+import { hasJapanese, looksLikeRomaji } from './lib/japanese-script'
 import { detectLanguages, hasCachedLanguages, readCachedLanguages, toTag, type DetectedLanguages } from './lib/languages'
 import {
   classifySpotifyInput,
@@ -52,7 +54,6 @@ import {
   writeReaderHistory,
   type ReaderHistoryEntry,
 } from './lib/storage'
-import { tokenize, warmUp } from './lib/tokenizer'
 import type { TranslationErrorCode } from './lib/translationTypes'
 import { createDebouncedUrlSync, parseMode, type Mode } from './lib/url-sync'
 import { assignWordCardKeys, isSamePassageEdit, WORD_CARD_BATCH_SIZE } from './lib/word-cards'
@@ -89,6 +90,81 @@ const SegmentCard = dynamic(
   () => import('./components/WordCard').then((m) => m.SegmentCard),
   { ssr: false, loading: () => <SegmentCardSkeleton /> },
 )
+function MissingStudyBridgeBar(): null {
+  return null
+}
+
+export function loadStudyBridgeBar() {
+  return studyBridgeBarImporter()
+    .then((m) => m.StudyBridgeBar)
+    .catch((err) => {
+      console.error('Failed to load StudyBridgeBar module', err)
+      return MissingStudyBridgeBar
+    })
+}
+
+const StudyBridgeBar = dynamic(loadStudyBridgeBar, { ssr: false })
+
+type DictionaryModule = typeof import('./lib/dictionary')
+type TokenizerModule = typeof import('./lib/tokenizer')
+type RomajiModule = typeof import('./lib/romaji')
+type StudyBridgeBarModule = typeof import('./components/StudyBridgeBar')
+
+const defaultRomajiImporter = () => import('./lib/romaji')
+const defaultStudyBridgeBarImporter = () => import('./components/StudyBridgeBar')
+
+let dictionaryModule: DictionaryModule | undefined
+let dictionaryPromise: Promise<DictionaryModule> | undefined
+let tokenizerPromise: Promise<TokenizerModule> | undefined
+let romajiPromise: Promise<RomajiModule> | undefined
+let romajiImporter: () => Promise<RomajiModule> = defaultRomajiImporter
+let studyBridgeBarImporter: () => Promise<StudyBridgeBarModule> = defaultStudyBridgeBarImporter
+
+export function setReaderModuleLoadersForTests(overrides?: {
+  romaji?: () => Promise<RomajiModule>
+  studyBridgeBar?: () => Promise<StudyBridgeBarModule>
+}) {
+  romajiPromise = undefined
+  romajiImporter = overrides?.romaji ?? defaultRomajiImporter
+  studyBridgeBarImporter = overrides?.studyBridgeBar ?? defaultStudyBridgeBarImporter
+}
+
+function loadDictionaryModule(): Promise<DictionaryModule> {
+  if (dictionaryModule) return Promise.resolve(dictionaryModule)
+  if (!dictionaryPromise) {
+    dictionaryPromise = import('./lib/dictionary').then(
+      (mod) => {
+        dictionaryModule = mod
+        return mod
+      },
+      (err) => {
+        dictionaryPromise = undefined
+        throw err
+      },
+    )
+  }
+  return dictionaryPromise
+}
+
+function loadTokenizerModule(): Promise<TokenizerModule> {
+  if (!tokenizerPromise) {
+    tokenizerPromise = import('./lib/tokenizer').catch((err) => {
+      tokenizerPromise = undefined
+      throw err
+    })
+  }
+  return tokenizerPromise
+}
+
+function loadRomajiModule(): Promise<RomajiModule> {
+  if (!romajiPromise) {
+    romajiPromise = romajiImporter().catch((err) => {
+      romajiPromise = undefined
+      throw err
+    })
+  }
+  return romajiPromise
+}
 
 const MAX_KANJI_HISTORY = 20
 
@@ -133,6 +209,7 @@ const SPOTIFY_ERROR_KEYS: Record<SpotifyErrorCode, ReaderTranslationKey> = {
 type Result =
   | {
       kind: 'analysis'
+      inputKey: string
       query: string
       resolved: Exclude<Mode, 'auto'>
       text: string
@@ -141,7 +218,7 @@ type Result =
       lyrics: boolean
       transcriptions?: { hiragana: string; romaji: string }
     }
-  | { kind: 'english'; query: string; words: Word[] }
+  | { kind: 'english'; query: string; words: Word[]; romajiKana?: string }
 
 type LockedModeMismatch = Exclude<Mode, 'auto'>
 type InlineLockedModeMismatch = Extract<LockedModeMismatch, 'japanese' | 'romaji'>
@@ -296,13 +373,15 @@ function detect(text: string): Exclude<Mode, 'auto'> {
   return looksLikeRomaji(text) ? 'romaji' : 'english'
 }
 
-function normalizeForJapanese(
+async function normalizeForJapanese(
   raw: string,
   resolved: Exclude<Mode, 'auto'>,
   japaneseGlyphs: (text: string) => string,
-): string {
+): Promise<string> {
   const normalized = japaneseGlyphs(raw)
-  return resolved === 'romaji' ? romajiToKana(normalized) : normalized
+  if (resolved !== 'romaji') return normalized
+  const { romajiToKana } = await loadRomajiModule()
+  return romajiToKana(normalized)
 }
 
 export const MAX_HISTORY_ENTRY_CHARS = 240
@@ -460,7 +539,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const showingRecent = history.length > 0 && chipTab === 'recent'
   const [spotify, setSpotify] = useState<SpotifyState>()
   const [spotifyRetry, setSpotifyRetry] = useState(0)
-  const [translated, setTranslated] = useState<{ source: string; target: string; value: Translation }>()
+  const [translated, setTranslated] = useState<{ inputKey: string; target: string; value: Translation }>()
   const [translationRetry, setTranslationRetry] = useState(0)
   const [langs, setLangs] = useState<DetectedLanguages>()
   const [pasteFeedback, setPasteFeedback] = useState<string>()
@@ -511,7 +590,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const knownLinkKanji = useMemo(() => {
     void kanjiReady
     void dictVersion
-    return linkKanji && getKanji(linkKanji) ? linkKanji : undefined
+    return linkKanji && dictionaryModule?.getKanji(linkKanji) ? linkKanji : undefined
   }, [linkKanji, kanjiReady, dictVersion])
   const shownKanji = kanji ?? knownLinkKanji
 
@@ -627,7 +706,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   useEffect(() => {
     if (!needsKanji || kanjiReady) return
     let cancelled = false
-    loadKanji()
+    loadDictionaryModule()
+      .then((dict) => dict.loadKanji())
       .then(() => {
         if (cancelled) return
         setKanjiReady(true)
@@ -645,7 +725,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   useEffect(() => {
     if (!shouldLoadCore || meta) return
     let cancelled = false
-    loadCore()
+    loadDictionaryModule()
+      .then((dict) => dict.loadCore())
       .then((m) => {
         if (cancelled) return
         setMeta(m)
@@ -663,7 +744,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   useEffect(() => {
     if (!meta || meta.restCount === 0) return
     let cancelled = false
-    loadRest()
+    loadDictionaryModule()
+      .then((dict) => dict.loadRest())
       .then((n) => {
         if (!cancelled && n) setDictVersion((v) => v + 1)
       })
@@ -679,7 +761,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   useEffect(() => {
     if (!needsTokenizer || tokenizerReady) return
     let cancelled = false
-    warmUp()
+    loadTokenizerModule()
+      .then((mod) => mod.warmUp())
       .then(() => {
         if (!cancelled) setTokenizerReady(true)
       })
@@ -876,6 +959,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       import('./components/WordCard').catch(() => {})
       return
     }
+    if (resolved === 'romaji') {
+      loadRomajiModule().catch(() => {})
+    }
     import('./lib/glyph-normalize').catch(() => {})
     import('./lib/analyze').catch(() => {})
     if (hasMultipleLines) {
@@ -886,14 +972,11 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     }
   }, [suppressAnalysis, resolved, hasMultipleLines])
 
-  // Normalize Japanese/romaji text synchronously for translation without waiting on Kuromoji or JMdict.
+  // Normalize line endings for Japanese/romaji analysis and translation; romajiToKana resolves lazily inside async effects.
   const rawTranslateInput = !suppressAnalysis && resolved !== 'english'
     ? input.replace(/\r\n?/g, '\n')
     : undefined
-  const translateText = useMemo(() => {
-    if (!rawTranslateInput) return undefined
-    return resolved === 'romaji' ? romajiToKana(rawTranslateInput) : rawTranslateInput
-  }, [rawTranslateInput, resolved])
+  const analysisInputKey = rawTranslateInput ? `${resolved}:${rawTranslateInput}` : undefined
 
   // Analyze shortly after typing stops; discrete actions run immediately once assets are ready.
   useEffect(() => {
@@ -913,23 +996,38 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       try {
         let next: Result
         if (resolved === 'english') {
-          const words = await searchEnglishAsync(input)
+          const dict = await loadDictionaryModule()
           if (cancelled || id !== run.current) return
-          next = { kind: 'english', query: input, words }
+          const words = await dict.searchEnglishAsync(input)
+          if (cancelled || id !== run.current) return
+          let romajiKana: string | undefined
+          if (words.length === 0 && detect(input) === 'romaji') {
+            try {
+              const { romajiToKana } = await loadRomajiModule()
+              if (cancelled || id !== run.current) return
+              romajiKana = romajiToKana(input)
+            } catch {
+              // Fall back to the raw query in the DeepL link if the optional romaji chunk fails to load.
+            }
+          }
+          next = { kind: 'english', query: input, words, romajiKana }
         } else {
-          const [{ japaneseGlyphs }, { analyze, readingLines, transcriptions }] = await Promise.all([
+          const [{ japaneseGlyphs }, { analyze, readingLines, transcriptions }, tokenizer] = await Promise.all([
             import('./lib/glyph-normalize'),
             import('./lib/analyze'),
+            loadTokenizerModule(),
           ])
           if (cancelled || id !== run.current) return
-          const source = normalizeForJapanese(rawTranslateInput!, resolved, japaneseGlyphs)
-          const tokens = await tokenize(source)
+          const source = await normalizeForJapanese(rawTranslateInput!, resolved, japaneseGlyphs)
+          if (cancelled || id !== run.current) return
+          const tokens = await tokenizer.tokenize(source)
           if (cancelled || id !== run.current) return
           const segments = analyze(tokens)
           const lines = readingLines(segments)
           const lyrics = lines.filter((line) => line.text.trim()).length > 1
           next = {
             kind: 'analysis',
+            inputKey: analysisInputKey!,
             query: input,
             resolved,
             text: source,
@@ -966,41 +1064,42 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
       cancelled = true
       clearTimeout(timer)
     }
-  }, [input, rawTranslateInput, suppressAnalysis, resolved, dictVersion, tokenizerReady, analysisRetry])
+  }, [input, rawTranslateInput, analysisInputKey, suppressAnalysis, resolved, dictVersion, tokenizerReady, analysisRetry])
 
   // Translate in parallel with analysis; debounce typing to protect the free quota, but run discrete actions immediately.
   const lines = result?.kind === 'analysis' ? result.lines : EMPTY_LINES
   const lyrics = result?.kind === 'analysis' ? result.lyrics : false
-  const resultText = result?.kind === 'analysis' ? result.text : undefined
+  const resultInputKey = result?.kind === 'analysis' ? result.inputKey : undefined
   const translationConfigured = langs?.translationConfigured
   const translation: Translation | undefined =
-    !resultText || !target
+    !resultInputKey || !target
       ? undefined
       : translationConfigured === false
         ? UNAVAILABLE_TRANSLATION
-        : translated && translated.source === resultText && translated.target === target
+        : translated && translated.inputKey === resultInputKey && translated.target === target
           ? translated.value
           : LOADING_TRANSLATION
   const lastTranslated = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!translateText || !rawTranslateInput) {
+    if (!rawTranslateInput || !analysisInputKey) {
       lastTranslated.current = undefined
       return
     }
     if (!target || translationConfigured !== true) return
     const controller = new AbortController()
-    const publish = (value: Translation, source: string) => {
+    const publish = (value: Translation) => {
       if (controller.signal.aborted) return
-      setTranslated({ source, target, value })
+      setTranslated({ inputKey: analysisInputKey, target, value })
     }
     // Wait only when typing new text; discrete actions, language switches, and retries start immediately.
-    const delay = changeSource.current === 'discrete' || translateText === lastTranslated.current ? 0 : 900
-    lastTranslated.current = translateText
+    const delay = changeSource.current === 'discrete' || analysisInputKey === lastTranslated.current ? 0 : 900
+    lastTranslated.current = analysisInputKey
     const timer = setTimeout(() => {
       Promise.all([import('./lib/glyph-normalize'), import('./lib/translate')])
         .then(async ([{ japaneseGlyphs }, { translate, translateLines, TranslationError }]) => {
           if (controller.signal.aborted) return
-          const source = normalizeForJapanese(rawTranslateInput, resolved, japaneseGlyphs)
+          const source = await normalizeForJapanese(rawTranslateInput, resolved, japaneseGlyphs)
+          if (controller.signal.aborted) return
           const sourceLines = source.split('\n')
           const isMultiLine = sourceLines.filter((line) => line.trim()).length > 1
           try {
@@ -1008,23 +1107,20 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
               ? translateLines(sourceLines, target, controller.signal)
               : translate(source, target, controller.signal))
             if (translatedResult.skipped) {
-              publish(UNTRANSLATED_TRANSLATION, source)
+              publish(UNTRANSLATED_TRANSLATION)
             } else {
-              publish(
-                {
-                  status: 'done',
-                  value: translatedResult.text,
-                  provider: translatedResult.provider,
-                  lines: translatedResult.lines,
-                  groups: translatedResult.groups,
-                },
-                source,
-              )
+              publish({
+                status: 'done',
+                value: translatedResult.text,
+                provider: translatedResult.provider,
+                lines: translatedResult.lines,
+                groups: translatedResult.groups,
+              })
             }
           } catch (err) {
             if (controller.signal.aborted) return
             if (err instanceof TranslationError && err.code === 'unconfigured') {
-              publish(UNAVAILABLE_TRANSLATION, source)
+              publish(UNAVAILABLE_TRANSLATION)
               return
             }
             if (!(err instanceof TranslationError)) {
@@ -1033,26 +1129,20 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             const code: TranslationErrorCode =
               err instanceof TranslationError && err.code ? err.code : 'upstream_error'
             const retryable = err instanceof TranslationError ? err.retryable : true
-            publish({ status: 'error', code, retryable }, source)
+            publish({ status: 'error', code, retryable })
           }
         })
-        .catch(async (err) => {
+        .catch((err) => {
           if (controller.signal.aborted) return
           console.error('Failed to load translation module', err)
-          // Key the error by the same normalized text the analysis shows, so the retry card appears
-          // instead of an endless loading state when glyph normalization changes the text.
-          const source = await import('./lib/glyph-normalize').then(
-            ({ japaneseGlyphs }) => normalizeForJapanese(rawTranslateInput, resolved, japaneseGlyphs),
-            () => translateText,
-          )
-          publish({ status: 'error', code: 'upstream_error', retryable: true }, source)
+          publish({ status: 'error', code: 'upstream_error', retryable: true })
         })
     }, delay)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [rawTranslateInput, translateText, resolved, target, translationConfigured, translationRetry])
+  }, [rawTranslateInput, analysisInputKey, resolved, target, translationConfigured, translationRetry])
 
   const retryTranslation = useCallback(() => {
     changeSource.current = 'discrete'
@@ -1241,7 +1331,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   const emptyDeeplUrl = noMatches
     ? emptyQueryMode && emptyQueryMode !== 'english'
       ? `https://www.deepl.com/translator#ja/${toTag(target ?? 'EN-US').toLowerCase()}/${encodeURIComponent(
-          emptyQueryMode === 'romaji' ? romajiToKana(result.query) : result.query,
+          emptyQueryMode === 'romaji' ? (result.romajiKana ?? result.query) : result.query,
         )}`
       : `https://www.deepl.com/translator#${lang === 'es' ? 'es' : 'en'}/ja/${encodeURIComponent(result.query)}`
     : undefined
@@ -1295,9 +1385,9 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     void kanjiReady
     void dictVersion
     return result?.kind === 'analysis'
-      ? [...result.text].find((c) => getKanji(c))
+      ? [...result.text].find((c) => dictionaryModule?.getKanji(c))
       : result?.kind === 'english'
-        ? [...(result.words[0]?.kanji[0] ?? '')].find((c) => getKanji(c))
+        ? [...(result.words[0]?.kanji[0] ?? '')].find((c) => dictionaryModule?.getKanji(c))
         : undefined
   }, [result, kanjiReady, dictVersion])
   const panelKanji = shownKanji ?? firstKanji
@@ -1338,6 +1428,12 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
     )
   }
 
+  const { totalCount: reviewDeckCount, storageError: reviewDeckStorageError } = useReviewDeckCounts()
+  const shouldShowStudyBridge = Boolean(fromModule || reviewDeckCount > 0 || reviewDeckStorageError)
+  const [studyBridgeMounted, setStudyBridgeMounted] = useState(false)
+  if (shouldShowStudyBridge && !studyBridgeMounted) {
+    setStudyBridgeMounted(true)
+  }
   const [studyDockActive, setStudyDockActive] = useState(false)
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
   const activeInspectorKanji = wide && hasResults ? panelKanji : shownKanji
@@ -1713,11 +1809,15 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             </>
           )}
 
-          <StudyBridgeBar
-            fromModule={fromModule}
-            onNavigate={onNavigate}
-            onDockActiveChange={setStudyDockActive}
-          />
+          {studyBridgeMounted && (
+            <ErrorBoundary fallback={null}>
+              <StudyBridgeBar
+                fromModule={fromModule}
+                onNavigate={onNavigate}
+                onDockActiveChange={setStudyDockActive}
+              />
+            </ErrorBoundary>
+          )}
       </div>
 
       {hasResults && (
@@ -1902,7 +2002,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
         <a
           className="inline-flex min-h-6 items-center py-1 underline underline-offset-4 hover:text-foreground"
           href="https://www.edrdg.org/edrdg/licence.html"
-          title={meta ? t('reader.attribution.dictionaryTitle', { count: wordCount().toLocaleString(), words: meta.words, kanji: meta.kanji }) : undefined}
+          title={meta ? t('reader.attribution.dictionaryTitle', { count: (dictionaryModule?.wordCount() ?? 0).toLocaleString(), words: meta.words, kanji: meta.kanji }) : undefined}
         >
           JMdict &amp; KANJIDIC2 © EDRDG, CC BY-SA 4.0
         </a>
