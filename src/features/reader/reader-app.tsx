@@ -1339,6 +1339,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
   }
 
   const [studyDockActive, setStudyDockActive] = useState(false)
+  const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null)
   const hasResults = Boolean(lyrics || words.length > 0 || result?.kind === 'english')
   const activeInspectorKanji = wide && hasResults ? panelKanji : shownKanji
   const previousKanji = kanjiHistory.at(-1)
@@ -1717,6 +1718,7 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             fromModule={fromModule}
             onNavigate={onNavigate}
             onDockActiveChange={setStudyDockActive}
+            dockContainer={dockSlot}
           />
       </div>
 
@@ -1922,6 +1924,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
           onBack={previousKanji ? goBackKanji : undefined}
         />
       )}
+
+      <div ref={setDockSlot} />
     </div>
   )
 
