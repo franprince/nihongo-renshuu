@@ -340,7 +340,7 @@ describe('WordCard accessible names', () => {
     jlpt: 'N5',
   })
 
-  it('prefixes collapsed More buttons with +{count} and preserves descriptive expanded labels', async () => {
+  it('renders visible localized labels on More toggles in both collapsed and expanded states', async () => {
     const user = userEvent.setup()
     const segment: Segment = {
       index: 0,
@@ -358,15 +358,61 @@ describe('WordCard accessible names', () => {
     render(<SegmentCard segment={segment} onKanji={() => {}} />)
 
     const moreMeanings = screen.getByRole('button', { name: '+3 more meanings' })
-    expect(moreMeanings).toHaveTextContent('+3')
+    expect(moreMeanings).toHaveTextContent('+3 more meanings')
     expect(moreMeanings.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     await user.click(moreMeanings)
-    expect(screen.getByRole('button', { name: 'Fewer meanings' })).toBeInTheDocument()
+    const fewerMeanings = screen.getByRole('button', { name: 'Fewer meanings' })
+    expect(fewerMeanings).toHaveTextContent('Fewer meanings')
 
     const moreMatches = screen.getByRole('button', { name: '+2 other dictionary matches' })
-    expect(moreMatches).toHaveTextContent('+2')
+    expect(moreMatches).toHaveTextContent('+2 other dictionary matches')
     await user.click(moreMatches)
-    expect(screen.getByRole('button', { name: 'Hide other dictionary matches' })).toBeInTheDocument()
+    const hideMatches = screen.getByRole('button', { name: 'Hide other dictionary matches' })
+    expect(hideMatches).toHaveTextContent('Hide other dictionary matches')
+    expect(screen.queryByText(/Showing \d+ of \d+ matches/)).not.toBeInTheDocument()
+  })
+
+  it('caps expanded dictionary matches at 6, updates collapsed label, and shows localized truncation note', async () => {
+    const user = userEvent.setup()
+    const segment: Segment = {
+      index: 0,
+      type: 'word',
+      surface: 'の',
+      base: 'の',
+      reading: 'の',
+      romaji: 'no',
+      furigana: [{ text: 'の' }],
+      posLabel: 'particle',
+      parts: [],
+      entries: Array.from({ length: 10 }, (_, i) => makeWord(i + 1, 1)),
+    }
+
+    const cases = [
+      { lang: 'en' as const, collapsed: '+6 other dictionary matches', expanded: 'Hide other dictionary matches', note: 'Showing 6 of 9 matches' },
+      { lang: 'es' as const, collapsed: '+6 otras coincidencias del diccionario', expanded: 'Ocultar otras coincidencias del diccionario', note: 'Mostrando 6 de 9 coincidencias' },
+      { lang: 'ja' as const, collapsed: '他+6件の辞書候補', expanded: '他の辞書候補を隠す', note: '9件中6件の候補を表示中' },
+    ]
+
+    for (const { lang, collapsed, expanded, note } of cases) {
+      const { unmount } = renderView(
+        <I18nProvider initialLang={lang}>
+          <LiveAnnouncerProvider>
+            <SegmentCard segment={segment} onKanji={() => {}} />
+          </LiveAnnouncerProvider>
+        </I18nProvider>,
+      )
+
+      const toggle = await screen.findByRole('button', { name: collapsed })
+      expect(toggle).toHaveTextContent(collapsed)
+      await user.click(toggle)
+
+      const expandedToggle = screen.getByRole('button', { name: expanded })
+      expect(expandedToggle).toHaveTextContent(expanded)
+      expect(screen.getAllByRole('listitem')).toHaveLength(7) // 1 main sense + 6 other matches
+      expect(screen.getByText(note)).toBeInTheDocument()
+
+      unmount()
+    }
   })
 
   it('uses visible kanji and meanings as KanjiChips accessible name while keeping title tooltip', () => {

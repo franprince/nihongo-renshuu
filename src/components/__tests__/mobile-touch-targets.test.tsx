@@ -699,14 +699,12 @@ describe("Mobile 44px touch targets", () => {
 
         const moreMeanings = screen.getByRole("button", { name: /more meanings/i })
         expectMobileTouchTarget(moreMeanings, {
-          iconOnly: true,
-          desktopClasses: ["sm:min-h-6", "sm:min-w-6"],
+          desktopClasses: ["sm:min-h-7"],
         })
 
         const otherMatch = screen.getByRole("button", { name: /other dictionary match/i })
         expectMobileTouchTarget(otherMatch, {
-          iconOnly: true,
-          desktopClasses: ["sm:min-h-6", "sm:min-w-6"],
+          desktopClasses: ["sm:min-h-7"],
         })
 
         const kanjiChip = screen.getByRole("button", { name: /^日\s+day, sun$/i })

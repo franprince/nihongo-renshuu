@@ -12,20 +12,19 @@ import { ActiveKanji } from './active-kanji'
 import { Badge, Card, Ruby, SpeakButton } from './ui'
 
 const POS_CLASS = 'text-[11px] font-medium uppercase tracking-wide text-muted-foreground'
+const MAX_OTHER_MATCHES = 6
 
-/** "+3" that expands a list; the count says what it opens, so it carries no other text. */
-function More({ count, open, onToggle, label }: { count: number; open: boolean; onToggle: () => void; label: string }) {
+/** Disclosure pill that shows its full localized label in both collapsed and expanded states. */
+function More({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-expanded={open}
-      aria-label={label}
-      title={label}
-      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground sm:min-h-6 sm:min-w-6 sm:rounded sm:px-1.5 sm:hover:bg-transparent"
+      className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-border bg-secondary/60 px-3 py-1 text-xs font-medium text-foreground transition hover:border-primary hover:bg-secondary sm:min-h-7 sm:px-2.5"
     >
-      <ChevronDown aria-hidden="true" className={`size-3.5 transition ${open ? 'rotate-180' : ''}`} />
-      {open ? '' : `+${count}`}
+      <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 text-muted-foreground transition ${open ? 'rotate-180' : ''}`} />
+      <span>{label}</span>
     </button>
   )
 }
@@ -63,9 +62,8 @@ function Senses({ word, max = 5 }: { word: Word; max?: number }) {
         })}
       </ol>
       {word.senses.length > max && (
-        <div className="mt-1.5">
+        <div className="mt-2">
           <More
-            count={word.senses.length - max}
             open={all}
             onToggle={() => setAll(!all)}
             label={all ? t('reader.word.fewerMeanings') : t('reader.word.moreMeanings', { count: '+' + (word.senses.length - max) })}
@@ -220,6 +218,8 @@ export const SegmentCard = memo(function SegmentCard({
   const { t } = useI18n()
   const [showOthers, setShowOthers] = useState(false)
   const [main, ...others] = segment.entries
+  const visibleOthers = others.slice(0, MAX_OTHER_MATCHES)
+  const isTruncatedOthers = others.length > MAX_OTHER_MATCHES
   const headword = main ? (main.kanji.find((k) => k === segment.base) ?? main.kanji[0] ?? main.kana[0] ?? segment.base) : segment.base
   const conjugated = segment.parts.length > 0 || segment.base !== segment.surface
   const reviewQuestion = useMemo(() => {
@@ -253,30 +253,36 @@ export const SegmentCard = memo(function SegmentCard({
       <KanjiChips text={segment.surface} extra={main?.kanji[0]} onKanji={onKanji} />
 
       {others.length > 0 && (
-        <div className="border-t border-border pt-2">
+        <div className="border-t border-border pt-2.5">
           <More
-            count={others.length}
             open={showOthers}
             onToggle={() => setShowOthers(!showOthers)}
             label={showOthers ? t('reader.word.hideMatches') : others.length === 1
-              ? t('reader.word.otherMatchOne', { count: '+' + others.length })
-              : t('reader.word.otherMatchMany', { count: '+' + others.length })}
+              ? t('reader.word.otherMatchOne', { count: '+' + visibleOthers.length })
+              : t('reader.word.otherMatchMany', { count: '+' + visibleOthers.length })}
           />
           {showOthers && (
-            <ul className="mt-2 space-y-2">
-              {others.slice(0, 6).map((w) => (
-                <li key={w.id} className="text-sm">
-                  <span lang="ja" className="font-hand font-medium">{w.kanji[0] ?? w.kana[0]}</span>
-                  {w.kanji.length > 0 && <span lang="ja" className="ml-1 font-hand text-muted-foreground">【{w.kana[0]}】</span>}
-                  <LangText lang="en" className="ml-2 text-muted-foreground">
-                    {w.senses
-                      .slice(0, 3)
-                      .map((s) => s.glosses.slice(0, 2).join(', '))
-                      .join('; ')}
-                  </LangText>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="mt-2.5 space-y-2">
+                {visibleOthers.map((w) => (
+                  <li key={w.id} className="text-sm">
+                    <span lang="ja" className="font-hand font-medium">{w.kanji[0] ?? w.kana[0]}</span>
+                    {w.kanji.length > 0 && <span lang="ja" className="ml-1 font-hand text-muted-foreground">【{w.kana[0]}】</span>}
+                    <LangText lang="en" className="ml-2 text-muted-foreground">
+                      {w.senses
+                        .slice(0, 3)
+                        .map((s) => s.glosses.slice(0, 2).join(', '))
+                        .join('; ')}
+                    </LangText>
+                  </li>
+                ))}
+              </ul>
+              {isTruncatedOthers && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t('reader.word.showingMatchesCount', { shown: visibleOthers.length, total: others.length })}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}

@@ -224,4 +224,52 @@ describe('KanjiDetails navigation focus handoff', () => {
       strokesSpy.mockRestore()
     }
   })
+
+  it('renders visible localized headings linked via aria-labelledby and resting cues on clickable example kanji', async () => {
+    dictionary.resetDictionary()
+    dictionary.addWords([
+      [['日本'], ['にほん'], [[['noun'], ['Japan'], []]], 1, 'N5'],
+    ])
+
+    const kanjiSpy = spyOn(dictionary, 'getKanji').mockImplementation((c) => SAMPLE_KANJI[c])
+    const strokesSpy = spyOn(dictionary, 'getStrokes').mockResolvedValue(undefined)
+    try {
+      const cases = [
+        { lang: 'en' as const, onyomi: "On'yomi", kunyomi: "Kun'yomi", wordsWith: 'Words with 日', kanjiTitle: 'Kanji 本' },
+        { lang: 'es' as const, onyomi: "On'yomi", kunyomi: "Kun'yomi", wordsWith: 'Palabras con 日', kanjiTitle: 'Kanji 本' },
+        { lang: 'ja' as const, onyomi: '音読み', kunyomi: '訓読み', wordsWith: '「日」を含む単語', kanjiTitle: '漢字「本」' },
+      ]
+
+      for (const { lang, onyomi, kunyomi, wordsWith, kanjiTitle } of cases) {
+        const { unmount } = mount(
+          <I18nProvider initialLang={lang}>
+            <LiveAnnouncerProvider>
+              <KanjiDetails char="日" dictVersion={1} onKanji={() => {}} />
+            </LiveAnnouncerProvider>
+          </I18nProvider>,
+        )
+
+        const onyomiHeading = await screen.findByRole('heading', { name: onyomi })
+        const kunyomiHeading = screen.getByRole('heading', { name: kunyomi })
+        const wordsHeading = screen.getByRole('heading', { name: wordsWith })
+
+        const onyomiGroup = screen.getByRole('group', { name: onyomi })
+        const kunyomiGroup = screen.getByRole('group', { name: kunyomi })
+        const wordsList = screen.getByRole('list', { name: wordsWith })
+
+        expect(onyomiGroup).toHaveAttribute('aria-labelledby', onyomiHeading.id)
+        expect(kunyomiGroup).toHaveAttribute('aria-labelledby', kunyomiHeading.id)
+        expect(wordsList).toHaveAttribute('aria-labelledby', wordsHeading.id)
+
+        const honButton = await screen.findByRole('button', { name: '本' })
+        expect(honButton).toHaveAttribute('title', kanjiTitle)
+        expect(honButton).toHaveClass('border', 'underline')
+
+        unmount()
+      }
+    } finally {
+      kanjiSpy.mockRestore()
+      strokesSpy.mockRestore()
+    }
+  })
 })

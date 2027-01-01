@@ -65,6 +65,7 @@
   "reader.word.dictionaryForm": "Forma de diccionario",
   "reader.word.otherMatchOne": "{count} otra coincidencia del diccionario",
   "reader.word.otherMatchMany": "{count} otras coincidencias del diccionario",
+  "reader.word.showingMatchesCount": "Mostrando {shown} de {total} coincidencias",
   "reader.kanjiHint.wide": "Haz clic en un kanji para verlo en el panel",
   "reader.kanjiHint.narrow": "Toca un kanji para ver sus detalles",
   "reader.kanji.label": "Kanji {char}",
