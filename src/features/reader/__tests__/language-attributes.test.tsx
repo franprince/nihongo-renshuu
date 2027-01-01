@@ -19,17 +19,30 @@ afterEach(() => {
 })
 
 describe('reader language attributes', () => {
-  it('tags furigana toggle and kana transcription rows with lang="ja" while omitting lang on romaji', () => {
+  it('tags kana transcription values with lang="ja" while omitting lang on English labels and romaji', () => {
     render(
       <div>
         <DisplayControls text="水" options={{ furigana: true, romaji: true }} onOptions={() => {}} />
         <TranscriptionRows hiragana="みず" romaji="mizu" />
       </div>,
     )
-    expect(screen.getByText('ふりがな')).toHaveAttribute('lang', 'ja')
+    expect(screen.getByRole('button', { name: 'Furigana' }).querySelector('[lang="ja"]')).toBeNull()
+    expect(screen.getByText('Hiragana')).not.toHaveAttribute('lang')
+    expect(screen.getByText('Katakana')).not.toHaveAttribute('lang')
     expect(screen.getByText('みず')).toHaveAttribute('lang', 'ja')
     expect(screen.getByText('ミズ')).toHaveAttribute('lang', 'ja')
     expect(screen.getByText('mizu')).not.toHaveAttribute('lang')
+  })
+
+  it('tags furigana toggle with lang="ja" and font-hand in Japanese locale', async () => {
+    mount(
+      <I18nProvider initialLang="ja">
+        <DisplayControls text="水" options={{ furigana: true, romaji: true }} onOptions={() => {}} />
+      </I18nProvider>,
+    )
+    const furiganaText = await screen.findByText('ふりがな')
+    expect(furiganaText).toHaveAttribute('lang', 'ja')
+    expect(furiganaText).toHaveClass('font-hand')
   })
 
   it('tags kanji chips, headword ruby, alternate spellings, and inflection pieces in WordCard', () => {
@@ -95,7 +108,7 @@ describe('reader language attributes', () => {
     }
   })
 
-  it('tags かな inside かな / romaji with lang="ja" in LyricsView', () => {
+  it('renders localized Kana / Romaji summary without lang="ja" in English LyricsView', () => {
     render(
       <LyricsView
         text="水"
@@ -125,7 +138,8 @@ describe('reader language attributes', () => {
         onKanji={() => {}}
       />,
     )
-    expect(screen.getByText('かな')).toHaveAttribute('lang', 'ja')
+    const summaryLabel = screen.getByText('Kana / Romaji')
+    expect(summaryLabel).not.toHaveAttribute('lang')
   })
 
   it('uses the UI language on the reader, and lang="ja" only on Japanese example chips', () => {
