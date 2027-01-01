@@ -490,6 +490,74 @@ describe("PracticePageShell", () => {
     expect(screen.getByText(en.kanjiSubtitle)).toBeTruthy()
     expect(screen.queryByText(en.kanjiReviewSubtitle)).toBeNull()
   })
+
+  it("omits Switch to Infinite and preserves saved session playMode on mistake review completion", () => {
+    localStorage.setItem(practiceKey("dates"), JSON.stringify({
+      version: 1,
+      playMode: "session",
+      targetCount: 1,
+      mode: "week_days",
+    }))
+    let nextQuestionId = 0
+
+    render(
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <PracticePageShell<"dates", string>
+            kind="dates"
+            kicker="日付の練習"
+            titleKey="datesTitle"
+            subtitleKey="datesSubtitle"
+            formatConfiguration={(settings, t) => t(settings.mode === "week_days" ? "weekDays" : "monthsOnly")}
+            renderSubjectSettings={() => null}
+            renderGameCard={sessionProps => (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const questionId = ++nextQuestionId
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId, correct: false })
+                    sessionProps.onQuestionMissed?.(`missed-${questionId}`)
+                  }}
+                >
+                  Miss one
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const questionId = ++nextQuestionId
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId, correct: true })
+                  }}
+                >
+                  Answer right
+                </button>
+                {sessionProps.awaitingSummary && (
+                  <button type="button" onClick={sessionProps.onViewSummary}>
+                    {en.viewSummary}
+                  </button>
+                )}
+              </div>
+            )}
+          />
+        </I18nProvider>
+      </ThemeProvider>,
+    )
+
+    // Finish normal finite session with a miss: Switch to Infinite is visible on normal summary
+    act(() => screen.getByText("Miss one").click())
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
+    expect(screen.getByRole("button", { name: en.sessionSwitchToInfinite })).toBeTruthy()
+
+    // Start Mistake Review and complete it
+    act(() => screen.getByRole("button", { name: en["practice.review"] }).click())
+    act(() => screen.getByText("Answer right").click())
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
+
+    expect(screen.getByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+    expect(screen.getByRole("button", { name: en.sessionRestart })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: en.sessionSwitchToInfinite })).toBeNull()
+    expect(JSON.parse(localStorage.getItem(practiceKey("dates"))!).playMode).toBe("session")
+  })
 })
 
 describe("PracticePageShell SSR and hydration", () => {
