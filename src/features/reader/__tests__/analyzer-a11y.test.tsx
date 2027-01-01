@@ -24,6 +24,7 @@ function politeSlots() {
   )
 }
 
+import { setReaderDataHash } from '../lib/data-url'
 import { resetTokenizerForTests } from '../lib/tokenizer'
 import * as dictionary from '../lib/dictionary'
 import type { Word } from '../lib/dictionary'
@@ -85,6 +86,7 @@ beforeAll(() => {
   }
   vi.stubGlobal('Worker', MockTokenizerWorker)
   resetTokenizerForTests()
+  setReaderDataHash('d5c9ddf26297121a')
   vi.spyOn(dictionary, 'getKanji').mockImplementation((char) => char === '日' ? {
     char, meanings: ['day', 'sun', 'Japan'], onyomi: ['ニチ'], kunyomi: ['ひ'], strokeCount: 4, grade: 1, jlpt: 'N5',
   } : undefined)

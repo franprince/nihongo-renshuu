@@ -1,13 +1,15 @@
 // Builds the static data the app loads at runtime:
-//  public/reader/dict/<hash>/*        trimmed kuromoji IPADIC tokenizer dictionary (immutable)
-//  public/reader/dict/manifest.json   active dictionary content hash and asset base path
-//  public/reader/data/words-*.json    JMdict entries [kanji[], kana[], senses, flags, jlpt, searchOnly[]?]
-//                              where senses = [[pos labels], [glosses], [notes]]
-//                              and flags bit 1 = common word
-//  public/reader/data/gloss-*.json    pre-normalized trimmed English glosses parallel to words-*.json
-//  public/reader/data/ime-common.json precomputed deduplicated CommonWordTuple[] for the IME worker
-//  public/reader/data/kanji.json      KANJIDIC2 joyo kanji [char, meanings, onyomi, kunyomi, strokes, grade, jlpt]
-//  public/reader/data/strokes/*.json  KanjiVG stroke paths sharded by codePointAt(0) % 64 { char: [path, ...] }
+//  public/reader/dict/<hash>/*          trimmed kuromoji IPADIC tokenizer dictionary (immutable)
+//  public/reader/dict/manifest.json     active dictionary content hash and asset base path
+//  public/reader/data/<hash>/words-*.json    JMdict entries [kanji[], kana[], senses, flags, jlpt, searchOnly[]?]
+//                                    where senses = [[pos labels], [glosses], [notes]]
+//                                    and flags bit 1 = common word
+//  public/reader/data/<hash>/gloss-*.json    pre-normalized trimmed English glosses parallel to words-*.json
+//  public/reader/data/<hash>/ime-common.json precomputed deduplicated CommonWordTuple[] for the IME worker
+//  public/reader/data/<hash>/kanji.json      KANJIDIC2 joyo kanji [char, meanings, onyomi, kunyomi, strokes, grade, jlpt]
+//  public/reader/data/<hash>/strokes/*.json  KanjiVG stroke paths sharded by codePointAt(0) % 64 { char: [path, ...] }
+//  public/reader/data/<hash>/meta.json       dictionary source versions and gloss digests
+//  public/reader/data/manifest.json     active reader data content hash and asset base path
 //
 // Words come from the official JMdict_e (English) file of the EDRDG when it is
 // at data-src/reader/JMdict_e.gz (or $JMDICT_PATH). With JMDICT_DOWNLOAD=1 the
@@ -307,6 +309,59 @@ export function publishKuromojiDict(sourceDir, outDir, publicBasePath = '/reader
   }
 }
 
+const READER_DATA_HASH_PREFIX_LEN = 16
+
+/**
+ * Publishes generated reader JSON files under `<outDir>/<hash>/` alongside an atomic
+ * `<outDir>/manifest.json` and deletes stale hash directories or legacy unhashed files.
+ */
+export function publishReaderData(files, outDir, publicBasePath = '/reader/data') {
+  const entries = (Array.isArray(files) ? files : Object.entries(files).map(([path, content]) => ({ path, content })))
+    .map(({ path, content }) => ({
+      path: path.replace(/\\/g, '/').replace(/^\/+/, ''),
+      content,
+    }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+
+  const digest = createHash('sha256')
+  for (const { path, content } of entries) {
+    digest.update(path)
+    digest.update('\0')
+    digest.update(content)
+    digest.update('\0')
+  }
+  const hash = digest.digest('hex').slice(0, READER_DATA_HASH_PREFIX_LEN)
+  const normalizedBase = publicBasePath.replace(/\/+$/, '')
+  const basePath = `${normalizedBase}/${hash}/`
+  const versionDir = join(outDir, hash)
+
+  mkdirSync(versionDir, { recursive: true })
+  for (const { path, content } of entries) {
+    const dest = join(versionDir, path)
+    mkdirSync(dirname(dest), { recursive: true })
+    writeFileSync(dest, content)
+  }
+
+  const manifest = {
+    schemaVersion: 1,
+    hash,
+    basePath,
+  }
+  const manifestTmp = join(outDir, `manifest.json.tmp.${process.pid}.${Date.now()}`)
+  writeFileSync(manifestTmp, JSON.stringify(manifest) + '\n')
+  renameSync(manifestTmp, join(outDir, 'manifest.json'))
+
+  for (const entry of readdirSync(outDir)) {
+    if (entry === hash || entry === 'manifest.json') continue
+    rmSync(join(outDir, entry), { recursive: true, force: true })
+  }
+
+  return {
+    manifest,
+    versionDir,
+  }
+}
+
 // The word and gloss files can be cached independently across deployments.
 export function buildGlossArtifact(rawWords) {
   const original = rawWords.map((word) => word[2].map((sense) => sense[1]))
@@ -485,22 +540,8 @@ async function main() {
   const rest = words.filter((w) => !(w[3] & COMMON))
   const commonGloss = buildGlossArtifact(common)
   const restGloss = buildGlossArtifact(rest)
-  writeFileSync(join(out, 'words-common.json'), JSON.stringify(common))
-  writeFileSync(join(out, 'words-rest.json'), JSON.stringify(rest))
-  writeFileSync(join(out, 'gloss-common.json'), commonGloss.json)
-  writeFileSync(join(out, 'gloss-rest.json'), restGloss.json)
-  writeFileSync(join(out, 'ime-common.json'), JSON.stringify(buildImeCommonTuples(common)))
-
   const { kanji } = bundled.datasets
-  writeFileSync(
-    join(out, 'kanji.json'),
-    JSON.stringify(kanji.map((k) => [k.char, k.meanings, k.onyomi, k.kunyomi, k.strokeCount, k.grade, k.jlpt ?? ''])),
-  )
   const STROKE_BUCKET_COUNT = 64
-  const strokesDir = join(out, 'strokes')
-  rmSync(join(out, 'strokes.json'), { force: true })
-  rmSync(strokesDir, { recursive: true, force: true })
-  mkdirSync(strokesDir, { recursive: true })
 
   const strokeBuckets = Array.from({ length: STROKE_BUCKET_COUNT }, () => ({}))
   for (const k of kanji) {
@@ -508,23 +549,42 @@ async function main() {
     if (codePoint === undefined) continue
     strokeBuckets[codePoint % STROKE_BUCKET_COUNT][k.char] = k.strokes
   }
-  for (let bucket = 0; bucket < STROKE_BUCKET_COUNT; bucket++) {
-    writeFileSync(join(strokesDir, `${bucket}.json`), JSON.stringify(strokeBuckets[bucket]))
-  }
-  writeFileSync(
-    join(out, 'meta.json'),
-    JSON.stringify({
-      words: source,
-      kanji: `KANJIDIC2 / KanjiVG (${bundled.version.split(' / ')[1]})`,
-      restCount: rest.length,
-      glossDigests: {
-        common: commonGloss.source,
-        rest: restGloss.source,
-      },
-    }),
-  )
 
-  console.log(`data: ${common.length} common + ${rest.length} other words from ${source}; ${kanji.length} kanji`)
+  const dataFiles = [
+    { path: 'words-common.json', content: JSON.stringify(common) },
+    { path: 'words-rest.json', content: JSON.stringify(rest) },
+    { path: 'gloss-common.json', content: commonGloss.json },
+    { path: 'gloss-rest.json', content: restGloss.json },
+    { path: 'ime-common.json', content: JSON.stringify(buildImeCommonTuples(common)) },
+    {
+      path: 'kanji.json',
+      content: JSON.stringify(
+        kanji.map((k) => [k.char, k.meanings, k.onyomi, k.kunyomi, k.strokeCount, k.grade, k.jlpt ?? '']),
+      ),
+    },
+    ...strokeBuckets.map((bucketData, bucket) => ({
+      path: `strokes/${bucket}.json`,
+      content: JSON.stringify(bucketData),
+    })),
+    {
+      path: 'meta.json',
+      content: JSON.stringify({
+        words: source,
+        kanji: `KANJIDIC2 / KanjiVG (${bundled.version.split(' / ')[1]})`,
+        restCount: rest.length,
+        glossDigests: {
+          common: commonGloss.source,
+          rest: restGloss.source,
+        },
+      }),
+    },
+  ]
+
+  const dataResult = publishReaderData(dataFiles, out)
+
+  console.log(
+    `data: ${dataResult.manifest.hash} (${common.length} common + ${rest.length} other words from ${source}; ${kanji.length} kanji)`,
+  )
 }
 
 const isDirectRun =

@@ -6,8 +6,10 @@ import { useEffect } from 'react'
 import { cleanup, render, waitFor } from '@testing-library/react'
 import ReaderLayout from '../../../../app/analyzer/layout'
 import { ReaderDictHashHydrator } from '../components/ReaderDictHashHydrator'
+import { readReaderDataHash, resolveReaderDataDir } from '../lib/data-manifest.server'
+import { getConfiguredReaderDataHash, resetReaderDataHashForTests, setReaderDataHash } from '../lib/data-url'
 import { readReaderDictHash } from '../lib/dict-manifest.server'
-import { resetTokenizerForTests, setReaderDictHash, warmUp } from '../lib/tokenizer'
+import { prepareConversion, resetTokenizerForTests, setReaderDictHash, warmUp } from '../lib/tokenizer'
 
 describe('readReaderDictHash', () => {
   const tempDirs: string[] = []
@@ -48,10 +50,54 @@ describe('readReaderDictHash', () => {
   })
 })
 
+describe('readReaderDataHash and resolveReaderDataDir', () => {
+  const tempDirs: string[] = []
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  function writeTempManifest(contents: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'reader-data-manifest-'))
+    tempDirs.push(dir)
+    const filePath = join(dir, 'manifest.json')
+    writeFileSync(filePath, contents, 'utf8')
+    return filePath
+  }
+
+  it('returns the validated hash from a valid data manifest file', () => {
+    const filePath = writeTempManifest(JSON.stringify({ schemaVersion: 1, hash: 'd5c9ddf26297121a' }))
+    expect(readReaderDataHash(filePath)).toBe('d5c9ddf26297121a')
+  })
+
+  it('returns undefined when the data manifest is missing, malformed, or has an invalid hash', () => {
+    expect(readReaderDataHash(join(tmpdir(), 'nonexistent-reader-data-manifest-12345.json'))).toBeUndefined()
+    expect(readReaderDataHash(writeTempManifest('{not valid json'))).toBeUndefined()
+    expect(readReaderDataHash(writeTempManifest(JSON.stringify({ hash: '../etc/passwd' })))).toBeUndefined()
+    expect(readReaderDataHash(writeTempManifest(JSON.stringify({ hash: 'short' })))).toBeUndefined()
+    expect(readReaderDataHash(writeTempManifest(JSON.stringify({ hash: 12345678 })))).toBeUndefined()
+  })
+
+  it('matches public/reader/data/manifest.json and resolves the hashed data directory when generated', () => {
+    const manifestPath = join(process.cwd(), 'public', 'reader', 'data', 'manifest.json')
+    const expected = existsSync(manifestPath)
+      ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as { hash?: string }).hash
+      : undefined
+    expect(readReaderDataHash()).toBe(expected)
+    const expectedDir = expected
+      ? join(process.cwd(), 'public', 'reader', 'data', expected)
+      : join(process.cwd(), 'public', 'reader', 'data')
+    expect(resolveReaderDataDir()).toBe(expectedDir)
+  })
+})
+
 describe('ReaderDictHashHydrator and ReaderLayout', () => {
   afterEach(() => {
     cleanup()
     resetTokenizerForTests()
+    resetReaderDataHashForTests()
   })
 
   function withFakeWorker(run: (posted: Array<Record<string, unknown>>) => Promise<void>) {
@@ -164,6 +210,31 @@ describe('ReaderDictHashHydrator and ReaderLayout', () => {
         expect(posted[0]?.dicPath).toBe('http://localhost/reader/dict/')
         expect('dictHash' in (posted[0] ?? {})).toBe(false)
       }
+      expect(getConfiguredReaderDataHash()).toBe(readReaderDataHash())
+    })
+  })
+
+  it('hydrates dataHash before sibling child effects invoke prepareConversion() and rejects invalid hashes', async () => {
+    await withFakeWorker(async (posted) => {
+      function ChildCaller() {
+        useEffect(() => {
+          void prepareConversion()
+        }, [])
+        return <div>ready</div>
+      }
+
+      render(
+        <>
+          <ReaderDictHashHydrator dictHash="80af5953889e9bcc" dataHash="d5c9ddf26297121a" />
+          <ChildCaller />
+        </>,
+      )
+
+      await waitFor(() => expect(posted).toHaveLength(1))
+      expect(posted[0]?.imeCommonUrl).toBe('http://localhost/reader/data/d5c9ddf26297121a/ime-common.json')
+
+      setReaderDataHash('../invalid-hash')
+      expect(getConfiguredReaderDataHash()).toBeUndefined()
     })
   })
 })

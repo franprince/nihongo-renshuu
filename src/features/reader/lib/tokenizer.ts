@@ -1,5 +1,11 @@
 import type { IpadicFeatures } from 'kuromoji'
 import type { Phrase } from './convert'
+import {
+  buildReaderDataPath,
+  getConfiguredReaderDataHash,
+  resetReaderDataHashForTests,
+  resolveReaderDataHash,
+} from './data-url'
 
 // kuromoji runs in a worker: building its dictionary takes a moment and
 // would otherwise block typing. The worker also converts kana to kanji for the input method.
@@ -40,6 +46,7 @@ export function setTokenizerTimeoutForTests(ms?: number) {
 /** Terminates and clears the cached worker (for tests). */
 export function resetTokenizerForTests() {
   configuredDictHash = undefined
+  resetReaderDataHashForTests()
   failWorker(new Error('Text analyzer worker reset'))
 }
 
@@ -107,8 +114,13 @@ function send(
 }
 
 function sendLexicon(convert?: string): Promise<Reply> {
-  const imeCommonUrl = new URL('/reader/data/ime-common.json', location.href).href
-  return send({ lexicon: true, imeCommonUrl, ...(convert !== undefined ? { convert } : {}) })
+  const dispatch = (hash?: string) => {
+    const imeCommonUrl = new URL(buildReaderDataPath('ime-common.json', hash), location.href).href
+    return send({ lexicon: true, imeCommonUrl, ...(convert !== undefined ? { convert } : {}) })
+  }
+  const configuredHash = getConfiguredReaderDataHash()
+  if (configuredHash) return dispatch(configuredHash)
+  return resolveReaderDataHash().then(dispatch)
 }
 
 /** Starts loading the tokenizer dictionary ahead of the first request. */

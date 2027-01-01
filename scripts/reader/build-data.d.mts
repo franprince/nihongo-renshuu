@@ -43,6 +43,20 @@ export function publishKuromojiDict(
   rawBytesAfter: number
   gzBytesAfter: number
 }
+export function publishReaderData(
+  files:
+    | ReadonlyArray<{ path: string; content: string | Uint8Array }>
+    | Readonly<Record<string, string | Uint8Array>>,
+  outDir: string,
+  publicBasePath?: string,
+): {
+  manifest: {
+    schemaVersion: number
+    hash: string
+    basePath: string
+  }
+  versionDir: string
+}
 export function buildImeCommonTuples(
   rawWords: [string[], string[], [string[], string[], string[]][], number, string, string[]?][],
 ): [surface: string, reading: string, bonus: number, noun: boolean][]

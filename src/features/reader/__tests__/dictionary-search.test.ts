@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, spyOn } from 'bun:test'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
+import { resetReaderDataHashForTests, setReaderDataHash } from '../lib/data-url'
 import type { RawWord, Word } from '../lib/dictionary'
+
+const READER_DATA_DIR = resolveReaderDataDir()
 
 // Give this suite its own dictionary so other reader fixtures cannot change rankings.
 const modulePath = '../lib/dictionary.ts?search-parity'
@@ -164,7 +169,7 @@ describe('searchEnglishAsync', () => {
   })
 
   it('matches the original full-scan results identically across words-common.json', async () => {
-    const raw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+    const raw = JSON.parse(readFileSync(join(READER_DATA_DIR, 'words-common.json'), 'utf8')) as RawWord[]
     addWords(raw)
 
     // Reconstruct the full word list matching addWords ids for the common entries.
@@ -210,7 +215,7 @@ const loadFreshDictionary = (tag: string): Promise<typeof import('../lib/diction
   import(`../lib/dictionary.ts?${tag}`)
 
 describe('searchEnglishAsync and incremental gloss indexing', () => {
-  const commonRaw = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+  const commonRaw = JSON.parse(readFileSync(join(READER_DATA_DIR, 'words-common.json'), 'utf8')) as RawWord[]
   const commonWords: Word[] = commonRaw.map(([kanji, kana, senses, flags, jlpt], idx) => ({
     id: idx,
     kanji,
@@ -496,7 +501,7 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
   it('indexes pre-normalized glosses with identical parity, zero regex replacements, and zero Set allocations', async () => {
     const dict = await loadFreshDictionary('async-prenormalized-parity')
     try {
-      const glossCommon = JSON.parse(readFileSync('public/reader/data/gloss-common.json', 'utf8')).glosses as string[][][]
+      const glossCommon = JSON.parse(readFileSync(join(READER_DATA_DIR, 'gloss-common.json'), 'utf8')).glosses as string[][][]
       expect(glossCommon.length).toBe(commonRaw.length)
 
       // Verify addWordEntry allocates zero Sets across all 23,111 entries and deduplicates forms.
@@ -638,15 +643,17 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
     const dict = await loadFreshDictionary('async-meta-digest-o1')
     const prevFetch = globalThis.fetch
     const fetchedUrls: string[] = []
-    const glossCommonText = readFileSync('public/reader/data/gloss-common.json', 'utf8')
+    const glossCommonText = readFileSync(join(READER_DATA_DIR, 'gloss-common.json'), 'utf8')
     const glossCommon = JSON.parse(glossCommonText) as { source: string; glosses: string[][][] }
-    const meta = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8')) as {
+    const meta = JSON.parse(readFileSync(join(READER_DATA_DIR, 'meta.json'), 'utf8')) as {
       words: string
       kanji: string
       restCount?: number
       glossDigests?: { common?: string; rest?: string }
     }
     expect(meta.glossDigests?.common).toBe(glossCommon.source)
+    const sampleHash = 'd5c9ddf26297121a'
+    setReaderDataHash(sampleHash)
 
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -664,6 +671,10 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
 
     try {
       await dict.loadCore()
+      expect(fetchedUrls).toContain(`/reader/data/${sampleHash}/kanji.json`)
+      expect(fetchedUrls).toContain(`/reader/data/${sampleHash}/meta.json`)
+      expect(fetchedUrls).toContain(`/reader/data/${sampleHash}/words-common.json`)
+      expect(fetchedUrls.some((u) => u.includes('manifest.json'))).toBe(false)
       expect(fetchedUrls.some((u) => u.includes('gloss-common.json'))).toBe(false)
 
       digestSpy.mockClear()
@@ -672,7 +683,9 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
 
       const results = await dict.searchEnglishAsync('to remember')
 
-      expect(fetchedUrls).toContain(`/reader/data/gloss-common.json?v=${encodeURIComponent(glossCommon.source)}`)
+      expect(fetchedUrls).toContain(
+        `/reader/data/${sampleHash}/gloss-common.json?v=${encodeURIComponent(glossCommon.source)}`,
+      )
       expect(digestSpy).not.toHaveBeenCalled()
       expect(stringifySpy).not.toHaveBeenCalled()
       // Only O(1) boundary sampling (<= 5 words) + query normalization invoke regexes, never all 71,827 glosses.
@@ -686,6 +699,39 @@ describe('searchEnglishAsync and incremental gloss indexing', () => {
       replaceSpy.mockRestore()
       globalThis.fetch = prevFetch
       dict.resetDictionary()
+      resetReaderDataHashForTests()
+    }
+  })
+
+  it('fetches /reader/data/manifest.json once when unhydrated and routes dictionary requests under /reader/data/<hash>/', async () => {
+    const dict = await loadFreshDictionary('async-manifest-fallback')
+    const prevFetch = globalThis.fetch
+    const fetchedUrls: string[] = []
+    const manifestHash = 'abcdef0123456789'
+    resetReaderDataHashForTests()
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      fetchedUrls.push(url)
+      if (url.endsWith('/reader/data/manifest.json')) {
+        return Response.json({ schemaVersion: 1, hash: manifestHash, basePath: `/reader/data/${manifestHash}/` })
+      }
+      if (url.endsWith(`/reader/data/${manifestHash}/kanji.json`)) return Response.json([])
+      if (url.endsWith(`/reader/data/${manifestHash}/meta.json`)) return Response.json({ words: 'test', kanji: 'test' })
+      if (url.endsWith(`/reader/data/${manifestHash}/words-common.json`)) return Response.json([])
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      await dict.loadCore()
+      expect(fetchedUrls.filter((u) => u.endsWith('/reader/data/manifest.json'))).toHaveLength(1)
+      expect(fetchedUrls).toContain(`/reader/data/${manifestHash}/kanji.json`)
+      expect(fetchedUrls).toContain(`/reader/data/${manifestHash}/meta.json`)
+      expect(fetchedUrls).toContain(`/reader/data/${manifestHash}/words-common.json`)
+    } finally {
+      globalThis.fetch = prevFetch
+      dict.resetDictionary()
+      resetReaderDataHashForTests()
     }
   })
 

@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
 import type { RawWord } from '../lib/dictionary'
 import { commonWords, commonWordsFromTuples, commonWordTuples, type CommonWordTuple } from '../lib/lexicon'
 import {
@@ -18,6 +19,7 @@ import {
   normalizeExpectedSha256,
   normalizeGlossTrimmed,
   publishKuromojiDict,
+  publishReaderData,
   readBoundedResponseBody,
   trimKuromojiBuffer,
   validateJMdictUrl,
@@ -266,12 +268,13 @@ describe('pre-normalized gloss builder', () => {
     expect(parsed.source).toBe(expectedSource)
     expect(parsed.glosses).toEqual(buildPreNormalizedGlosses(rawWords))
 
-    if (existsSync('public/reader/data/meta.json')) {
-      const meta = JSON.parse(readFileSync('public/reader/data/meta.json', 'utf8')) as {
+    const readerDataDir = resolveReaderDataDir()
+    if (existsSync(join(readerDataDir, 'meta.json'))) {
+      const meta = JSON.parse(readFileSync(join(readerDataDir, 'meta.json'), 'utf8')) as {
         glossDigests?: { common?: string; rest?: string }
       }
-      const commonGloss = JSON.parse(readFileSync('public/reader/data/gloss-common.json', 'utf8')) as { source: string }
-      const restGloss = JSON.parse(readFileSync('public/reader/data/gloss-rest.json', 'utf8')) as { source: string }
+      const commonGloss = JSON.parse(readFileSync(join(readerDataDir, 'gloss-common.json'), 'utf8')) as { source: string }
+      const restGloss = JSON.parse(readFileSync(join(readerDataDir, 'gloss-rest.json'), 'utf8')) as { source: string }
 
       expect(meta.glossDigests?.common).toBe(commonGloss.source)
       expect(meta.glossDigests?.rest).toBe(restGloss.source)
@@ -342,6 +345,42 @@ describe('Kuromoji dictionary trimming and manifest publishing', () => {
       expect(inflated.byteLength).toBeGreaterThan(0)
     }
   })
+
+  it('publishes deterministic content-hashed reader data files, stroke shards, and manifest.json and prunes stale entries', () => {
+    const outDir = makeTempDir()
+    writeFileSync(join(outDir, 'words-common.json'), 'legacy')
+    const staleDir = join(outDir, '0000000000000000')
+    rmSync(staleDir, { recursive: true, force: true })
+
+    const files = [
+      { path: 'strokes/0.json', content: JSON.stringify({ 一: ['M0 0'] }) },
+      { path: 'meta.json', content: JSON.stringify({ words: 'test', kanji: 'test' }) },
+      { path: 'words-common.json', content: JSON.stringify([]) },
+    ]
+    const first = publishReaderData(files, outDir)
+    const second = publishReaderData([...files].reverse(), outDir)
+
+    expect(first.manifest).toEqual(second.manifest)
+    expect(first.manifest.schemaVersion).toBe(1)
+    expect(first.manifest.hash).toMatch(/^[a-f0-9]{16}$/)
+    expect(first.manifest.basePath).toBe(`/reader/data/${first.manifest.hash}/`)
+    expect(existsSync(join(outDir, 'words-common.json'))).toBe(false)
+    expect(existsSync(join(outDir, 'manifest.json'))).toBe(true)
+    expect(JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8'))).toEqual(first.manifest)
+    expect(readFileSync(join(outDir, first.manifest.hash, 'strokes', '0.json'), 'utf8')).toBe('{"一":["M0 0"]}')
+
+    // Publishing updated data produces a new hash and removes the previous hash directory.
+    const updated = publishReaderData(
+      [
+        ...files.slice(0, 2),
+        { path: 'words-common.json', content: JSON.stringify([[['猫'], ['ねこ'], [], 1, 'N5']]) },
+      ],
+      outDir,
+    )
+    expect(updated.manifest.hash).not.toBe(first.manifest.hash)
+    expect(existsSync(join(outDir, first.manifest.hash))).toBe(false)
+    expect(existsSync(join(outDir, updated.manifest.hash, 'words-common.json'))).toBe(true)
+  })
 })
 
 describe('prebuilt IME common tuples builder', () => {
@@ -363,10 +402,11 @@ describe('prebuilt IME common tuples builder', () => {
   })
 
   it('matches commonWordTuples and generated ime-common.json across public/reader/data/words-common.json', () => {
-    const rawCommon = JSON.parse(readFileSync('public/reader/data/words-common.json', 'utf8')) as RawWord[]
+    const readerDataDir = resolveReaderDataDir()
+    const rawCommon = JSON.parse(readFileSync(join(readerDataDir, 'words-common.json'), 'utf8')) as RawWord[]
     const expected = commonWordTuples(rawCommon)
     const built = buildImeCommonTuples(rawCommon)
-    const emitted = JSON.parse(readFileSync('public/reader/data/ime-common.json', 'utf8')) as CommonWordTuple[]
+    const emitted = JSON.parse(readFileSync(join(readerDataDir, 'ime-common.json'), 'utf8')) as CommonWordTuple[]
 
     expect(built).toEqual(expected)
     expect(emitted).toEqual(expected)

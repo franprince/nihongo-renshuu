@@ -2,8 +2,10 @@ import { beforeAll, describe, expect, it } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import kuromoji from 'kuromoji'
 import { convert, type Entry, type Lexicon } from '../lib/convert'
+import { resolveReaderDataDir } from '../lib/data-manifest.server'
 import type { RawWord } from '../lib/dictionary'
 import {
   commonWords,
@@ -577,7 +579,8 @@ function resolveDictDir(): string {
   return 'public/reader/dict/'
 }
 const DICT = resolveDictDir()
-const COMMON = 'public/reader/data/words-common.json'
+const READER_DATA_DIR = resolveReaderDataDir()
+const COMMON = join(READER_DATA_DIR, 'words-common.json')
 describe.skipIf(!existsSync(`${DICT}base.dat.gz`) || !existsSync(COMMON))('convert with IPADIC', () => {
   let lexicon: Lexicon
   let asyncLexicon: Lexicon
@@ -667,7 +670,7 @@ describe.skipIf(!existsSync(`${DICT}base.dat.gz`) || !existsSync(COMMON))('conve
   it('fetches ime-common.json in the worker without blocking tokenize, retries on fetch failure, and falls back to words-common.json on 404', async () => {
     const rawCommonText = readFileSync(COMMON, 'utf8')
     const rawCommon = JSON.parse(rawCommonText) as RawWord[]
-    const imeCommonText = readFileSync('public/reader/data/ime-common.json', 'utf8')
+    const imeCommonText = readFileSync(join(READER_DATA_DIR, 'ime-common.json'), 'utf8')
     const tuples = commonWordTuples(rawCommon)
     expect(commonWordsFromTuples(tuples)).toEqual(commonWords(rawCommon))
 

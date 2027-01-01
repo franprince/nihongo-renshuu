@@ -67,8 +67,12 @@ const nextConfig = {
                 headers: [{ key: "Cache-Control", value: "no-cache" }],
             },
             {
-                source: "/reader/data/:file(.*\\.json)",
-                headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+                source: "/reader/data/:hash([a-f0-9]{8,64})/:file(.*\\.json)",
+                headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+            },
+            {
+                source: "/reader/data/manifest.json",
+                headers: [{ key: "Cache-Control", value: "no-cache" }],
             },
             {
                 source: "/fonts/:version/:slug/:file",
