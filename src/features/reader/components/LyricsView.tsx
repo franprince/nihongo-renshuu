@@ -20,7 +20,7 @@ import {
   type Translation,
 } from './SentenceView'
 import { SegmentCard } from './WordCard'
-import { Card, CopyButton, IconButton, Skeleton, SpeakButton } from './ui'
+import { ActionButton, Card, CopyButton, IconButton, Skeleton, SpeakButton } from './ui'
 
 /** Number of lyric rows mounted initially and appended per progressive batch. */
 export const LYRICS_ROW_BATCH_SIZE = 20
@@ -466,15 +466,16 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
       </div>
       {remainingLineCount > 0 && (
         <div ref={loadMoreSentinelRef} className="flex justify-center border-t border-border px-4 py-4">
-          <button
+          <ActionButton
             ref={showMoreButtonRef}
-            type="button"
+            variant="secondary"
+            size="lg"
             onClick={handleShowMoreLines}
-            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-5 py-2 text-sm font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-secondary"
+            className="gap-2 px-5 py-2 text-sm"
           >
             <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
             <span>{t('reader.lyrics.showMore', { remaining: remainingLineCount })}</span>
-          </button>
+          </ActionButton>
         </div>
       )}
       {translation?.status !== 'unavailable' && translation?.status !== 'untranslated' && (
@@ -489,9 +490,9 @@ export const LyricsView = memo(function LyricsView({ text, lines, translation, o
         className="group border-t border-border"
         onToggle={(e) => setTranscriptionsOpen(e.currentTarget.open)}
       >
-        <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
-          <span><span lang="ja">かな</span> / {t('reader.display.romaji')}</span>
-          <ChevronDown className="size-4 transition group-open:rotate-180" />
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-5 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <span>{t('reader.transcription.kanaRomaji')}</span>
+          <ChevronDown aria-hidden="true" className="size-4 transition group-open:rotate-180" />
         </summary>
         {transcriptionsOpen && fullTranscriptions && (
           <div className="divide-y divide-border border-t border-border">

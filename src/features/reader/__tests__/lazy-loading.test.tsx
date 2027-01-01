@@ -390,7 +390,7 @@ describe('ReaderApp lazy dictionary & Kuromoji bootstrap and restCount gating', 
     await waitFor(() => {
       expect(container.querySelector('section[aria-busy="true"]') === null).toBe(true)
       expect(container.querySelector('[role="status"][aria-live="polite"]')?.textContent).toBe('')
-      expect(screen.getByRole('button', { name: 'ふりがな (Furigana)' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Furigana' })).toBeInTheDocument()
       expect(screen.getAllByRole('button', { name: /私/ }).length).toBeGreaterThanOrEqual(1)
     })
   })
