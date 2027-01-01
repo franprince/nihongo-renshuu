@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import type { ReactNode } from "react"
+import { useRef, useState } from "react"
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime"
 import HomePage from "../../../app/page"
@@ -13,6 +15,7 @@ import { ReviewDeckSaveButton } from "@/components/game/review-deck-save-button"
 import { KanjiGameCard } from "@/components/kanji/kanji-game-card"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import { SpeakButton } from "@/components/ui/speak-button"
+import { JapaneseTextarea } from "@/features/reader/components/JapaneseTextarea"
 import { KanjiDetails } from "@/features/reader/components/KanjiDetails"
 import { LanguagePicker } from "@/features/reader/components/LanguagePicker"
 import { TranslationContent, TranslationLinks } from "@/features/reader/components/SentenceView"
@@ -936,6 +939,73 @@ describe("Mobile 44px touch targets", () => {
         window.history.replaceState(null, "", "/")
       }
     })
+
+    it("enforces >= 44px mobile touch targets on Kana IME popup controls (.ime-hint, .ime-candidate, Previous, Next, Retry, Dismiss)", async () => {
+      const user = userEvent.setup()
+      let shouldFail = true
+      const prepareSpy = spyOn(readerTokenizer, "prepareConversion").mockResolvedValue(undefined)
+      const convertSpy = spyOn(readerTokenizer, "convertKana").mockImplementation((kana: string) => {
+        if (shouldFail) return Promise.reject(new Error("Offline"))
+        return Promise.resolve([{ reading: kana, candidates: ["花", "鼻", "はな"] }])
+      })
+
+      function ImeHarness() {
+        const [value, setValue] = useState("")
+        const textareaRef = useRef<HTMLTextAreaElement>(null)
+        return (
+          <JapaneseTextarea
+            aria-label="IME mobile targets"
+            value={value}
+            onValueChange={setValue}
+            ime={true}
+            textareaRef={textareaRef}
+          />
+        )
+      }
+
+      try {
+        render(
+          <Providers pathname="/analyzer">
+            <ImeHarness />
+          </Providers>,
+        )
+
+        const textarea = screen.getByRole("combobox", { name: "IME mobile targets" })
+        await user.click(textarea)
+        await user.type(textarea, "hana")
+
+        const hint = document.querySelector(".ime-hint") as HTMLButtonElement | null
+        expect(hint).not.toBeNull()
+        expect(hint).toHaveClass("ime-hint")
+        expect(hint?.textContent).toContain("Tap for kanji")
+
+        // Trigger conversion failure -> verify Retry and Dismiss meet >= 44px height & width on mobile
+        await user.click(hint!)
+        const retryBtn = await screen.findByRole("button", { name: "Retry" })
+        const dismissBtn = screen.getByRole("button", { name: "Dismiss" })
+        expectMobileTouchTarget(retryBtn, { iconOnly: true, desktopClasses: ["sm:min-h-8"] })
+        expectMobileTouchTarget(dismissBtn, { iconOnly: true, desktopClasses: ["sm:min-h-8"] })
+
+        // Retry with success -> verify .ime-candidate rows and Previous/Next pagination buttons
+        shouldFail = false
+        await user.click(retryBtn)
+
+        const listbox = await screen.findByRole("listbox", { name: "Conversions" })
+        const options = within(listbox).getAllByRole("option")
+        expect(options.length).toBeGreaterThan(0)
+        for (const option of options) {
+          expect(option).toHaveClass("ime-candidate")
+        }
+
+        const prevBtn = screen.getByRole("button", { name: "Previous" })
+        const nextBtn = screen.getByRole("button", { name: "Next" })
+        expectMobileTouchTarget(prevBtn, { iconOnly: true, desktopClasses: ["sm:size-6"] })
+        expectMobileTouchTarget(nextBtn, { iconOnly: true, desktopClasses: ["sm:size-6"] })
+      } finally {
+        prepareSpy.mockRestore()
+        convertSpy.mockRestore()
+      }
+    })
   })
 
   describe("Language switcher controls and notebook CSS", () => {
@@ -1012,6 +1082,26 @@ describe("Mobile 44px touch targets", () => {
 
       expect(globalsCss).toMatch(
         /@media\s*\(min-width:\s*640px\)\s*\{[\s\S]*?\.seg-switch\s*>\s*button\s*\{[^}]*min-height:\s*40px;[\s\S]*?\.reader-tool-button\s*\{[^}]*width:\s*40px;\s*height:\s*40px;/,
+      )
+
+      // Verify Kana IME .ime-hint and .ime-candidate are >= 44px on mobile, .ime-candidates widens to 264px, and >= 640px restores compact sizing
+      const imeHintRuleMatch = /\.ime-hint\s*\{([^}]*)\}/.exec(mobileCss)
+      expect(imeHintRuleMatch?.[1]).toBeDefined()
+      expect(Number(/min-height\s*:\s*(\d+(?:\.\d+)?)px/.exec(imeHintRuleMatch![1]!)?.[1] ?? 0)).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX)
+      expect(Number(/min-width\s*:\s*(\d+(?:\.\d+)?)px/.exec(imeHintRuleMatch![1]!)?.[1] ?? 0)).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX)
+
+      const imeCandidateRuleMatch = /\.ime-candidate\s*\{([^}]*)\}/.exec(mobileCss)
+      expect(imeCandidateRuleMatch?.[1]).toBeDefined()
+      expect(Number(/min-height\s*:\s*(\d+(?:\.\d+)?)px/.exec(imeCandidateRuleMatch![1]!)?.[1] ?? 0)).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX)
+      expect(Number(/min-width\s*:\s*(\d+(?:\.\d+)?)px/.exec(imeCandidateRuleMatch![1]!)?.[1] ?? 0)).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX)
+
+      const imeCandidatesRuleMatch = /\.ime-candidates\s*\{([^}]*)\}/.exec(mobileCss)
+      expect(imeCandidatesRuleMatch?.[1]).toBeDefined()
+      expect(imeCandidatesRuleMatch![1]).toMatch(/width\s*:\s*264px/)
+      expect(imeCandidatesRuleMatch![1]).toMatch(/max-width\s*:\s*calc\(100vw - 16px\)/)
+
+      expect(globalsCss).toMatch(
+        /@media\s*\(min-width:\s*640px\)\s*\{[\s\S]*?\.ime-candidates\s*\{[^}]*width:\s*176px;[\s\S]*?\.ime-candidate\s*\{[^}]*min-height:\s*0;[\s\S]*?\.ime-hint\s*\{[^}]*min-height:\s*0;/,
       )
     })
   })
