@@ -157,7 +157,7 @@
 /* ── Notebook practice screens ─────────────────────────────────────────── */
 .notebook-only { display: none !important; }
 [data-theme^="notebook"] .notebook-only { display: inline-flex !important; }
-:root:not([data-theme^="notebook"]) .question-cells .genko-cell { border: 0; background-image: none; margin: 0; width: auto; height: auto; }
+:root:not([data-theme^="notebook"]) .question-cells .genko-cell { border: 0; background-image: none; margin: 0; width: auto; height: auto; aspect-ratio: auto; }
 
 [data-theme^="notebook"] .notebook-panel { background: var(--card); border: 2px solid var(--foreground); padding: 0.5rem 0.75rem; }
 @media (min-width: 640px) { [data-theme^="notebook"] .notebook-panel { padding: 0.625rem 1rem; } }

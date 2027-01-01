@@ -65,13 +65,13 @@ export const DisplayControls = memo(function DisplayControls({ text, options, on
   options: DisplayOptions
   onOptions: (o: DisplayOptions) => void
 }) {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const furiganaLabel = t('reader.display.furigana')
-  const furiganaAriaLabel = furiganaLabel === 'ふりがな' ? 'ふりがな' : `ふりがな (${furiganaLabel})`
+  const isJapaneseFurigana = lang === 'ja' && furiganaLabel === 'ふりがな'
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <ToggleChip label={furiganaAriaLabel} title={furiganaLabel} pressed={options.furigana} onChange={(furigana) => onOptions({ ...options, furigana })}>
-        <span lang="ja" className="font-hand">ふりがな</span>
+      <ToggleChip pressed={options.furigana} onChange={(furigana) => onOptions({ ...options, furigana })}>
+        {isJapaneseFurigana ? <span lang="ja" className="font-hand">{furiganaLabel}</span> : furiganaLabel}
       </ToggleChip>
       <ToggleChip pressed={options.romaji} onChange={(romaji) => onOptions({ ...options, romaji })}>
         {t('reader.display.romaji')}
@@ -320,17 +320,20 @@ export const TranslationContent = memo(function TranslationContent({
 export const TranscriptionRows = memo(function TranscriptionRows({ hiragana, romaji }: { hiragana: string; romaji: string }) {
   const { t } = useI18n()
   const rows = [
-    { key: 'hiragana', copyLabel: t('reader.transcription.copyHiragana'), value: hiragana, jp: true },
-    { key: 'katakana', copyLabel: t('reader.transcription.copyKatakana'), value: hiraToKata(hiragana), jp: true },
-    { key: 'romaji', copyLabel: t('reader.transcription.copyRomaji'), value: romaji, jp: false },
+    { key: 'hiragana', label: t('reader.transcription.hiragana'), copyLabel: t('reader.transcription.copyHiragana'), value: hiragana, jp: true },
+    { key: 'katakana', label: t('reader.transcription.katakana'), copyLabel: t('reader.transcription.copyKatakana'), value: hiraToKata(hiragana), jp: true },
+    { key: 'romaji', label: t('reader.transcription.romaji'), copyLabel: t('reader.transcription.copyRomaji'), value: romaji, jp: false },
   ]
   return (
     <>
       {rows.map((r) => (
         <div key={r.key} className="flex items-start gap-3 px-5 py-3">
-          <p lang={r.jp ? "ja" : undefined} className={`min-w-0 flex-1 whitespace-pre-line break-words pt-0.5 text-muted-foreground ${r.jp ? 'font-hand text-lg' : 'text-base'}`}>
-            {r.value}
-          </p>
+          <div className="min-w-0 flex-1 space-y-1">
+            <span className="block text-xs font-medium text-muted-foreground">{r.label}</span>
+            <p lang={r.jp ? "ja" : undefined} className={`whitespace-pre-line break-words text-foreground ${r.jp ? 'font-hand text-lg' : 'text-base'}`}>
+              {r.value}
+            </p>
+          </div>
           <CopyButton text={r.value} label={r.copyLabel} />
         </div>
       ))}
