@@ -1,3 +1,17 @@
+# [3.37.0](https://github.com/franprince/nihongo-renshuu/compare/v3.36.0...v3.37.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* **reader:** flip and clamp IME popups inside the visual viewport ([#424](https://github.com/franprince/nihongo-renshuu/issues/424)) ([961ac1f](https://github.com/franprince/nihongo-renshuu/commit/961ac1f8061dc6b35826c8abd2df74802e9a04ce))
+
+
+### Features
+
+* **numbers:** make page subtitle mode-aware across locales ([#474](https://github.com/franprince/nihongo-renshuu/issues/474)) ([2815842](https://github.com/franprince/nihongo-renshuu/commit/28158423942a9ad10ff2d23666e6bde8cf4f2a8c))
+* show neutral skipped feedback on final practice questions ([#451](https://github.com/franprince/nihongo-renshuu/issues/451)) ([79c5edd](https://github.com/franprince/nihongo-renshuu/commit/79c5edd32fa63c31d9e073e3c3fe86cf3f96c9a0))
+* **theme:** sync browser theme-color in bootstrap, provider, and global error ([#471](https://github.com/franprince/nihongo-renshuu/issues/471)) ([200d873](https://github.com/franprince/nihongo-renshuu/commit/200d8732457ec91fa8c9e709d4d8e887fabe9212))
+
 # [3.36.0](https://github.com/franprince/nihongo-renshuu/compare/v3.35.0...v3.36.0) (2026-12-31)
 
 
