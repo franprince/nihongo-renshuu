@@ -1638,7 +1638,8 @@ export default function ReaderApp({ title, onNavigate }: { title: string; onNavi
             {activeIme && (
               <div className="border-t border-border/60 bg-background/40 px-4 py-2">
                 <p className="text-xs text-muted-foreground">
-                  {t("reader.ime.instructions")}
+                  <span className="sm:hidden">{t("reader.ime.instructions.narrow")}</span>
+                  <span className="hidden sm:inline">{t("reader.ime.instructions")}</span>
                 </p>
               </div>
             )}

@@ -29,6 +29,8 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
 
 const PAGE = 9
 const POPUP_WIDTH = 176
+const MOBILE_POPUP_WIDTH = 264
+const MOBILE_BREAKPOINT = 640
 const POPUP_MARGIN = 8
 const POPUP_GAP = 4
 const PICKS_KEY = READER_STORAGE_KEYS.imePicks
@@ -98,6 +100,7 @@ export function JapaneseTextareaIme({
   const [composition, setComposition] = useState<Range>()
   const [conversion, setConversion] = useState<Conversion>()
   const [converting, setConverting] = useState(false)
+  const [conversionError, setConversionError] = useState(false)
   const request = useRef(0)
   const overlay = useRef<HTMLDivElement>(null)
   const marked = useRef<HTMLSpanElement>(null)
@@ -141,6 +144,7 @@ export function JapaneseTextareaIme({
     setComposition(range)
     pending.current = undefined
     const id = ++request.current
+    setConversionError(false)
     setConverting(true)
     announce(t('reader.ime.converting'))
     convertKana(kana).then(
@@ -157,6 +161,7 @@ export function JapaneseTextareaIme({
           phrases: phrases.map((p) => ({ ...p, chosen: Math.max(0, p.candidates.indexOf(picks[p.reading] ?? '')) })),
         }
         setConverting(false)
+        setConversionError(false)
         setConversion(c)
         const text = spelling(c)
         const nextValue = base.slice(0, range.start) + text + base.slice(range.end)
@@ -171,6 +176,8 @@ export function JapaneseTextareaIme({
         if (id !== request.current || !mountedRef.current) return
         setConverting(false)
         setConversion(undefined)
+        setConversionError(true)
+        announce(t('reader.ime.conversionFailed'), 'assertive')
       },
     )
   }
@@ -178,6 +185,10 @@ export function JapaneseTextareaIme({
   const startConversion = () => {
     if (!composition) return
     startConversionFor(value, composition)
+  }
+
+  const dismissError = () => {
+    setConversionError(false)
   }
 
   // Adopt any printable ASCII typed while this lazy IME chunk was still loading.
@@ -276,6 +287,7 @@ export function JapaneseTextareaIme({
     request.current++
     setConversion(undefined)
     setConverting(false)
+    setConversionError(false)
     setComposition(undefined)
     pending.current = undefined
   }
@@ -356,6 +368,7 @@ export function JapaneseTextareaIme({
   const onChange = (e: ChangeEvent<HTMLTextAreaElement>, isPaste: boolean) => {
     const el = e.target
     const native = e.nativeEvent as InputEvent
+    if (conversionError) setConversionError(false)
     if (conversion) {
       savePicks(conversion)
       setConversion(undefined)
@@ -389,8 +402,8 @@ export function JapaneseTextareaIme({
   // text, outside the card so it is never clipped.
   const marking = conversion ?? composition
   const composed = composition && !conversion ? value.slice(composition.start, composition.end) : ''
-  const hint = !converting && hasJapanese(composed)
-  const open = !!conversion || converting || hint
+  const hint = !converting && !conversionError && hasJapanese(composed)
+  const open = !!conversion || converting || conversionError || hint
   const syncScroll = useCallback(() => {
     if (!overlay.current || !textareaRef.current) return
     const nextScrollTop = textareaRef.current.scrollTop
@@ -440,7 +453,8 @@ export function JapaneseTextareaIme({
     const popupEl = popupRef.current
     placedWithPopup.current = Boolean(popupEl)
     const popupRect = popupEl?.getBoundingClientRect()
-    const measuredPopupWidth = popupRect && popupRect.width > 0 ? popupRect.width : POPUP_WIDTH
+    const fallbackPopupWidth = viewportWidth < MOBILE_BREAKPOINT ? MOBILE_POPUP_WIDTH : POPUP_WIDTH
+    const measuredPopupWidth = popupRect && popupRect.width > 0 ? popupRect.width : fallbackPopupWidth
     const popupWidth = maxWidth > 0 ? Math.min(measuredPopupWidth, maxWidth) : measuredPopupWidth
     const measuredPopupHeight = popupRect && popupRect.height > 0 ? popupRect.height : 0
     const popupHeight = maxHeight > 0 ? Math.min(measuredPopupHeight, maxHeight) : measuredPopupHeight
@@ -470,9 +484,10 @@ export function JapaneseTextareaIme({
     void hint
     void converting
     void conversion
+    void conversionError
     void value
     place()
-  }, [open, hint, converting, conversion, value, place])
+  }, [open, hint, converting, conversion, conversionError, value, place])
 
   const hasPopup = Boolean(open && popup)
   const popupMaxWidth = popup?.maxWidth
@@ -603,10 +618,14 @@ export function JapaneseTextareaIme({
           className="ime-hint"
           style={{ left: popup.left, top: popup.top, maxWidth: popup.maxWidth }}
           // Keeps the focus in the text, so the conversion opens where the visitor is typing.
+          onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={startConversion}
         >
-          <kbd>↓</kbd>{t('reader.ime.hintBetween')}<kbd>{t('reader.ime.spaceKey')}</kbd>{t('reader.ime.hintSuffix')}
+          <span className="sm:hidden">{t('reader.ime.hint.narrow')}</span>
+          <span className="hidden sm:inline-flex sm:items-center sm:gap-1">
+            <kbd>↓</kbd>{t('reader.ime.hintBetween')}<kbd>{t('reader.ime.spaceKey')}</kbd>{t('reader.ime.hintSuffix')}
+          </span>
         </button>,
         document.body,
       )}
@@ -618,10 +637,41 @@ export function JapaneseTextareaIme({
           className="ime-candidates"
           style={{ left: popup.left, top: popup.top, maxWidth: popup.maxWidth, maxHeight: popup.maxHeight }}
           // Clicks in the list must not take the focus from the text.
+          onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
         >
           {!phrase ? (
-            <p className="px-2 py-1 text-sm text-muted-foreground">{t('reader.ime.converting')}</p>
+            conversionError ? (
+              <div className="flex flex-col gap-2 p-2">
+                <p className="text-xs leading-snug text-destructive-soft-foreground">
+                  {t('reader.ime.conversionFailed')}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={startConversion}
+                    className="inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-lg border border-destructive bg-destructive-soft px-3 text-xs font-semibold text-destructive-soft-foreground transition hover:bg-destructive/15 sm:min-h-8 sm:min-w-0 sm:px-2.5"
+                  >
+                    {t('reader.ime.retry')}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={dismissError}
+                    className="inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition hover:bg-secondary sm:min-h-8 sm:min-w-0 sm:px-2.5"
+                  >
+                    {t('reader.ime.dismiss')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="px-2 py-1 text-sm text-muted-foreground">{t('reader.ime.converting')}</p>
+            )
           ) : (
             <>
               <div id="ime-candidates" role="listbox" aria-label={t('reader.ime.conversions')}>
@@ -643,26 +693,26 @@ export function JapaneseTextareaIme({
                   )
                 })}
               </div>
-              <div className="mt-1 flex shrink-0 items-center justify-between gap-2 border-t border-border px-1 pt-1 text-xs text-muted-foreground">
+              <div className="mt-1 flex shrink-0 items-center justify-between gap-2 border-t border-border px-2 pt-2 text-xs text-muted-foreground sm:px-1 sm:pt-1">
                 <span>{phrase.chosen + 1}/{phrase.candidates.length}</span>
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-2 sm:gap-1">
                   <button
                     type="button"
                     tabIndex={-1}
                     aria-label={t('reader.ime.previous')}
                     onClick={() => step(-1)}
-                    className="inline-flex size-6 items-center justify-center rounded hover:bg-secondary"
+                    className="inline-flex size-11 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-secondary sm:size-6 sm:rounded sm:border-0 sm:bg-transparent sm:text-inherit"
                   >
-                    <ChevronUp aria-hidden="true" className="size-3.5" />
+                    <ChevronUp aria-hidden="true" className="size-4 sm:size-3.5" />
                   </button>
                   <button
                     type="button"
                     tabIndex={-1}
                     aria-label={t('reader.ime.next')}
                     onClick={() => step(1)}
-                    className="inline-flex size-6 items-center justify-center rounded hover:bg-secondary"
+                    className="inline-flex size-11 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-secondary sm:size-6 sm:rounded sm:border-0 sm:bg-transparent sm:text-inherit"
                   >
-                    <ChevronDown aria-hidden="true" className="size-3.5" />
+                    <ChevronDown aria-hidden="true" className="size-4 sm:size-3.5" />
                   </button>
                 </span>
               </div>

@@ -379,7 +379,7 @@ describe("ReaderApp SSR and hydration", () => {
 
       // 2. Toggle furigana display option -> writes reader-display immediately.
       const furiganaButton = Array.from(container.querySelectorAll("button")).find((b) =>
-        b.textContent?.includes("ふりがな"),
+        b.textContent?.includes("Furigana"),
       )
       expect(furiganaButton).toBeDefined()
       await act(async () => {

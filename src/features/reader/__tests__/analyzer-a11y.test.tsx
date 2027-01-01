@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { JapaneseTextarea, setJapaneseTextareaImeLoaderForTests } from '../components/JapaneseTextarea'
 import { LanguagePicker, type LanguageChoice } from '../components/LanguagePicker'
-import { DisplayControls, type DisplayOptions } from '../components/SentenceView'
+import { DisplayControls, TranscriptionRows, type DisplayOptions } from '../components/SentenceView'
 import { LYRICS_ROW_BATCH_SIZE, LyricsView } from '../components/LyricsView'
 import { ActiveKanji, KanjiChips, SegmentCard } from '../components/WordCard'
 import type { Segment } from '../lib/analyze'
@@ -2228,33 +2228,81 @@ describe('LanguagePicker accessibility and focus', () => {
 })
 
 describe('DisplayControls accessible names', () => {
-  it('aligns furigana and romaji toggle chip accessible names with their visible text', () => {
+  it('renders localized Furigana and Romaji toggle chips with matching accessible names in English', () => {
     render(<DisplayControlsHarness />)
 
-    const furiganaChip = screen.getByRole('button', { name: 'ふりがな (Furigana)' })
-    expect(furiganaChip).toHaveTextContent('ふりがな')
-    expect(furiganaChip).toHaveAttribute('title', 'Furigana')
+    const furiganaChip = screen.getByRole('button', { name: 'Furigana' })
+    expect(furiganaChip).toHaveTextContent('Furigana')
+    expect(furiganaChip).not.toHaveAttribute('aria-label')
+    expect(furiganaChip.querySelector('[lang="ja"]')).toBeNull()
+    expect(furiganaChip.querySelector('.font-hand')).toBeNull()
 
     const romajiChip = screen.getByRole('button', { name: 'Romaji' })
     expect(romajiChip).toHaveTextContent('Romaji')
     expect(romajiChip).not.toHaveAttribute('aria-label')
   })
 
-  it('omits duplicate furigana suffix and localizes romaji chip and lyrics summary in Japanese', async () => {
+  it('renders localized Furigana, Romaji, transcription labels, and lyrics summary in Spanish', async () => {
+    renderView(
+      <I18nProvider initialLang="es">
+        <LiveAnnouncerProvider>
+          <div>
+            <DisplayControlsHarness />
+            <TranscriptionRows hiragana="みず" romaji="mizu" />
+            <LyricsView
+              text="水"
+              lines={[{ text: '水', segments: [] }]}
+              options={{ furigana: true, romaji: true }}
+              onOptions={() => {}}
+              language={{ languages: [], choice: { mode: 'auto' }, onChoice: () => {} }}
+              onSelect={() => {}}
+              onKanji={() => {}}
+            />
+          </div>
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    const furiganaButtons = await screen.findAllByRole('button', { name: 'Furigana' })
+    expect(furiganaButtons.length).toBeGreaterThanOrEqual(1)
+    for (const button of furiganaButtons) {
+      expect(button).toHaveTextContent('Furigana')
+      expect(button).not.toHaveAttribute('aria-label')
+      expect(button.querySelector('[lang="ja"]')).toBeNull()
+    }
+
+    const romajiButtons = screen.getAllByRole('button', { name: 'Romaji' })
+    expect(romajiButtons.length).toBeGreaterThanOrEqual(1)
+
+    expect(screen.getByText('Hiragana')).toBeInTheDocument()
+    expect(screen.getByText('Katakana')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copiar hiragana' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copiar katakana' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copiar romaji' })).toBeInTheDocument()
+
+    const summary = screen.getByText((_content, element) => element?.tagName === 'SUMMARY' && element.textContent === 'Kana / Romaji')
+    expect(summary).toBeInTheDocument()
+    expect(summary.querySelector('[lang="ja"]')).toBeNull()
+  })
+
+  it('renders Japanese script labels, lang="ja" furigana styling, and localized lyrics summary in Japanese', async () => {
     renderView(
       <I18nProvider initialLang="ja">
-        <div>
-          <DisplayControlsHarness />
-          <LyricsView
-            text="水"
-            lines={[{ text: '水', segments: [] }]}
-            options={{ furigana: true, romaji: true }}
-            onOptions={() => {}}
-            language={{ languages: [], choice: { mode: 'auto' }, onChoice: () => {} }}
-            onSelect={() => {}}
-            onKanji={() => {}}
-          />
-        </div>
+        <LiveAnnouncerProvider>
+          <div>
+            <DisplayControlsHarness />
+            <TranscriptionRows hiragana="みず" romaji="mizu" />
+            <LyricsView
+              text="水"
+              lines={[{ text: '水', segments: [] }]}
+              options={{ furigana: true, romaji: true }}
+              onOptions={() => {}}
+              language={{ languages: [], choice: { mode: 'auto' }, onChoice: () => {} }}
+              onSelect={() => {}}
+              onKanji={() => {}}
+            />
+          </div>
+        </LiveAnnouncerProvider>
       </I18nProvider>,
     )
 
@@ -2264,11 +2312,45 @@ describe('DisplayControls accessible names', () => {
     const furiganaButtons = screen.getAllByRole('button', { name: 'ふりがな' })
     expect(furiganaButtons.length).toBeGreaterThanOrEqual(1)
     for (const button of furiganaButtons) {
-      expect(button).toHaveAttribute('aria-label', 'ふりがな')
-      expect(button.getAttribute('aria-label')).not.toContain('ふりがな (ふりがな)')
+      expect(button).not.toHaveAttribute('aria-label')
+      const span = button.querySelector('span')
+      expect(span).toHaveAttribute('lang', 'ja')
+      expect(span).toHaveClass('font-hand')
     }
 
+    expect(screen.getByText('ひらがな')).toBeInTheDocument()
+    expect(screen.getByText('カタカナ')).toBeInTheDocument()
+    expect(screen.getByText((_content, element) => element?.tagName === 'SPAN' && element.textContent === 'ローマ字')).toBeInTheDocument()
+
     expect(screen.getByText((_content, element) => element?.tagName === 'SUMMARY' && element.textContent === 'かな / ローマ字')).toBeInTheDocument()
+  })
+
+  it('renders visible English script labels in TranscriptionRows and LyricsView disclosure', () => {
+    render(
+      <div>
+        <TranscriptionRows hiragana="みず" romaji="mizu" />
+        <LyricsView
+          text="水"
+          lines={[{ text: '水', segments: [] }]}
+          options={{ furigana: true, romaji: true }}
+          onOptions={() => {}}
+          language={{ languages: [], choice: { mode: 'auto' }, onChoice: () => {} }}
+          onSelect={() => {}}
+          onKanji={() => {}}
+        />
+      </div>,
+    )
+
+    expect(screen.getByText('Hiragana')).toBeInTheDocument()
+    expect(screen.getByText('Katakana')).toBeInTheDocument()
+    expect(screen.getByText((_content, element) => element?.tagName === 'SPAN' && element.textContent === 'Romaji')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy hiragana' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy katakana' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy romaji' })).toBeInTheDocument()
+
+    const summary = screen.getByText((_content, element) => element?.tagName === 'SUMMARY' && element.textContent === 'Kana / Romaji')
+    expect(summary).toBeInTheDocument()
+    expect(summary.querySelector('[lang="ja"]')).toBeNull()
   })
 })
 
@@ -2413,6 +2495,7 @@ describe('LyricsView live-region announcements', () => {
     )
 
     const showMoreButton = screen.getByRole('button', { name: 'Show more lines (5 remaining)' })
+    expect(showMoreButton).toHaveClass('min-h-11')
     fireEvent.click(showMoreButton)
 
     await waitFor(() => {
