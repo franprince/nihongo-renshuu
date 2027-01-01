@@ -3,17 +3,23 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { IpadicFeatures } from 'kuromoji'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { LiveAnnouncerProvider } from '@/components/ui/live-region'
 import { I18nProvider } from '@/lib/i18n'
 import { JapaneseTextarea } from '../components/JapaneseTextarea'
 import * as dictionary from '../lib/dictionary'
 import * as languages from '../lib/languages'
+import * as tokenizer from '../lib/tokenizer'
 import { resetTokenizerForTests } from '../lib/tokenizer'
 import * as translate from '../lib/translate'
 import ReaderApp from '../reader-app'
 import { vi } from './vi'
 
 function I18nWrapper({ children }: { children: ReactNode }) {
-  return <I18nProvider initialLang="en">{children}</I18nProvider>
+  return (
+    <LiveAnnouncerProvider>
+      <I18nProvider initialLang="en">{children}</I18nProvider>
+    </LiveAnnouncerProvider>
+  )
 }
 
 function makeToken(
@@ -1114,6 +1120,176 @@ describe('JapaneseTextarea scroll coalescing, syncScroll, and memoization', () =
       })
       expect(document.querySelector('.ime-hint')).toBeNull()
     } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+    }
+  })
+
+  it('shows inline error with Retry and Dismiss, announces failure, preserves kana and focus, and recovers on Retry', async () => {
+    const user = userEvent.setup()
+    let shouldFail = true
+    const convertSpy = vi.spyOn(tokenizer, 'convertKana').mockImplementation((kana: string) => {
+      if (shouldFail) return Promise.reject(new Error('Dictionary fetch failed'))
+      return Promise.resolve([{ reading: kana, candidates: ['図書館', 'としょかん'] }])
+    })
+
+    try {
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' }) as HTMLTextAreaElement
+
+      await user.click(textarea)
+      await user.type(textarea, 'toshokan')
+      expect(textarea.value).toBe('としょかn')
+
+      // Trigger conversion while convertKana rejects
+      await user.keyboard(' ')
+
+      const retryButton = await screen.findByRole('button', { name: 'Retry' })
+      const dismissButton = screen.getByRole('button', { name: 'Dismiss' })
+      expect(retryButton.closest('.ime-candidates')).not.toBeNull()
+      expect(dismissButton.closest('.ime-candidates')).not.toBeNull()
+      expect(screen.getAllByText('Could not load kanji conversions.').length).toBeGreaterThanOrEqual(1)
+
+      // Composed kana and composition overlay stay intact
+      expect(textarea.value).toBe('としょかん')
+      expect(document.querySelector('.ime-overlay [data-ime="compose"]')?.textContent).toBe('としょかん')
+
+      // Assistive technology announcement is emitted in the live region
+      const alerts = Array.from(document.querySelectorAll('[data-live-announcer] [role="alert"]'))
+      expect(alerts.some((el) => el.textContent?.includes('Could not load kanji conversions.'))).toBe(true)
+
+      // Pointer and mouse down on Retry and Dismiss call preventDefault so textarea stays focused
+      for (const btn of [retryButton, dismissButton]) {
+        const md = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+        btn.dispatchEvent(md)
+        expect(md.defaultPrevented).toBe(true)
+
+        const pd = new Event('pointerdown', { bubbles: true, cancelable: true })
+        btn.dispatchEvent(pd)
+        expect(pd.defaultPrevented).toBe(true)
+      }
+      expect(document.activeElement === textarea).toBe(true)
+
+      // Retry succeeds for the same kana range and opens candidates
+      shouldFail = false
+      await user.click(retryButton)
+
+      const listbox = await screen.findByRole('listbox', { name: 'Conversions' })
+      expect(listbox).toBeInTheDocument()
+      expect(convertSpy).toHaveBeenCalledTimes(2)
+      expect(convertSpy).toHaveBeenNthCalledWith(1, 'としょかん')
+      expect(convertSpy).toHaveBeenNthCalledWith(2, 'としょかん')
+      expect(textarea.value).toBe('図書館')
+    } finally {
+      convertSpy.mockRestore()
+    }
+  })
+
+  it('clears inline conversion error on Dismiss, typing new characters, or turning IME off without deleting typed kana', async () => {
+    const user = userEvent.setup()
+    const convertSpy = vi
+      .spyOn(tokenizer, 'convertKana')
+      .mockImplementation(() => Promise.reject(new Error('Offline')))
+
+    try {
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' }) as HTMLTextAreaElement
+
+      await user.click(textarea)
+      await user.type(textarea, 'neko')
+      expect(textarea.value).toBe('ねこ')
+
+      // 1. Dismiss clears error panel without deleting kana and restores .ime-hint
+      await user.keyboard(' ')
+      const dismissButton = await screen.findByRole('button', { name: 'Dismiss' })
+      await user.click(dismissButton)
+
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(textarea.value).toBe('ねこ')
+      expect(document.querySelector('.ime-hint')).not.toBeNull()
+
+      // 2. Typing new characters clears the error without deleting typed kana
+      await user.keyboard(' ')
+      await screen.findByRole('button', { name: 'Retry' })
+      await user.type(textarea, 'wo')
+
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(textarea.value).toBe('ねこを')
+
+      // 3. Turning IME off clears the error and preserves text
+      await user.keyboard(' ')
+      await screen.findByRole('button', { name: 'Retry' })
+      await user.click(screen.getByRole('button', { name: 'Toggle IME' }))
+
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(textarea.value).toBe('ねこを')
+    } finally {
+      convertSpy.mockRestore()
+    }
+  })
+
+  it('clamps the widened 264px mobile popup and inline error panel inside visualViewport margins', async () => {
+    const user = userEvent.setup()
+    const raf = createManualRaf()
+    const originalVisualViewport = window.visualViewport
+    const originalInnerWidth = window.innerWidth
+    const { vv } = createMockVisualViewport({ width: 390, height: 320 })
+    const convertSpy = vi
+      .spyOn(tokenizer, 'convertKana')
+      .mockImplementation(() => Promise.reject(new Error('Timeout')))
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      const caretRect = makeRect(240, 120)
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+        if (this.hasAttribute('data-ime')) return [caretRect] as unknown as DOMRectList
+        return [] as unknown as DOMRectList
+      })
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.classList.contains('ime-candidates')) {
+          const naturalWidth = 264
+          const appliedMaxWidth = Number.parseFloat((this as HTMLElement).style.maxWidth)
+          const renderedWidth =
+            Number.isFinite(appliedMaxWidth) && appliedMaxWidth > 0
+              ? Math.min(naturalWidth, appliedMaxWidth)
+              : naturalWidth
+          return makeRect(0, 140, renderedWidth, 140)
+        }
+        if (this.classList.contains('ime-hint')) return makeRect(0, 44, 132, 44)
+        if (this.tagName === 'TEXTAREA') return makeRect(0, 300, 360, 280)
+        return makeRect(0, 0, 0, 0)
+      })
+
+      render(<TextareaHarness />, { wrapper: I18nWrapper })
+      const textarea = screen.getByRole('combobox', { name: 'IME input' })
+
+      await user.click(textarea)
+      await user.type(textarea, 'hana')
+      await user.keyboard(' ')
+
+      const retryButton = await screen.findByRole('button', { name: 'Retry' })
+      const popup = retryButton.closest('.ime-candidates') as HTMLDivElement | null
+      expect(popup).not.toBeNull()
+      // 390 - 264 - 8 = 118px so right edge is 382 <= 390 - 8
+      expect(popup?.style.left).toBe('118px')
+      expect(popup?.style.maxWidth).toBe('374px')
+
+      // Narrow visualViewport to 240px: 264px popup shrinks to 224px and stays within [8, 232]
+      vv.width = 240
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+        raf.flushAll()
+      })
+      expect(popup?.style.maxWidth).toBe('224px')
+      const clampedLeft = Number.parseFloat(popup!.style.left)
+      const clampedWidth = popup!.getBoundingClientRect().width
+      expect(clampedWidth).toBe(224)
+      expect(clampedLeft).toBeGreaterThanOrEqual(8)
+      expect(clampedLeft + clampedWidth).toBeLessThanOrEqual(240 - 8)
+    } finally {
+      convertSpy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
     }
   })
