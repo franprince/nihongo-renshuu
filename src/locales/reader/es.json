@@ -77,6 +77,7 @@
   "reader.kanji.onyomi": "On'yomi",
   "reader.kanji.kunyomi": "Kun'yomi",
   "reader.kanji.wordsWith": "Palabras con {char}",
+  "reader.kanji.unavailable": "No hay detalles disponibles para este carácter.",
   "reader.language.groupLabel": "Idioma de traducción",
   "reader.language.english": "Inglés",
   "reader.language.other": "Otro idioma",
@@ -131,5 +132,9 @@
   "reader.englishEmpty.tryExample": "Probar ejemplo en inglés",
   "reader.englishEmpty.lockedTitle": "El modo Inglés está activo",
   "reader.englishEmpty.lockedDescription": "El modo Inglés solo busca significados en inglés (JMdict). Cambia al modo Automático para analizar este texto sin perder lo que escribiste.",
-  "reader.englishEmpty.switchToAuto": "Cambiar a Automático"
+  "reader.englishEmpty.switchToAuto": "Cambiar a Automático",
+  "reader.modeMismatch.japaneseTitle": "El modo Japonés está activo",
+  "reader.modeMismatch.japaneseDescription": "El modo Japonés espera texto en japonés (kana o kanji). Cambia al modo Automático para analizar este texto sin perder lo que escribiste.",
+  "reader.modeMismatch.romajiTitle": "El modo Romaji está activo",
+  "reader.modeMismatch.romajiDescription": "El modo Romaji convierte sílabas latinas a kana. Cambia al modo Automático para analizar este texto sin perder lo que escribiste."
 }

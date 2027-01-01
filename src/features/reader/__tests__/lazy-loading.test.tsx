@@ -1387,6 +1387,224 @@ describe('split loadKanji and ?kanji= deep-link fast path', () => {
     })
   })
 
+  it('does not resurrect cleared results or kanji when typing a new character after Clear', async () => {
+    stubWideViewport()
+    setUrl('http://localhost/analyzer?q=%E7%8C%AB')
+    mockLanguages()
+    spyOn(tokenizer, 'warmUp').mockResolvedValue(undefined)
+    spyOn(tokenizer, 'tokenize').mockImplementation(async (input: string) => {
+      if (input.includes('猫')) {
+        return [
+          {
+            word_id: 1,
+            word_type: 'KNOWN',
+            word_position: 1,
+            surface_form: '猫',
+            pos: '名詞',
+            pos_detail_1: '一般',
+            pos_detail_2: '*',
+            pos_detail_3: '*',
+            conjugated_type: '*',
+            conjugated_form: '*',
+            basic_form: '猫',
+            reading: 'ネコ',
+            pronunciation: 'ネコ',
+          },
+        ]
+      }
+      return [
+        {
+          word_id: 2,
+          word_type: 'KNOWN',
+          word_position: 1,
+          surface_form: 'すし',
+          pos: '名詞',
+          pos_detail_1: '一般',
+          pos_detail_2: '*',
+          pos_detail_3: '*',
+          conjugated_type: '*',
+          conjugated_form: '*',
+          basic_form: 'すし',
+          reading: 'スシ',
+          pronunciation: 'スシ',
+        },
+      ]
+    })
+
+    const kanjiWithCat = [
+      ...sampleKanji,
+      ['猫', ['cat'], ['ビョウ'], ['ねこ'], 11, null, 'N3'],
+    ]
+    const wordsWithCatAndSushi = [
+      ...sampleWords,
+      [['猫'], ['ねこ'], [[['noun'], ['cat'], []]], 1, 'N5'],
+      [['すし'], ['すし'], [[['noun'], ['sushi'], []]], 1, 'N5'],
+    ]
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('kanji.json')) return Promise.resolve(Response.json(kanjiWithCat))
+      if (url.endsWith('meta.json')) return Promise.resolve(Response.json(sampleMeta))
+      if (url.endsWith('words-common.json')) return Promise.resolve(Response.json(wordsWithCatAndSushi))
+      if (url.includes('/strokes/')) return Promise.resolve(Response.json({}))
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    }))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]')?.textContent?.includes('cat')).toBe(true)
+      expect(screen.getAllByText('cat').length).toBeGreaterThan(0)
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    })
+    await waitFor(() => {
+      expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+      expect(screen.queryByText('cat') === null).toBe(true)
+    })
+
+    // Typing a new character starts the 280ms debounce; cleared results must stay hidden and loading card must appear.
+    const textarea = screen.getByRole('textbox')
+    await act(async () => {
+      fireEvent.change(textarea, { target: { value: 'す' } })
+    })
+    expect(screen.queryByText('cat') === null).toBe(true)
+    expect(container.querySelector('aside[aria-label="Kanji"]') === null).toBe(true)
+    expect(container.querySelector('section[aria-busy="true"]') !== null).toBe(true)
+
+    await waitFor(() => {
+      expect(screen.getAllByText('sushi').length).toBeGreaterThan(0)
+      expect(screen.queryByText('cat') === null).toBe(true)
+    })
+  })
+
+  it('clears stale English results and shows AnalysisLoadingCard when switching to matching Romaji or Japanese while warmUp is pending', async () => {
+    setUrl('http://localhost/analyzer?q=sushi&m=english')
+    mockLanguages()
+    spyOn(dictionary, 'loadCore').mockResolvedValue(sampleMeta)
+    spyOn(dictionary, 'loadRest').mockResolvedValue(0)
+    spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([
+      {
+        id: 1,
+        kanji: ['寿司'],
+        kana: ['すし'],
+        senses: [{ pos: ['noun'], glosses: ['vinegared rice dish'], notes: [] }],
+        common: true,
+        jlpt: 'N5',
+      },
+    ])
+
+    let resolveWarmUp!: () => void
+    const warmUpSpy = spyOn(tokenizer, 'warmUp').mockImplementation(
+      () => new Promise<undefined>((resolve) => { resolveWarmUp = () => resolve(undefined) }),
+    )
+    spyOn(tokenizer, 'tokenize').mockResolvedValue([
+      {
+        word_id: 1,
+        word_type: 'KNOWN',
+        word_position: 1,
+        surface_form: 'すし',
+        pos: '名詞',
+        pos_detail_1: '一般',
+        pos_detail_2: '*',
+        pos_detail_3: '*',
+        conjugated_type: '*',
+        conjugated_form: '*',
+        basic_form: 'すし',
+        reading: 'スシ',
+        pronunciation: 'スシ',
+      },
+    ])
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('vinegared rice dish')).toBeInTheDocument()
+    })
+    expect(warmUpSpy).not.toHaveBeenCalled()
+
+    // Switch to Romaji while Kuromoji warmUp is still pending: stale English card clears and skeleton renders.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'Romaji' }))
+    })
+    await waitFor(() => {
+      expect(warmUpSpy).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
+      expect(container.querySelector('section[aria-busy="true"]')?.textContent).toContain('Loading the dictionary')
+    })
+
+    // Switching to Japanese with Japanese script while warmUp is still pending keeps stale English hidden and skeleton visible.
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Text to read'), { target: { value: 'すし' } })
+      fireEvent.click(screen.getByRole('radio', { name: 'Japanese' }))
+    })
+    expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
+    expect(container.querySelector('section[aria-busy="true"]')?.textContent).toContain('Loading the dictionary')
+
+    await act(async () => {
+      resolveWarmUp()
+    })
+    await waitFor(() => {
+      expect(container.querySelector('section[aria-busy="true"]') === null).toBe(true)
+      expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
+    })
+  })
+
+  it('keeps stale English results hidden when warmUp fails after an English lookup', async () => {
+    setUrl('http://localhost/analyzer?q=sushi&m=english')
+    mockLanguages()
+    spyOn(dictionary, 'loadCore').mockResolvedValue(sampleMeta)
+    spyOn(dictionary, 'loadRest').mockResolvedValue(0)
+    spyOn(dictionary, 'searchEnglishAsync').mockResolvedValue([
+      {
+        id: 1,
+        kanji: ['寿司'],
+        kana: ['すし'],
+        senses: [{ pos: ['noun'], glosses: ['vinegared rice dish'], notes: [] }],
+        common: true,
+        jlpt: 'N5',
+      },
+    ])
+    spyOn(tokenizer, 'warmUp').mockImplementation(() => Promise.reject(new Error('warmUp failed')))
+
+    const { container } = render(
+      <I18nProvider initialLang="en">
+        <LiveAnnouncerProvider>
+          <ReaderApp title="Text Analyzer" />
+        </LiveAnnouncerProvider>
+      </I18nProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('vinegared rice dish')).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'Romaji' }))
+    })
+
+    await waitFor(() => {
+      expect(screen.getAllByText('The text analyzer could not be started. Please try again.').length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    })
+    expect(container.querySelector('section[aria-busy="true"]') === null).toBe(true)
+    expect(screen.queryByText('vinegared rice dish') === null).toBe(true)
+  })
+
   it('preserves ?q=&kanji= deep-linked kanji after analysis completes and clears it on mode switch with active text', async () => {
     stubWideViewport()
     setUrl('http://localhost/analyzer?q=%E6%9C%AC%E3%81%A8%E6%97%A5&kanji=%E6%97%A5')

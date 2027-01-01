@@ -395,34 +395,42 @@ test.describe('Text Analyzer', () => {
         await textarea.pressSequentially('neko')
         await expect(textarea).toHaveValue('ねこ')
 
-        // Switch to English mode -> Kana IME turns off, hint hides, text stays intact, Latin typing is unconverted.
+        // Switch to English mode -> Kana IME suspends, hint hides, saved preference stays true, text stays intact, Latin typing is unconverted.
         await englishRadio.click()
         await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
         await expect(imeHint).toHaveCount(0)
+        expect(await page.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
         await expect(textarea).toHaveValue('ねこ')
         await textarea.click()
         await textarea.pressSequentially(' cat')
         await expect(textarea).toHaveValue('ねこ cat')
 
-        // Reload keeps Kana IME off because switching to English persisted the off state.
-        await page.reload()
-        await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
-        await expect(imeHint).toHaveCount(0)
+        // Reloading /analyzer restores Kana IME because switching to English did not overwrite the saved preference.
+        await page.goto('/analyzer')
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+        await expect(imeHint).toBeVisible()
 
-        // Clicking Kana IME in English mode re-enables it and switches back to Auto.
+        // Clicking Kana IME while suspended in English mode re-activates it and switches back to Auto.
         await englishRadio.click()
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
         await imeButton.click()
         await expect(imeButton).toHaveAttribute('aria-pressed', 'true')
         await expect(autoRadio).toHaveAttribute('aria-checked', 'true')
 
-        // Switching to Romaji turns Kana IME off and leaves Latin typing unconverted.
+        // Switching to Romaji suspends Kana IME and leaves Latin typing unconverted while preserving saved preference.
         await romajiRadio.click()
         await expect(imeButton).toHaveAttribute('aria-pressed', 'false')
         await expect(imeHint).toHaveCount(0)
+        expect(await page.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
         await textarea.fill('')
         await textarea.click()
         await textarea.pressSequentially('watashi')
         await expect(textarea).toHaveValue('watashi')
+
+        // Returning to Auto restores Kana IME automatically.
+        await autoRadio.click()
+        await expect(imeButton).toHaveAttribute('aria-pressed', 'true')
+        await expect(imeHint).toBeVisible()
 
         // Direct English URL with saved reader-ime=true loads with Kana IME off, 0 storage writes, and 0 Kuromoji dict fetches.
         const dictRequests: string[] = []
@@ -437,6 +445,35 @@ test.describe('Text Analyzer', () => {
         await expect(page.locator('#main-content').getByText(/remember/i).first()).toBeVisible({ timeout: 30_000 })
         expect(await page.evaluate(() => localStorage.getItem('reader-ime'))).toBe('true')
         expect(dictRequests).toEqual([])
+    })
+
+    test('filters non-dictionary kanji chips and opens kanji inspector for dictionary kanji', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(`/analyzer?q=${encodeURIComponent('人々、一ヶ月、嘘')}`)
+
+        const main = page.locator('#main-content')
+        const chipFor = (char: string) => main.locator(`button[title="Show ${char} in the kanji panel"]`)
+
+        await expect(chipFor('人').first()).toBeVisible({ timeout: 30_000 })
+        await expect(chipFor('一').first()).toBeVisible()
+        await expect(chipFor('月').first()).toBeVisible()
+
+        // Non-dictionary iteration/counter marks and non-Joyo kanji do not render clickable dead-end chips.
+        await expect(chipFor('々')).toHaveCount(0)
+        await expect(chipFor('ヶ')).toHaveCount(0)
+        await expect(chipFor('嘘')).toHaveCount(0)
+
+        // Word breakdown for 嘘 still renders its entry text even without kanji chips.
+        await expect(main.getByText('嘘').first()).toBeVisible()
+
+        // Clicking a valid dictionary kanji chip opens the inspector with details and save action.
+        await chipFor('人').first().click()
+        const inspector = page.locator('aside[aria-label="Kanji"]')
+        await expect(inspector).toBeVisible()
+        await expect(inspector.getByRole('img', { name: /stroke order/i })).toBeVisible()
+        await expect(inspector.getByText('JLPT N5')).toBeVisible()
+        await expect(inspector.getByRole('button', { name: /save to review/i })).toBeVisible()
+        await expect(inspector.getByText('Details are not available for this character.')).toHaveCount(0)
     })
 
     test('opens default language options on focus, shows empty state, and stays inside 320px and 390px viewports in Sentence and Lyrics views', async ({ page }) => {

@@ -58,19 +58,28 @@ describe('reader language attributes', () => {
       ],
     }
 
-    const { container } = render(
-      <div>
-        <SegmentCard segment={segment} onKanji={() => {}} />
-        <KanjiChips text="水" onKanji={() => {}} />
-      </div>,
+    const kanjiSpy = spyOn(dictionary, 'getKanji').mockImplementation((char) =>
+      char === '水'
+        ? { char: '水', meanings: [], onyomi: ['スイ'], kunyomi: ['みず'], strokeCount: 4, grade: 1, jlpt: 'N5' }
+        : undefined,
     )
+    try {
+      const { container } = render(
+        <div>
+          <SegmentCard segment={segment} onKanji={() => {}} />
+          <KanjiChips text="水" onKanji={() => {}} />
+        </div>,
+      )
 
-    expect(screen.getByText('詠む')).toHaveAttribute('lang', 'ja')
-    expect(screen.getByText('読ん')).toHaveAttribute('lang', 'ja')
-    expect(screen.getByText('で')).toHaveAttribute('lang', 'ja')
-    expect(screen.getByTitle('Dictionary form')).toHaveAttribute('lang', 'ja')
-    expect(screen.getByRole('button', { name: '水' }).querySelector('span')).toHaveAttribute('lang', 'ja')
-    expect(container.querySelector('div[lang="ja"] ruby')).not.toBeNull()
+      expect(screen.getByText('詠む')).toHaveAttribute('lang', 'ja')
+      expect(screen.getByText('読ん')).toHaveAttribute('lang', 'ja')
+      expect(screen.getByText('で')).toHaveAttribute('lang', 'ja')
+      expect(screen.getByTitle('Dictionary form')).toHaveAttribute('lang', 'ja')
+      expect(screen.getByRole('button', { name: '水' }).querySelector('span')).toHaveAttribute('lang', 'ja')
+      expect(container.querySelector('div[lang="ja"] ruby')).not.toBeNull()
+    } finally {
+      kanjiSpy.mockRestore()
+    }
   })
 
   it('tags fallback kanji glyph with lang="ja" in KanjiDetails', () => {

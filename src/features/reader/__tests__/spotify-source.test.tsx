@@ -61,11 +61,296 @@ describe('SpotifySource', () => {
     expect(onRequestLyrics).toHaveBeenCalledTimes(1)
   })
 
-  it('disables the button while the lyrics load', () => {
-    render(withI18n(<SpotifySource state={song({ status: 'loading' })} onRequestLyrics={() => {}} />))
+  it('marks the button aria-disabled and suppresses clicks while the lyrics load', async () => {
+    const user = userEvent.setup()
+    const onRequestLyrics = vi.fn()
+    render(withI18n(<SpotifySource state={song({ status: 'loading' })} onRequestLyrics={onRequestLyrics} />))
     const button = screen.getByRole('button', { name: 'Loading lyrics…' })
-    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).not.toBeDisabled()
     expect(button).not.toHaveAttribute('aria-label')
+    await user.click(button)
+    expect(onRequestLyrics).not.toHaveBeenCalled()
+  })
+
+  it('keeps focus on Load lyrics while loading and hands focus to Show song lyrics when resolved', async () => {
+    function LyricsFocusHarness() {
+      const [lyrics, setLyrics] = useState<LyricsState | undefined>(undefined)
+      const [activeText, setActiveText] = useState('花鬘')
+      return (
+        <main id="main-content" tabIndex={-1}>
+          <button type="button" onClick={() => setLyrics({ status: 'done', text: '手放した 花びらが' })}>
+            Resolve lyrics
+          </button>
+          <SpotifySource
+            state={song(lyrics)}
+            activeText={activeText}
+            onSelectText={setActiveText}
+            onRequestLyrics={() => setLyrics({ status: 'loading' })}
+            onDismiss={() => {}}
+          />
+        </main>
+      )
+    }
+
+    render(withI18n(<LyricsFocusHarness />))
+    const loadButton = screen.getByRole('button', { name: 'Load lyrics' })
+    loadButton.focus()
+    fireEvent.click(loadButton)
+
+    const loadingButton = screen.getByRole('button', { name: 'Loading lyrics…' })
+    expect(loadingButton).toHaveAttribute('aria-disabled', 'true')
+    expect(document.activeElement === loadingButton).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve lyrics' }))
+    // Keep focus lost (simulate async response while focus remained on the unmounting button)
+    loadingButton.blur()
+    await waitFor(() => {
+      expect(document.activeElement === screen.getByRole('button', { name: 'Show song lyrics' })).toBe(true)
+    })
+  })
+
+  it('hands focus to Open in Spotify when lyrics settle as missing and does not steal focus if user tabbed away', async () => {
+    const externalButton = document.createElement('button')
+    externalButton.type = 'button'
+    externalButton.textContent = 'External control'
+    document.body.appendChild(externalButton)
+
+    try {
+      const { rerender } = render(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song()} onRequestLyrics={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadButton = screen.getByRole('button', { name: 'Load lyrics' })
+      loadButton.focus()
+      fireEvent.click(loadButton)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song({ status: 'loading' })} onRequestLyrics={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      await waitFor(() => {
+        expect(document.activeElement === screen.getByRole('link', { name: 'Open in Spotify' })).toBe(true)
+      })
+
+      // Now verify non-stealing when focus moves elsewhere before lyrics settle.
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song()} onRequestLyrics={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+      const loadAgain = screen.getByRole('button', { name: 'Load lyrics' })
+      loadAgain.focus()
+      fireEvent.click(loadAgain)
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song({ status: 'loading' })} onRequestLyrics={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+      externalButton.focus()
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song({ status: 'missing' })} onRequestLyrics={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+      expect(document.activeElement === externalButton).toBe(true)
+    } finally {
+      externalButton.remove()
+    }
+  })
+
+  it('hands focus from metadata error Retry to loading Dismiss or fallback target', async () => {
+    const { rerender } = render(
+      withI18n(
+        <main id="main-content" tabIndex={-1}>
+          <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+        </main>,
+      ),
+    )
+
+    const retryButton = screen.getByRole('button', { name: 'Retry' })
+    retryButton.focus()
+    fireEvent.click(retryButton)
+
+    rerender(
+      withI18n(
+        <main id="main-content" tabIndex={-1}>
+          <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+        </main>,
+      ),
+    )
+
+    await waitFor(() => {
+      expect(document.activeElement === screen.getByRole('button', { name: 'Dismiss' })).toBe(true)
+    })
+
+    // Without onDismiss, falls back to #main-content.
+    rerender(
+      withI18n(
+        <main id="main-content" tabIndex={-1}>
+          <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} />
+        </main>,
+      ),
+    )
+    const retryWithoutDismiss = screen.getByRole('button', { name: 'Retry' })
+    retryWithoutDismiss.focus()
+    fireEvent.click(retryWithoutDismiss)
+    rerender(
+      withI18n(
+        <main id="main-content" tabIndex={-1}>
+          <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} />
+        </main>,
+      ),
+    )
+    await waitFor(() => {
+      expect(document.activeElement === document.getElementById('main-content')).toBe(true)
+    })
+  })
+
+  it('preserves focus on the final Dismiss button after retry finishes loading and respects external focus', async () => {
+    const externalButton = document.createElement('button')
+    externalButton.type = 'button'
+    externalButton.textContent = 'External control'
+    document.body.appendChild(externalButton)
+
+    try {
+      const { rerender } = render(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      // 1. Complete transition: error -> Retry -> loading (temporary Dismiss) -> done (final Dismiss).
+      const retryButton = screen.getByRole('button', { name: 'Retry' })
+      retryButton.focus()
+      fireEvent.click(retryButton)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadingDismiss = screen.getByRole('button', { name: 'Dismiss' })
+      await waitFor(() => {
+        expect(document.activeElement === loadingDismiss).toBe(true)
+      })
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song()} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const finalDismiss = screen.getByRole('button', { name: 'Dismiss' })
+      expect(finalDismiss === loadingDismiss).toBe(false)
+      await waitFor(() => {
+        expect(document.activeElement === finalDismiss).toBe(true)
+      })
+
+      // 2. Retry that fails again: error -> Retry -> loading -> error (final Dismiss keeps focus).
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const retryAgain = screen.getByRole('button', { name: 'Retry' })
+      retryAgain.focus()
+      fireEvent.click(retryAgain)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadingDismissAgain = screen.getByRole('button', { name: 'Dismiss' })
+      await waitFor(() => {
+        expect(document.activeElement === loadingDismissAgain).toBe(true)
+      })
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'error', link, code: 'load_failed' }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const errorDismiss = screen.getByRole('button', { name: 'Dismiss' })
+      expect(errorDismiss === loadingDismissAgain).toBe(false)
+      await waitFor(() => {
+        expect(document.activeElement === errorDismiss).toBe(true)
+      })
+
+      // 3. Respect external focus: if user moves focus away from temporary Dismiss before loading settles, do not steal it.
+      const retryWithExternalFocus = screen.getByRole('button', { name: 'Retry' })
+      retryWithExternalFocus.focus()
+      fireEvent.click(retryWithExternalFocus)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={{ status: 'loading', link }} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      const loadingDismissThird = screen.getByRole('button', { name: 'Dismiss' })
+      await waitFor(() => {
+        expect(document.activeElement === loadingDismissThird).toBe(true)
+      })
+
+      externalButton.focus()
+      expect(document.activeElement === externalButton).toBe(true)
+
+      rerender(
+        withI18n(
+          <main id="main-content" tabIndex={-1}>
+            <SpotifySource state={song()} onRetry={() => {}} onDismiss={() => {}} />
+          </main>,
+        ),
+      )
+
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+      expect(document.activeElement === externalButton).toBe(true)
+    } finally {
+      externalButton.remove()
+    }
   })
 
   it('says when no lyrics were found and lets the user retry after an error', async () => {
@@ -1047,7 +1332,7 @@ describe('ReaderApp Spotify input mode reset', () => {
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('keeps manual mode chosen after a Spotify track loads until the user changes mode or enters another Spotify link', async () => {
+  it('resets manual mode to Auto when loading lyrics, toggling Title/Lyrics, or entering another Spotify link', async () => {
     const otherLink = 'https://open.spotify.com/track/0123456789abcdefghijkl'
     const lyrics = '手放した 花びらが\n音も無く 流れてく'
     fetchSpotifyInfoSpy.mockImplementation((requested: { url: string }) =>
@@ -1070,12 +1355,11 @@ describe('ReaderApp Spotify input mode reset', () => {
     })
     expect(autoRadio).toHaveAttribute('aria-checked', 'true')
 
-    // User manually overrides mode after track loads.
+    // User manually overrides mode after track loads, then clicks Load lyrics.
     await user.click(englishRadio)
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
     expect(autoRadio).toHaveAttribute('aria-checked', 'false')
 
-    // Loading lyrics and toggling Title/Lyrics preserves the manual mode override.
     tokenizeSpy.mockClear()
     await user.click(screen.getByRole('button', { name: /^Load (?:song )?lyrics$/ }))
     await waitFor(() => {
@@ -1083,16 +1367,38 @@ describe('ReaderApp Spotify input mode reset', () => {
       expect(textarea).toHaveValue(lyrics)
       expect(screen.getByRole('button', { name: 'Show song title' })).toBeInTheDocument()
     })
-    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
-    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
-    expect(tokenizeSpy).not.toHaveBeenCalled()
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith(lyrics)
+    })
 
+    // User switches to English again, then toggles back to Title — mode resets to Auto.
+    await user.click(englishRadio)
+    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    tokenizeSpy.mockClear()
     await user.click(screen.getByRole('button', { name: 'Show song title' }))
     expect(textarea).toHaveValue('花鬘')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
+    })
+
+    // User switches to English again, then toggles back to Lyrics — mode resets to Auto.
+    await user.click(englishRadio)
     expect(englishRadio).toHaveAttribute('aria-checked', 'true')
-    expect(autoRadio).toHaveAttribute('aria-checked', 'false')
+    tokenizeSpy.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Show song lyrics' }))
+    expect(textarea).toHaveValue(lyrics)
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => {
+      expect(tokenizeSpy).toHaveBeenCalledWith(lyrics)
+    })
 
     // Entering another valid Spotify link resets mode back to Auto and analyzes the new Japanese title.
+    await user.click(englishRadio)
     fireEvent.change(textarea, { target: { value: otherLink } })
     expect(autoRadio).toHaveAttribute('aria-checked', 'true')
     expect(englishRadio).toHaveAttribute('aria-checked', 'false')
@@ -1104,18 +1410,22 @@ describe('ReaderApp Spotify input mode reset', () => {
     })
   })
 
-  it('respects explicit ?m= mode parameter provided on initial page load', async () => {
+  it('resets ?m= mode parameter to Auto on initial page load when ?q= is a valid Spotify link', async () => {
     const win = window as unknown as { happyDOM?: { setURL: (url: string) => void } }
     win.happyDOM?.setURL(`http://localhost/analyzer?q=${encodeURIComponent(link.url)}&m=english`)
     fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
 
     renderReader()
 
+    const autoRadio = screen.getByRole('radio', { name: 'Auto' })
     const englishRadio = screen.getByRole('radio', { name: 'English' })
     await waitFor(() => {
       expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+      expect(tokenizeSpy).toHaveBeenCalledWith('花鬘')
     })
-    expect(englishRadio).toHaveAttribute('aria-checked', 'true')
+    expect(autoRadio).toHaveAttribute('aria-checked', 'true')
+    expect(englishRadio).toHaveAttribute('aria-checked', 'false')
+    expect(searchEnglishSpy).not.toHaveBeenCalled()
   })
 
   it('keeps reader-memoization.test.tsx on the default test timeout without timeout overrides', () => {
@@ -1156,5 +1466,26 @@ describe('ReaderApp Spotify input mode reset', () => {
 
     expect(foundTargetTest).toBe(true)
     expect(timeoutOverrides).toEqual([])
+  })
+
+  it('restores focus to the textarea when dismissing the Spotify banner while focused', async () => {
+    fetchSpotifyInfoSpy.mockResolvedValue({ title: '花鬘', artist: '植田真梨恵' })
+
+    renderReader()
+
+    const textarea = screen.getByLabelText('Text to read')
+    fireEvent.change(textarea, { target: { value: link.url } })
+    await waitFor(() => {
+      expect(screen.getByText('花鬘 · 植田真梨恵')).toBeInTheDocument()
+    })
+
+    const dismissButton = screen.getByRole('button', { name: 'Dismiss' })
+    dismissButton.focus()
+    fireEvent.click(dismissButton)
+
+    await waitFor(() => {
+      expect(screen.queryByText('花鬘 · 植田真梨恵')).toBeNull()
+      expect(document.activeElement === textarea).toBe(true)
+    })
   })
 })

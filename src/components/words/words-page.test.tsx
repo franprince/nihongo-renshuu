@@ -990,6 +990,95 @@ describe("Words review deck source filtering", () => {
             localStorage.clear()
         }
     })
+
+    it("confirms inline before exiting an in-progress words review, restores focus on cancel, and exits on confirm or after completion", async () => {
+        localStorage.clear()
+        const persistedSettings = JSON.stringify({
+            version: 1,
+            mode: "hiragana",
+            gameType: "words",
+            playMode: "session",
+            targetCount: 10,
+            filter: null,
+        })
+        localStorage.setItem(practiceKey("words"), persistedSettings)
+        saveReviewItem("words", {
+            word: { kana: "ねこ", romaji: "neko", type: "hiragana", groups: [], meaning: "cat" },
+            options: null,
+        }, "saved", 1)
+        saveReviewItem("words", {
+            word: { kana: "いぬ", romaji: "inu", type: "hiragana", groups: [], meaning: "dog" },
+            options: null,
+        }, "saved", 2)
+
+        const load = spyOn(shared, "getCharacterGroups").mockResolvedValue(groups)
+        const getWord = spyOn(words, "getRandomWord").mockResolvedValue({ kana: "あいう", romaji: "aiu", type: "hiragana", groups: [] })
+        const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(fixtureManifest({ version: 1 }))))
+        let unmount: (() => void) | undefined
+        try {
+            ;({ unmount } = render(
+                <AppRouterContext.Provider value={router}>
+                    <SearchParamsContext.Provider value={new URLSearchParams("review=1")}>
+                        <ThemeProvider>
+                            <I18nProvider initialLang="en">
+                                <LiveAnnouncerProvider>
+                                    <WordsPracticeClient initialCharacterGroups={groups} />
+                                </LiveAnnouncerProvider>
+                            </I18nProvider>
+                        </ThemeProvider>
+                    </SearchParamsContext.Provider>
+                </AppRouterContext.Provider>,
+            ))
+
+            expect((await screen.findByTestId("question-display")).textContent).toBe("いぬ")
+            expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+            // Answer first review item so review is in progress
+            const input = screen.getByRole("textbox")
+            fireEvent.change(input, { target: { value: "inu" } })
+            fireEvent.keyDown(input, { key: "Enter" })
+            await waitFor(() => expect(screen.getByText("1 rounds left")).toBeTruthy())
+
+            const banner = screen.getByTestId("review-deck-banner")
+            const exitBtn = within(banner).getByRole("button", { name: en["reviewDeck.exitReview"] })
+            exitBtn.focus()
+            fireEvent.click(exitBtn)
+
+            // Inline warning shown, Manage hidden, confirm button references warning, live region announced
+            expect(within(banner).queryByRole("button", { name: en["reviewDeck.manage"] })).toBeNull()
+            const warning = within(banner).getByText(en["reviewDeck.confirmExit"])
+            expect(warning.id).toBeTruthy()
+            const confirmBtn = within(banner).getByRole("button", { name: en["reviewDeck.confirmExitAction"] })
+            expect(confirmBtn.getAttribute("aria-describedby")).toBe(warning.id)
+            const politeTexts = Array.from(document.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+                slot => slot.textContent ?? "",
+            )
+            expect(politeTexts).toContain(en["reviewDeck.confirmExit"])
+
+            // Cancel preserves active review and returns focus to Back to practice
+            const cancelBtn = within(banner).getByRole("button", { name: en["common.cancel"] })
+            cancelBtn.focus()
+            fireEvent.click(cancelBtn)
+
+            expect(within(banner).queryByText(en["reviewDeck.confirmExit"])).toBeNull()
+            expect(within(banner).getByRole("button", { name: en["reviewDeck.manage"] })).toBeTruthy()
+            expect(screen.getByText(`${en["reviewDeck.homeTitle"]} · ${en.modeWords}`)).toBeTruthy()
+            await waitFor(() => {
+                expect(document.activeElement === within(banner).getByRole("button", { name: en["reviewDeck.exitReview"] })).toBe(true)
+            })
+
+            // Confirming exits review and returns to saved words practice settings
+            fireEvent.click(within(banner).getByRole("button", { name: en["reviewDeck.exitReview"] }))
+            fireEvent.click(within(banner).getByRole("button", { name: en["reviewDeck.confirmExitAction"] }))
+
+            expect(await screen.findByText(`${en.hiraganaLabel} · ${en.modeWords}`)).toBeTruthy()
+            expect(localStorage.getItem(practiceKey("words"))).toBe(persistedSettings)
+        } finally {
+            unmount?.()
+            load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()
+            localStorage.clear()
+        }
+    })
     it("defers notebook-cjk-extended.css in default kana mode and loads it non-blocking in word mode", async () => {
         localStorage.clear()
         document.documentElement.setAttribute("data-theme", "notebook")
@@ -1079,6 +1168,8 @@ describe("Words review deck source filtering", () => {
             ))
 
             expect((await screen.findByTestId("question-display")).textContent).toBe("わたし")
+            expect(screen.getByText("Review Deck · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipReviewTyping)).toBeTruthy()
             const input = screen.getByRole("textbox")
             fireEvent.change(input, { target: { value: "watashi" } })
             fireEvent.keyDown(input, { key: "Enter" })
@@ -1086,6 +1177,12 @@ describe("Words review deck source filtering", () => {
 
             const heading = await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })
             expect(document.activeElement).toBe(heading)
+
+            // Header reverts to normal practice text matching idle banner and progress bar
+            expect(screen.getByText("Hiragana · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipTyping)).toBeTruthy()
+            expect(screen.queryByText("Review Deck · Words")).toBeNull()
+            expect(screen.queryByText(en.tipReviewTyping)).toBeNull()
 
             // Active reviewing indicators are hidden in banner and progress bar
             const banner = screen.getByTestId("review-deck-banner")
@@ -1128,16 +1225,23 @@ describe("Words review deck source filtering", () => {
             ))
 
             expect((await screen.findByTestId("question-display")).textContent).toBe("ぎゅう")
+            expect(screen.getByText("Review Deck · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipReviewTyping)).toBeTruthy()
             const missedInput = screen.getByRole("textbox")
             fireEvent.change(missedInput, { target: { value: "gyuu" } })
             fireEvent.keyDown(missedInput, { key: "Enter" })
             fireEvent.click(await screen.findByRole("button", { name: "View Summary" }))
 
             expect(await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+            expect(screen.getByText("Hiragana · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipTyping)).toBeTruthy()
+            expect(screen.queryByText("Review Deck · Words")).toBeNull()
+            expect(screen.queryByText(en.tipReviewTyping)).toBeNull()
             expect(screen.queryByTestId("review-deck-banner")).toBeNull()
             expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
             expect(screen.getByRole("button", { name: "Back to practice" })).toBeTruthy()
-            expect(screen.getByRole("button", { name: en.sessionSwitchToInfinite })).toBeTruthy()
+            expect(screen.queryByRole("button", { name: en.sessionSwitchToInfinite })).toBeNull()
+            expect(JSON.parse(localStorage.getItem("practice-settings-words-v1")!).playMode).toBe("session")
         } finally {
             unmount?.()
             load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()

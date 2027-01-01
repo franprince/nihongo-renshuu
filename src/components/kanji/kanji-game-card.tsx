@@ -31,6 +31,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
     selectedOption,
     isRevealed,
     isCorrect,
+    feedback,
     handleOptionClick,
     handleNext,
     handleSkip,
@@ -70,7 +71,6 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
   const selectedUsedEnglishMeaning = selectedMeaning?.usedEnglishFallback ?? false
   const levelLabel = currentKanji.jlpt ? currentKanji.jlpt.toUpperCase().replace("JLPT-", "JLPT ") : null
   const promptLabel = t("practice.choosePrompt")
-  const feedback = isRevealed ? (isCorrect ? "correct" : "incorrect") : null
   const englishFallbackPill = (
     <span
       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/50 px-1.5 py-[1px] text-[10px] text-muted-foreground"
@@ -85,7 +85,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
       <ReviewDeckSaveButton kind="kanji" question={currentKanji} />
       <Link
         href={`/analyzer?q=${encodeURIComponent(currentKanji.char)}&kanji=${encodeURIComponent(currentKanji.char)}&from=kanji`}
-        className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-2.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:px-3"
+        className="inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg border border-primary bg-primary-soft px-2.5 text-xs font-semibold text-primary-soft-foreground transition hover:bg-primary-soft sm:h-8 sm:min-h-8 sm:px-3"
       >
         <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{t("studyBridge.inspectInAnalyzer")}</span>
@@ -123,6 +123,7 @@ export function KanjiGameCard({ difficulty, sessionId, onSessionEvent, isFinalQu
         <div className="mt-4">
           <ResultDisplay
             isCorrect={isCorrect}
+            status={feedback ?? undefined}
             expectedAnswer={currentKanji.reading ?? t("reading")}
             expectedAnswerLang={currentKanji.reading ? "ja" : undefined}
             expectedSubtext={meaning}

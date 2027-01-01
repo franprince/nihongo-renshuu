@@ -9,6 +9,7 @@ import { saveReviewItem } from "@/lib/review-deck"
 import type { KanjiEntry } from "@/types/japanese"
 import { SiteHeader } from "@/components/layouts/site-header"
 import en from "@/locales/en.json"
+import NumbersPage from "../../../../app/numbers/page"
 import { PracticePageShell } from "../practice-page-shell"
 import { PracticeSettings } from "../practice-settings"
 import { PracticeSettingsTrigger } from "../practice-settings-trigger"
@@ -211,10 +212,14 @@ describe("PracticePageShell", () => {
     act(() => screen.getByText("Answer two").click())
     act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
     act(() => screen.getByRole("button", { name: "5" }).click())
+    expect(screen.getByText(en["practice.earlyCompleteNotice"])).toBeTruthy()
+    expect(screen.queryByText(en["practice.restartNotice"])).toBeNull()
     act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
 
     expect(screen.queryByTestId("card")).toBeNull()
     expect(screen.getByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+    expect(screen.getByText(new RegExp(`6 ${en.sessionCompletedLabel}`))).toBeTruthy()
+    expect(screen.getByTestId("session-progress").textContent).toContain(en["practice.completedProgress"].replace("{count}", "6"))
     expect(stats()).toContain(`${en.score}30`)
     expect(screen.getByText(en["practice.missedCount"].replace("{count}", "3"))).toBeTruthy()
 
@@ -410,6 +415,149 @@ describe("PracticePageShell", () => {
       triggerSpy.mockRestore()
     }
   })
+
+  it("renders a dynamic subtitleKey on the numbers page and updates it when toggling between arabicToKanji and kanjiToArabic", async () => {
+    render(
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <NumbersPage />
+        </I18nProvider>
+      </ThemeProvider>,
+    )
+
+    expect(screen.getByText(en.numbersSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.numbersSubtitleKanjiToArabic)).toBeNull()
+
+    // Switch to kanjiToArabic
+    act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
+    expect(await screen.findByRole("heading", { name: en["practice.subject"] })).toBeTruthy()
+    const kanjiToArabicBtn = await screen.findByRole("button", { name: en.numbersModeKanjiToArabic })
+    act(() => kanjiToArabicBtn.click())
+    act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
+
+    expect(JSON.parse(localStorage.getItem(practiceKey("numbers"))!).mode).toBe("kanjiToArabic")
+    expect(screen.getByText(en.numbersSubtitleKanjiToArabic)).toBeTruthy()
+    expect(screen.queryByText(en.numbersSubtitle)).toBeNull()
+
+    // Switch back to arabicToKanji
+    act(() => screen.getByRole("button", { name: en["practice.settings"] }).click())
+    expect(await screen.findByRole("heading", { name: en["practice.subject"] })).toBeTruthy()
+    const arabicToKanjiBtn = await screen.findByRole("button", { name: en.numbersModeArabicToKanji })
+    act(() => arabicToKanjiBtn.click())
+    act(() => screen.getByRole("button", { name: en["settings.saveSettings"] }).click())
+
+    expect(JSON.parse(localStorage.getItem(practiceKey("numbers"))!).mode).toBe("arabicToKanji")
+    expect(screen.getByText(en.numbersSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.numbersSubtitleKanjiToArabic)).toBeNull()
+  })
+
+  it("preserves reviewSubtitleKey precedence during deck review when subtitleKey is dynamic", () => {
+    const sampleKanji: KanjiEntry = {
+      char: "日",
+      meaning_en: "day",
+      meaning_es: "día",
+      reading: "ひ",
+      jlpt: "N5",
+    }
+    saveReviewItem("kanji", sampleKanji, "missed")
+
+    render(
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <PracticePageShell<"kanji", KanjiEntry>
+            kind="kanji"
+            kicker="漢字の練習"
+            titleKey="kanjiTitle"
+            subtitleKey={settings => settings.difficulty === "hard" ? "datesSubtitle" : "kanjiSubtitle"}
+            reviewSubtitleKey="kanjiReviewSubtitle"
+            reviewDeck="kanji"
+            formatConfiguration={settings => settings.difficulty}
+            renderSubjectSettings={() => null}
+            renderGameCard={() => <div data-testid="kanji-card" />}
+          />
+        </I18nProvider>
+      </ThemeProvider>,
+    )
+
+    expect(screen.getByText(en.kanjiSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.kanjiReviewSubtitle)).toBeNull()
+
+    act(() => screen.getByRole("button", { name: en["reviewDeck.startReview"] }).click())
+    expect(screen.getByText(en.kanjiReviewSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.kanjiSubtitle)).toBeNull()
+
+    act(() => screen.getByRole("button", { name: en["reviewDeck.exitReview"] }).click())
+    expect(screen.getByText(en.kanjiSubtitle)).toBeTruthy()
+    expect(screen.queryByText(en.kanjiReviewSubtitle)).toBeNull()
+  })
+
+  it("omits Switch to Infinite and preserves saved session playMode on mistake review completion", () => {
+    localStorage.setItem(practiceKey("dates"), JSON.stringify({
+      version: 1,
+      playMode: "session",
+      targetCount: 1,
+      mode: "week_days",
+    }))
+    let nextQuestionId = 0
+
+    render(
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <PracticePageShell<"dates", string>
+            kind="dates"
+            kicker="日付の練習"
+            titleKey="datesTitle"
+            subtitleKey="datesSubtitle"
+            formatConfiguration={(settings, t) => t(settings.mode === "week_days" ? "weekDays" : "monthsOnly")}
+            renderSubjectSettings={() => null}
+            renderGameCard={sessionProps => (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const questionId = ++nextQuestionId
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId, correct: false })
+                    sessionProps.onQuestionMissed?.(`missed-${questionId}`)
+                  }}
+                >
+                  Miss one
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const questionId = ++nextQuestionId
+                    sessionProps.onSessionEvent({ type: "answer-submitted", sessionId: sessionProps.sessionId, questionId, correct: true })
+                  }}
+                >
+                  Answer right
+                </button>
+                {sessionProps.awaitingSummary && (
+                  <button type="button" onClick={sessionProps.onViewSummary}>
+                    {en.viewSummary}
+                  </button>
+                )}
+              </div>
+            )}
+          />
+        </I18nProvider>
+      </ThemeProvider>,
+    )
+
+    // Finish normal finite session with a miss: Switch to Infinite is visible on normal summary
+    act(() => screen.getByText("Miss one").click())
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
+    expect(screen.getByRole("button", { name: en.sessionSwitchToInfinite })).toBeTruthy()
+
+    // Start Mistake Review and complete it
+    act(() => screen.getByRole("button", { name: en["practice.review"] }).click())
+    act(() => screen.getByText("Answer right").click())
+    act(() => screen.getByRole("button", { name: en.viewSummary }).click())
+
+    expect(screen.getByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+    expect(screen.getByRole("button", { name: en.sessionRestart })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: en.sessionSwitchToInfinite })).toBeNull()
+    expect(JSON.parse(localStorage.getItem(practiceKey("dates"))!).playMode).toBe("session")
+  })
 })
 
 describe("PracticePageShell SSR and hydration", () => {
@@ -512,6 +660,52 @@ describe("PracticePageShell SSR and hydration", () => {
         window.dispatchEvent(new StorageEvent("storage", { key: practiceKey("dates"), newValue: next }))
       })
       expect(container.querySelector('[data-testid="hydrated-card"]')?.getAttribute("data-mode")).toBe("months")
+    } finally {
+      act(() => root?.unmount())
+      container.remove()
+    }
+  })
+
+  it("hydrates numbers page dynamic subtitleKey from stored kanjiToArabic preference without hydration errors", async () => {
+    localStorage.setItem(practiceKey("numbers"), JSON.stringify({
+      version: 1,
+      playMode: "infinite",
+      targetCount: 10,
+      difficulty: "easy",
+      mode: "kanjiToArabic",
+    }))
+
+    const numbersShellUi = (
+      <ThemeProvider>
+        <I18nProvider initialLang="en">
+          <NumbersPage />
+        </I18nProvider>
+      </ThemeProvider>
+    )
+
+    const ssrHtml = renderToString(numbersShellUi)
+    const container = document.createElement("div")
+    container.innerHTML = ssrHtml
+
+    // SSR renders deterministic default mode subtitle regardless of localStorage.
+    expect(container.textContent).toContain(en.numbersSubtitle)
+    expect(container.textContent).not.toContain(en.numbersSubtitleKanjiToArabic)
+
+    document.body.appendChild(container)
+    const errors: unknown[] = []
+    let root!: Root
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, numbersShellUi, {
+          onRecoverableError: (error) => errors.push(error),
+        })
+      })
+
+      await waitFor(() => {
+        expect(container.textContent).toContain(en.numbersSubtitleKanjiToArabic)
+        expect(container.textContent).not.toContain(en.numbersSubtitle)
+      })
+      expect(errors).toEqual([])
     } finally {
       act(() => root?.unmount())
       container.remove()

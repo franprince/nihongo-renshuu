@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { useSessionProgress } from "@/hooks/use-session-progress"
 import { I18nProvider } from "@/lib/i18n"
 import { LiveAnnouncerProvider } from "@/components/ui/live-region"
 import * as words from "@/lib/japanese/words"
@@ -72,9 +73,13 @@ describe("Words GameCard", () => {
 
     const analyzerLink = screen.getByRole("link", { name: /Inspect in Analyzer/i })
     expect(analyzerLink.getAttribute("href")).toBe("/analyzer?q=%E6%84%9B&from=words&kanji=%E6%84%9B")
+    expect(analyzerLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(analyzerLink).not.toHaveClass("h-8")
     const jishoLink = screen.getByRole("link", { name: /Jisho/i })
     expect(jishoLink.getAttribute("href")).toBe("https://jisho.org/search/%E6%84%9B")
     expect(jishoLink.getAttribute("target")).toBe("_blank")
+    expect(jishoLink).toHaveClass("min-h-11", "sm:h-8", "sm:min-h-8")
+    expect(jishoLink).not.toHaveClass("h-8")
   })
 
   it("invokes onQuestionCorrect when a reviewed word is answered correctly", async () => {
@@ -748,5 +753,132 @@ describe("Words GameCard", () => {
     } finally {
       getChar.mockRestore()
     }
+  })
+
+  it("shows neutral skipped feedback on final typing skip without aria-invalid or error borders and focuses View Summary", async () => {
+    const initialQuestion: InitialWordQuestion = {
+      mode: "hiragana",
+      gameType: "characters",
+      filter: defaultFilter,
+      question: {
+        word: { kana: "あ", romaji: "a", type: "hiragana", groups: ["vowels"] },
+        options: null,
+      },
+    }
+
+    function Harness() {
+      const session = useSessionProgress({ defaultTargetCount: 1 })
+      return (
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              filter={defaultFilter}
+              gameType="characters"
+              sessionId={session.sessionId}
+              onSessionEvent={session.handleSessionEvent}
+              isFinalQuestion={session.isFinalQuestion}
+              awaitingSummary={session.awaitingSummary}
+              onViewSummary={session.openSummary}
+              disableNext={session.summaryOpen}
+              deferLoad={true}
+              initialQuestion={initialQuestion}
+            />
+            {session.summaryOpen && <div data-testid="summary-opened">Summary Open</div>}
+          </LiveAnnouncerProvider>
+        </I18nProvider>
+      )
+    }
+
+    const { container } = render(<Harness />)
+    const input = screen.getByRole("textbox") as HTMLInputElement
+    fireEvent.change(input, { target: { value: "partial" } })
+    expect(input.value).toBe("partial")
+
+    const skipBtn = screen.getByRole("button", { name: "Skip" })
+    skipBtn.focus()
+    fireEvent.click(skipBtn)
+
+    const card = container.querySelector("[data-game-card]") as HTMLElement
+    expect(card).toHaveAttribute("data-feedback", "skipped")
+    expect(card.classList.contains("border-destructive")).toBe(false)
+    expect(input).toHaveAttribute("aria-invalid", "false")
+    expect(input.classList.contains("border-destructive")).toBe(false)
+    expect(input.value).toBe("")
+    expect(container.querySelector(".lucide-x")).toBeNull()
+
+    const sheet = container.querySelector(".result-sheet") as HTMLElement
+    expect(sheet).toHaveAttribute("data-status", "skipped")
+    expect(container.querySelector(".result-user")).toBeNull()
+    expect(within(sheet).getByText("Skipped")).toBeInTheDocument()
+    expect(within(sheet).queryByText("Incorrect")).toBeNull()
+    expect(within(sheet).queryByText("partial")).toBeNull()
+
+    const announcement = Array.from(container.querySelectorAll('[data-live-announcer] [aria-live="polite"]'))
+      .map((el) => el.textContent ?? "")
+      .join(" ")
+    expect(announcement).toContain("Skipped")
+    expect(announcement).not.toContain("Incorrect")
+
+    const summaryBtn = screen.getByRole("button", { name: "View Summary" })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(summaryBtn)
+    fireEvent.click(summaryBtn)
+    expect(screen.getByTestId("summary-opened")).toBeInTheDocument()
+  })
+
+  it("shows neutral skipped feedback on final guess skip while highlighting only the correct option", async () => {
+    const initialQuestion: InitialWordQuestion = {
+      mode: "hiragana",
+      gameType: "guess",
+      filter: defaultFilter,
+      question: {
+        word: { kana: "い", romaji: "i", type: "hiragana", groups: ["vowels"] },
+        options: ["a", "i", "u"],
+      },
+    }
+
+    function Harness() {
+      const session = useSessionProgress({ defaultTargetCount: 1 })
+      return (
+        <I18nProvider initialLang="en">
+          <LiveAnnouncerProvider>
+            <GameCard
+              mode="hiragana"
+              filter={defaultFilter}
+              gameType="guess"
+              sessionId={session.sessionId}
+              onSessionEvent={session.handleSessionEvent}
+              isFinalQuestion={session.isFinalQuestion}
+              awaitingSummary={session.awaitingSummary}
+              onViewSummary={session.openSummary}
+              disableNext={session.summaryOpen}
+              deferLoad={true}
+              initialQuestion={initialQuestion}
+            />
+            {session.summaryOpen && <div data-testid="summary-opened">Summary Open</div>}
+          </LiveAnnouncerProvider>
+        </I18nProvider>
+      )
+    }
+
+    const { container } = render(<Harness />)
+    const skipBtn = screen.getByRole("button", { name: "Skip" })
+    skipBtn.focus()
+    fireEvent.click(skipBtn)
+
+    expect(container.querySelector("[data-game-card]")).toHaveAttribute("data-feedback", "skipped")
+    const optionButtons = screen.getAllByTestId("guess-option")
+    expect(optionButtons.filter((b) => b.getAttribute("data-result") === "correct")).toHaveLength(1)
+    expect(optionButtons.filter((b) => b.getAttribute("data-result") === "wrong")).toHaveLength(0)
+    expect(optionButtons.filter((b) => b.getAttribute("data-result") === "other")).toHaveLength(2)
+    expect(container.querySelector(".result-sheet")).toHaveAttribute("data-status", "skipped")
+    expect(container.querySelector(".result-user")).toBeNull()
+
+    const summaryBtn = screen.getByRole("button", { name: "View Summary" })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(summaryBtn)
+    fireEvent.click(summaryBtn)
+    expect(screen.getByTestId("summary-opened")).toBeInTheDocument()
   })
 })

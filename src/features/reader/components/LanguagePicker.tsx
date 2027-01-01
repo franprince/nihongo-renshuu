@@ -25,7 +25,7 @@ export function targetOf(choice: LanguageChoice, detected?: string, appLang?: Ap
   return defaultTargetForLocale(appLang, detected)
 }
 
-const CHIP = 'inline-flex h-8 items-center rounded-lg px-2.5 text-sm font-medium transition'
+const CHIP = 'inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium transition sm:h-8 sm:min-h-8'
 const ON = 'bg-primary-soft text-primary-soft-foreground'
 const OFF = 'text-muted-foreground hover:bg-secondary hover:text-foreground'
 const MENU_SURFACE =
@@ -204,7 +204,7 @@ export const LanguagePicker = memo(function LanguagePicker({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(l)}
                   onMouseEnter={() => setActive(i)}
-                  className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm ${
+                  className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm sm:min-h-8 sm:items-baseline ${
                     i === activeIndex ? 'bg-primary-soft text-primary-soft-foreground' : ''
                   }`}
                 >

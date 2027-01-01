@@ -43,8 +43,11 @@ function renderKanjiShell() {
             kicker="漢字の練習"
             titleKey="kanjiTitle"
             subtitleKey="kanjiSubtitle"
+            reviewSubtitleKey="kanjiReviewSubtitle"
             reviewDeck="kanji"
-            formatConfiguration={settings => settings.difficulty}
+            formatConfiguration={(settings, t, reviewingDeck) => reviewingDeck
+              ? `${t("reviewDeck.homeTitle")} · ${t("kanji")}`
+              : settings.difficulty}
             renderSubjectSettings={() => null}
             renderGameCard={sessionProps => (
               <div>
@@ -144,6 +147,83 @@ describe("PracticePageShell review deck", () => {
     await waitFor(() => {
       expect(document.activeElement === screen.getByRole("button", { name: "Review saved & missed" })).toBe(true)
     })
+  })
+
+  it("asks before exiting an in-progress review, preserves progress and restores focus on cancel, and exits on confirm", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "infinite", targetCount: 10, difficulty: "easy" }))
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "missed", 2)
+    window.history.replaceState(null, "", "/kanji?review=1")
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Master first" }))
+    expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+    const banner = screen.getByTestId("review-deck-banner")
+    const exitBtn = within(banner).getByRole("button", { name: "Back to practice" })
+    exitBtn.focus()
+    fireEvent.click(exitBtn)
+
+    // Still in review, Manage hidden, inline warning + confirm + Cancel shown, live region announced
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(within(banner).queryByRole("button", { name: "Manage" })).toBeNull()
+    const warning = within(banner).getByText("This ends your current review.")
+    expect(warning.id).toBeTruthy()
+    const confirmBtn = within(banner).getByRole("button", { name: "End review" })
+    expect(confirmBtn.getAttribute("aria-describedby")).toBe(warning.id)
+    const politeTexts = Array.from(document.querySelectorAll('[data-live-announcer] [role="status"]')).map(
+      slot => slot.textContent ?? "",
+    )
+    expect(politeTexts).toContain("This ends your current review.")
+
+    // Cancel preserves review progress, restores Manage, and returns focus to Back to practice
+    const cancelBtn = within(banner).getByRole("button", { name: "Cancel" })
+    cancelBtn.focus()
+    fireEvent.click(cancelBtn)
+
+    expect(screen.getByTestId("review-size").textContent).toBe("2")
+    expect(screen.getByText("1 rounds left")).toBeTruthy()
+    expect(within(banner).queryByText("This ends your current review.")).toBeNull()
+    expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+    await waitFor(() => {
+      expect(document.activeElement === within(banner).getByRole("button", { name: "Back to practice" })).toBe(true)
+    })
+
+    // Confirming exits review and returns to saved infinite practice settings
+    fireEvent.click(within(banner).getByRole("button", { name: "Back to practice" }))
+    fireEvent.click(within(banner).getByRole("button", { name: "End review" }))
+
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(screen.queryByText(/rounds left/)).toBeNull()
+  })
+
+  it("auto-dismisses exit confirmation when completing the final review item and exits immediately afterward", async () => {
+    localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "infinite", targetCount: 10, difficulty: "easy" }))
+    saveReviewItem("kanji", entry("日"), "saved", 1)
+    saveReviewItem("kanji", entry("水"), "saved", 2)
+    window.history.replaceState(null, "", "/kanji?review=1")
+
+    await act(async () => { renderKanjiShell() })
+
+    fireEvent.click(screen.getByRole("button", { name: "Master first" }))
+    const banner = screen.getByTestId("review-deck-banner")
+    fireEvent.click(within(banner).getByRole("button", { name: "Back to practice" }))
+    expect(within(banner).getByText("This ends your current review.")).toBeTruthy()
+
+    // Complete the final review item while the exit confirmation is open
+    fireEvent.click(screen.getByRole("button", { name: "Master second" }))
+
+    expect(within(banner).queryByText("This ends your current review.")).toBeNull()
+    expect(within(banner).queryByRole("button", { name: "Cancel" })).toBeNull()
+    expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Review saved & missed" })).toBeTruthy()
+
+    // Opening the summary and clicking Back to practice exits immediately in one click
+    fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
+    fireEvent.click(screen.getByRole("button", { name: "Back to practice" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(screen.queryByText(/rounds left/)).toBeNull()
   })
 
   it("persists misses into the kanji deck", async () => {
@@ -494,7 +574,9 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
     expect(screen.getByRole("button", { name: "Back to practice" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Restart session" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Switch to Infinite" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Switch to Infinite" })).toBeNull()
+    expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
+    expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
   })
 
   it("cleans up banner, progress badge, and summary actions when completing a review deck in saved infinite mode", async () => {
@@ -506,6 +588,8 @@ describe("PracticePageShell review deck", () => {
 
     expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing saved & missed items")).toBeTruthy()
     expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing deck")
+    expect(screen.getByText("Review Deck · Kanji")).toBeTruthy()
+    expect(screen.getByText("Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.")).toBeTruthy()
 
     // Complete the 1-item saved review deck and open summary
     fireEvent.click(screen.getByRole("button", { name: "Master first" }))
@@ -513,6 +597,12 @@ describe("PracticePageShell review deck", () => {
 
     const heading = screen.getByRole("heading", { level: 2, name: "Session complete" })
     expect(document.activeElement).toBe(heading)
+
+    // Header reverts to normal practice text matching idle banner and progress bar
+    expect(screen.getByText("easy")).toBeTruthy()
+    expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
+    expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
+    expect(screen.queryByText("Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.")).toBeNull()
 
     // Top banner hides active reviewing status text and its Back to practice button while saved item remains
     const banner = screen.getByTestId("review-deck-banner")
@@ -535,7 +625,7 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByTestId("session-progress").textContent).toContain("Infinite")
   })
 
-  it("keeps Practice missed items and switches to infinite from session mode on review deck completion", async () => {
+  it("keeps Practice missed items, hides Switch to Infinite, and preserves session mode across review deck and mistake review completion", async () => {
     localStorage.setItem(practiceKey("kanji"), JSON.stringify({ version: 1, playMode: "session", targetCount: 10, difficulty: "easy" }))
     saveReviewItem("kanji", entry("日"), "saved", 1)
     window.history.replaceState(null, "", "/kanji?review=1")
@@ -551,11 +641,15 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
     expect(within(screen.getByTestId("review-deck-banner")).queryByText("Reviewing saved & missed items")).toBeNull()
     expect(within(screen.getByTestId("review-deck-banner")).queryByRole("button", { name: "Back to practice" })).toBeNull()
+    expect(screen.getByText("easy")).toBeTruthy()
+    expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
+    expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
 
-    // Summary offers Practice missed items, Back to practice, and Switch to Infinite
+    // Summary offers Practice missed items and Back to practice, omitting Switch to Infinite
     expect(screen.getByRole("button", { name: "Practice missed items" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Back to practice" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Switch to Infinite" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Switch to Infinite" })).toBeNull()
+    expect(JSON.parse(localStorage.getItem(practiceKey("kanji"))!).playMode).toBe("session")
 
     // Clicking Practice missed items starts a mistake review for only the missed question
     fireEvent.click(screen.getByRole("button", { name: "Practice missed items" }))
@@ -564,14 +658,19 @@ describe("PracticePageShell review deck", () => {
     expect(within(screen.getByTestId("review-deck-banner")).queryByRole("button", { name: "Back to practice" })).toBeNull()
     expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed items")
 
-    // Complete another deck review in session mode and verify Switch to Infinite saves infinite mode
-    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    // Completing the mistake review also omits Switch to Infinite and preserves session mode
     fireEvent.click(screen.getByRole("button", { name: "Master first" }))
-    fireEvent.click(screen.getByRole("button", { name: "Master second" }))
     fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Infinite" }))
-    expect(JSON.parse(localStorage.getItem(practiceKey("kanji"))!).playMode).toBe("infinite")
-    expect(screen.getByTestId("session-progress").textContent).toContain("Infinite")
+    expect(screen.getByRole("heading", { level: 2, name: "Session complete" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Restart session" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Switch to Infinite" })).toBeNull()
+    expect(JSON.parse(localStorage.getItem(practiceKey("kanji"))!).playMode).toBe("session")
+
+    // Restarting returns to normal session practice without switching to infinite
+    fireEvent.click(screen.getByRole("button", { name: "Restart session" }))
+    expect(screen.getByTestId("review-size").textContent).toBe("0")
+    expect(screen.getByTestId("session-progress").textContent).not.toContain("Infinite")
+    expect(JSON.parse(localStorage.getItem(practiceKey("kanji"))!).playMode).toBe("session")
   })
 
   it("renders localized review deck completion labels in en, es, and ja and preserves heading focus", async () => {
@@ -632,7 +731,7 @@ describe("PracticePageShell review deck", () => {
       const heading = screen.getByRole("heading", { level: 2, name: testCase.title })
       expect(document.activeElement).toBe(heading)
       expect(screen.getByRole("button", { name: testCase.exit })).toBeTruthy()
-      expect(screen.getByRole("button", { name: testCase.switchInfinite })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: testCase.switchInfinite })).toBeNull()
       expect(screen.queryByTestId("review-deck-banner")).toBeNull()
     }
   })
@@ -769,6 +868,80 @@ describe("PracticePageShell review deck", () => {
       expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
       expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed items")
       expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing deck")
+    } finally {
+      loadSpy.mockRestore()
+    }
+  })
+
+  it("preserves feedback and session progress when clicking inline Remove from review on a missed non-final card", async () => {
+    const mockKanji: KanjiEntry[] = [
+      { char: "日", reading: "ひ", meaning_en: "sun", jlpt: "jlpt-n5" },
+      { char: "月", reading: "つき", meaning_en: "moon", jlpt: "jlpt-n5" },
+      { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" },
+    ]
+    const loadSpy = spyOn(kanjiLib, "loadKanjiByLevels").mockResolvedValue(mockKanji)
+    saveReviewItem("kanji", mockKanji[0]!, "saved", 1)
+    saveReviewItem("kanji", mockKanji[1]!, "saved", 2)
+
+    try {
+      await act(async () => {
+        render(
+          <ThemeProvider>
+            <I18nProvider initialLang="en">
+              <LiveAnnouncerProvider>
+                <KanjiPracticeClient />
+              </LiveAnnouncerProvider>
+            </I18nProvider>
+          </ThemeProvider>,
+        )
+      })
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+      })
+      expect(screen.getByText("2 rounds left")).toBeTruthy()
+
+      // Miss the first non-final card by choosing the wrong reading so inline feedback and Remove from review appear
+      const wrongOption = await screen.findByRole("button", { name: "みず mizu water" })
+      await act(async () => {
+        fireEvent.click(wrongOption)
+      })
+      expect(screen.getByText("1 rounds left")).toBeTruthy()
+      const removeButton = screen.getByRole("button", { name: "Remove from review" })
+      expect(screen.getByRole("button", { name: "Next Kanji" })).toBeTruthy()
+
+      // Clicking inline Remove from review removes the missed card from storage without resetting feedback or progress
+      await act(async () => {
+        fireEvent.click(removeButton)
+      })
+      expect(readReviewDeck("kanji")).toHaveLength(1)
+      expect(screen.getByRole("button", { name: "Save to review" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Next Kanji" })).toBeTruthy()
+      expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+      // Repeated inline toggle on the same missed card also preserves feedback and progress
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save to review" }))
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Remove from review" }))
+      })
+      expect(readReviewDeck("kanji")).toHaveLength(1)
+      expect(screen.getByRole("button", { name: "Next Kanji" })).toBeTruthy()
+      expect(screen.getByText("1 rounds left")).toBeTruthy()
+
+      // Advance to the second card and complete the review session
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Next Kanji" }))
+      })
+      const secondWrongOption = await screen.findByRole("button", { name: "みず mizu water" })
+      await act(async () => {
+        fireEvent.click(secondWrongOption)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
+      })
+      expect(screen.getByRole("heading", { level: 2, name: "Session complete" })).toBeTruthy()
     } finally {
       loadSpy.mockRestore()
     }

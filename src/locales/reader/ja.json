@@ -77,6 +77,7 @@
   "reader.kanji.onyomi": "音読み",
   "reader.kanji.kunyomi": "訓読み",
   "reader.kanji.wordsWith": "「{char}」を含む単語",
+  "reader.kanji.unavailable": "この文字の詳細は利用できません。",
   "reader.language.groupLabel": "翻訳先の言語",
   "reader.language.english": "英語",
   "reader.language.other": "その他の言語",
@@ -131,5 +132,9 @@
   "reader.englishEmpty.tryExample": "英語の例を試す",
   "reader.englishEmpty.lockedTitle": "英語モードが選択されています",
   "reader.englishEmpty.lockedDescription": "英語モードは英語の意味（JMdict）のみを検索します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。",
-  "reader.englishEmpty.switchToAuto": "自動モードに切り替え"
+  "reader.englishEmpty.switchToAuto": "自動モードに切り替え",
+  "reader.modeMismatch.japaneseTitle": "日本語モードが選択されています",
+  "reader.modeMismatch.japaneseDescription": "日本語モードではかなや漢字を含むテキストを解析します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。",
+  "reader.modeMismatch.romajiTitle": "ローマ字モードが選択されています",
+  "reader.modeMismatch.romajiDescription": "ローマ字モードではローマ字をかなに変換して解析します。入力したテキストをそのまま解析するには、自動モードに切り替えてください。"
 }

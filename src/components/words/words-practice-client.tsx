@@ -271,11 +271,11 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           : "bothLabel",
   )
   const typeLabel = t(gameType === "words" ? "modeWords" : gameType === "characters" ? "modeCharacters" : "modeGuess")
-  const isDeckReview = session.reviewing && session.reviewSource === "deck"
+  const isDeckReview = session.reviewing && session.reviewSource === "deck" && !session.sessionComplete
   const configuration = isDeckReview
     ? `${t("reviewDeck.homeTitle")} · ${t(gameType === "guess" ? "modeGuess" : "modeWords")}`
     : `${modeLabel} · ${typeLabel}`
-  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, session.reviewSource))
+  const subtitle = t(getWordsSubtitleKey(settings.mode, gameType, isDeckReview ? session.reviewSource : undefined))
 
   return <GamePageLayout kicker="ローマ字の練習" title={t("wordsLabel")} subtitle={subtitle}
     configuration={configuration} progress={<SessionProgress {...session} />}
@@ -287,7 +287,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
       <WordsSearchParamsSync onBeginnerPreset={applyBeginnerPreset} onAutoReview={startDeckReview} onResolved={markSearchParamsReady} />
     </Suspense>
     {settingsOpen && (
-      <WordsSettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} mode={settings.mode} gameType={gameType} playMode={currentPlayMode} targetCount={session.settingsTargetCount} filter={filter} onApply={apply} characterGroups={characterGroups} hasActiveSession={session.answeredCount > 0 && !session.sessionComplete} reviewing={session.reviewing} />
+      <WordsSettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} mode={settings.mode} gameType={gameType} playMode={currentPlayMode} targetCount={session.settingsTargetCount} filter={filter} onApply={apply} characterGroups={characterGroups} hasActiveSession={session.answeredCount > 0 && !session.sessionComplete} reviewing={session.reviewing} answeredCount={session.answeredCount} />
     )}
     {managerOpen && <LazyReviewDeckManagerDialog {...dialogProps} />}
     {session.summaryOpen
@@ -295,7 +295,7 @@ export function WordsPracticeClient({ initialCharacterGroups, initialQuestion }:
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); setIncorrectChars(new Map()); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); reset(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => {
+          onSwitchToInfinite={settings.playMode === "infinite" || session.reviewing ? undefined : () => {
             setFocusCardOnMount(true)
             if (pendingWordsSettingsRef.current) {
               pendingWordsSettingsRef.current = {
