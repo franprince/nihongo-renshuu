@@ -1168,6 +1168,8 @@ describe("Words review deck source filtering", () => {
             ))
 
             expect((await screen.findByTestId("question-display")).textContent).toBe("わたし")
+            expect(screen.getByText("Review Deck · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipReviewTyping)).toBeTruthy()
             const input = screen.getByRole("textbox")
             fireEvent.change(input, { target: { value: "watashi" } })
             fireEvent.keyDown(input, { key: "Enter" })
@@ -1175,6 +1177,12 @@ describe("Words review deck source filtering", () => {
 
             const heading = await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })
             expect(document.activeElement).toBe(heading)
+
+            // Header reverts to normal practice text matching idle banner and progress bar
+            expect(screen.getByText("Hiragana · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipTyping)).toBeTruthy()
+            expect(screen.queryByText("Review Deck · Words")).toBeNull()
+            expect(screen.queryByText(en.tipReviewTyping)).toBeNull()
 
             // Active reviewing indicators are hidden in banner and progress bar
             const banner = screen.getByTestId("review-deck-banner")
@@ -1217,16 +1225,23 @@ describe("Words review deck source filtering", () => {
             ))
 
             expect((await screen.findByTestId("question-display")).textContent).toBe("ぎゅう")
+            expect(screen.getByText("Review Deck · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipReviewTyping)).toBeTruthy()
             const missedInput = screen.getByRole("textbox")
             fireEvent.change(missedInput, { target: { value: "gyuu" } })
             fireEvent.keyDown(missedInput, { key: "Enter" })
             fireEvent.click(await screen.findByRole("button", { name: "View Summary" }))
 
             expect(await screen.findByRole("heading", { level: 2, name: en.sessionCompleteTitle })).toBeTruthy()
+            expect(screen.getByText("Hiragana · Words")).toBeTruthy()
+            expect(screen.getByText(en.tipTyping)).toBeTruthy()
+            expect(screen.queryByText("Review Deck · Words")).toBeNull()
+            expect(screen.queryByText(en.tipReviewTyping)).toBeNull()
             expect(screen.queryByTestId("review-deck-banner")).toBeNull()
             expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
             expect(screen.getByRole("button", { name: "Back to practice" })).toBeTruthy()
-            expect(screen.getByRole("button", { name: en.sessionSwitchToInfinite })).toBeTruthy()
+            expect(screen.queryByRole("button", { name: en.sessionSwitchToInfinite })).toBeNull()
+            expect(JSON.parse(localStorage.getItem("practice-settings-words-v1")!).playMode).toBe("session")
         } finally {
             unmount?.()
             load.mockRestore(); getWord.mockRestore(); fetcher.mockRestore()

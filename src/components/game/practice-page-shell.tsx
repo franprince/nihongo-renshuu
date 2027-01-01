@@ -96,7 +96,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
     ),
     [renderSubjectSettings, t],
   )
-  const isDeckReview = session.reviewing && session.reviewSource === "deck"
+  const isDeckReview = session.reviewing && session.reviewSource === "deck" && !session.sessionComplete
   const activeSubtitleKey = isDeckReview && reviewSubtitleKey
     ? reviewSubtitleKey
     : typeof subtitleKey === "function"
@@ -127,7 +127,7 @@ export function PracticePageShell<Kind extends PracticeKind, Question>({ kind, k
           {...session.sessionSummaryProps}
           onReview={session.sessionSummaryProps.onReview ? () => { setFocusCardOnMount(true); session.sessionSummaryProps.onReview?.() } : undefined}
           onRestart={() => { setFocusCardOnMount(true); session.resetSession(settings.playMode, settings.targetCount) }}
-          onSwitchToInfinite={settings.playMode === "infinite" ? undefined : () => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); session.resetSession("infinite") }}
+          onSwitchToInfinite={settings.playMode === "infinite" || session.reviewing ? undefined : () => { setFocusCardOnMount(true); saveSettings({ ...settings, playMode: "infinite" }); session.resetSession("infinite") }}
         />
       : renderGameCard(cardSessionProps, settings)}
   </GamePageLayout>
