@@ -157,7 +157,7 @@
 /* ── Notebook practice screens ─────────────────────────────────────────── */
 .notebook-only { display: none !important; }
 [data-theme^="notebook"] .notebook-only { display: inline-flex !important; }
-:root:not([data-theme^="notebook"]) .question-cells .genko-cell { border: 0; background-image: none; margin: 0; width: auto; height: auto; }
+:root:not([data-theme^="notebook"]) .question-cells .genko-cell { border: 0; background-image: none; margin: 0; width: auto; height: auto; aspect-ratio: auto; }
 
 [data-theme^="notebook"] .notebook-panel { background: var(--card); border: 2px solid var(--foreground); padding: 0.5rem 0.75rem; }
 @media (min-width: 640px) { [data-theme^="notebook"] .notebook-panel { padding: 0.625rem 1rem; } }
@@ -398,16 +398,21 @@ body:has([data-study-dock-active="true"]) footer[data-site-footer] { padding-bot
 .ime-overlay { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
 .ime-overlay [data-ime] { border-bottom: 1.5px solid var(--muted-foreground); }
 .ime-overlay [data-ime="active"] { border-bottom: 3px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); }
-.ime-candidates { position: fixed; z-index: 60; display: flex; flex-direction: column; width: 176px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-popover); font-family: var(--font-display); }
+.ime-candidates { position: fixed; z-index: 60; display: flex; flex-direction: column; width: 264px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); box-shadow: var(--shadow-popover); font-family: var(--font-display); }
 #ime-candidates { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.ime-candidate { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; border-radius: 6px; font-size: 18px; cursor: pointer; }
+.ime-candidate { display: flex; align-items: center; gap: 10px; min-width: 44px; min-height: 44px; padding: 8px 12px; border-radius: 8px; font-size: 18px; cursor: pointer; }
 .ime-candidate:hover { background: var(--secondary); }
 .ime-candidate[aria-selected="true"] { background: var(--foreground); color: var(--card); }
 .ime-candidate-number { min-width: 1.25em; font-size: 12px; color: var(--muted-foreground); }
 .ime-candidate[aria-selected="true"] .ime-candidate-number { color: inherit; }
-.ime-hint { position: fixed; z-index: 60; display: inline-flex; align-items: center; gap: 4px; max-width: calc(100vw - 16px); overflow: hidden; padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); box-shadow: var(--shadow-popover-sm); color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
+.ime-hint { position: fixed; z-index: 60; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; min-height: 44px; max-width: calc(100vw - 16px); overflow: hidden; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-popover-sm); color: var(--muted-foreground); font-size: 13px; white-space: nowrap; }
 .ime-hint:hover { color: var(--foreground); }
 .ime-hint kbd { min-width: 1.5em; padding: 0 4px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--background); color: var(--foreground); font-family: inherit; font-size: 11px; text-align: center; }
+@media (min-width: 640px) {
+  .ime-candidates { width: 176px; padding: 4px; border-radius: 10px; }
+  .ime-candidate { align-items: baseline; gap: 8px; min-width: 0; min-height: 0; padding: 3px 8px; border-radius: 6px; }
+  .ime-hint { min-width: 0; min-height: 0; padding: 3px 8px; border-radius: 8px; font-size: 12px; }
+}
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 .stroke-anim path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 0.55s ease-in-out forwards; }

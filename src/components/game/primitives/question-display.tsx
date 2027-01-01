@@ -9,8 +9,8 @@ export function QuestionDisplay({ value, prompt, lang, className }: QuestionDisp
   return <div className={cn("mb-3 space-y-1.5 text-center sm:mb-4 sm:space-y-2", className)}>
     {prompt && <p className="text-xs text-muted-foreground notebook-kicker sm:text-sm">{prompt}</p>}
     {squares
-      ? <div lang={lang} data-testid="question-display" className="question-cells flex justify-center py-1 font-hand font-semibold sm:py-1.5">
-        {chars.map((char, index) => <span key={index} className={cn("genko-cell flex items-center justify-center", index > 0 && "-ml-0.5", chars.length > 4 ? "size-14 text-3xl sm:size-20 sm:text-5xl" : "size-18 text-4xl sm:size-24 sm:text-6xl")}>{char}</span>)}
+      ? <div lang={lang} data-testid="question-display" className="question-cells flex items-center justify-center py-1 font-hand font-semibold sm:py-1.5">
+        {chars.map((char, index) => <span key={index} className={cn("genko-cell flex aspect-square min-w-0 items-center justify-center", index > 0 && "-ml-0.5", chars.length > 4 ? "w-14 text-[clamp(1.375rem,7vw,1.875rem)] leading-none sm:w-20 sm:text-5xl" : "w-18 text-[clamp(1.75rem,9vw,2.25rem)] leading-none sm:w-24 sm:text-6xl")}>{char}</span>)}
       </div>
       : <div lang={lang} data-testid="question-display" className={cn("break-words py-1 font-hand font-medium leading-tight [overflow-wrap:anywhere]", value.length > 8 ? "text-3xl sm:text-4xl" : value.length > 4 ? "text-4xl sm:text-5xl" : "text-5xl sm:text-6xl")}>{value}</div>}
   </div>
