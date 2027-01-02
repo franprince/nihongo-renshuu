@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import type { ReactNode } from "react"
-import { useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -1007,7 +1007,47 @@ describe("Mobile 44px touch targets", () => {
   })
 
   describe("Language switcher controls and notebook CSS", () => {
-    it("enforces >= 44px mobile height on LanguageSwitcher radio buttons", () => {
+    it("enforces >= 44px mobile height and identical sizing classes across pre-hydration and hydrated LanguageSwitcher states", () => {
+      const containerSizingTokens = [
+        "lang-switch",
+        "flex",
+        "flex-nowrap",
+        "items-center",
+        "gap-0.5",
+        "p-0.5",
+        "sm:gap-1",
+        "sm:p-1",
+        "rounded-full",
+      ] as const
+      const optionSizingTokens = [
+        "flex",
+        "min-h-11",
+        "items-center",
+        "justify-center",
+        "px-2",
+        "py-1",
+        "sm:px-3",
+        "sm:py-1.5",
+        "rounded-full",
+        "text-xs",
+        "sm:text-sm",
+        "font-medium",
+      ] as const
+
+      const ssrMarkup = renderToStaticMarkup(
+        <Providers>
+          <LanguageSwitcher />
+        </Providers>,
+      )
+      const ssrWrapper = document.createElement("div")
+      ssrWrapper.innerHTML = ssrMarkup
+      const ssrGroup = ssrWrapper.querySelector<HTMLElement>(".lang-switch")
+      expect(ssrGroup).not.toBeNull()
+      const ssrOptions = Array.from(ssrGroup!.children).filter(
+        (el): el is HTMLElement => el instanceof HTMLElement,
+      )
+      expect(ssrOptions).toHaveLength(3)
+
       render(
         <Providers>
           <LanguageSwitcher />
@@ -1015,12 +1055,23 @@ describe("Mobile 44px touch targets", () => {
       )
 
       const group = screen.getByRole("radiogroup", { name: "Language" })
-      expect(group).toHaveClass("lang-switch")
+      for (const token of containerSizingTokens) {
+        expect(ssrGroup).toHaveClass(token)
+        expect(group).toHaveClass(token)
+      }
 
       const radios = within(group).getAllByRole("radio")
       expect(radios).toHaveLength(3)
-      for (const radio of radios) {
+      for (const [index, radio] of radios.entries()) {
+        const ssrOption = ssrOptions[index]!
         expectMobileTouchTarget(radio)
+        expectMobileTouchTarget(ssrOption)
+        for (const token of optionSizingTokens) {
+          expect(ssrOption).toHaveClass(token)
+          expect(radio).toHaveClass(token)
+        }
+        expect(radio).not.toHaveClass("px-3", "py-1.5", "text-sm")
+        expect(ssrOption).not.toHaveClass("px-3", "py-1.5", "text-sm")
       }
     })
 
