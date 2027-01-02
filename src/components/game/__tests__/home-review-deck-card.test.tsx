@@ -52,7 +52,9 @@ describe("HomeReviewDeckCard", () => {
 
     const card = screen.getByTestId("home-review-deck-card")
     expect(within(card).getByText("Review Deck")).toBeTruthy()
-    expect(within(card).getByText("3 saved & missed items ready to review")).toBeTruthy()
+    expect(within(card).getByText("3 items ready to review")).toBeTruthy()
+    expect(within(card).getByTestId("review-deck-saved-badge").textContent).toBe("2 saved")
+    expect(within(card).getByTestId("review-deck-missed-badge").textContent).toBe("1 missed")
 
     const wordsLink = within(card).getByRole("link", { name: "Practice words (2)" })
     expect(wordsLink.getAttribute("href")).toBe("/words?review=1")
@@ -65,14 +67,27 @@ describe("HomeReviewDeckCard", () => {
     expect(within(dialog).getByText("Review Deck · Words")).toBeTruthy()
   })
 
-  it("uses singular subtitle copy in Spanish when 1 item is pending", async () => {
+  it("uses singular subtitle copy in Spanish and shows only the saved badge for a saved-only deck", async () => {
     saveReviewItem("kanji", kanji("水"), "saved", 1)
 
     await act(async () => { renderHomeCard("es") })
 
     const card = screen.getByTestId("home-review-deck-card")
-    expect(within(card).getByText("1 elemento guardado o fallado para repasar")).toBeTruthy()
+    expect(within(card).getByText("1 elemento para repasar")).toBeTruthy()
+    expect(within(card).getByTestId("review-deck-saved-badge").textContent).toBe("1 guardado")
+    expect(within(card).queryByTestId("review-deck-missed-badge")).toBeNull()
     expect(within(card).getByRole("link", { name: "Practicar kanji (1)" }).getAttribute("href")).toBe("/kanji?review=1")
+  })
+
+  it("shows only the missed badge and neutral copy for a missed-only deck", async () => {
+    saveReviewItem("words", word("ぎゅう", "gyuu"), "missed", 1)
+
+    await act(async () => { renderHomeCard("en") })
+
+    const card = screen.getByTestId("home-review-deck-card")
+    expect(within(card).getByText("1 item ready to review")).toBeTruthy()
+    expect(within(card).getByTestId("review-deck-missed-badge").textContent).toBe("1 missed")
+    expect(within(card).queryByTestId("review-deck-saved-badge")).toBeNull()
   })
 
   it("forwards the selected source filter from ReviewDeckManagerDialog to onStartReview", async () => {

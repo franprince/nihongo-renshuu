@@ -35,7 +35,7 @@ export interface UsePracticeReviewDeckSession<Question> {
 
 export interface UsePracticeReviewDeckOptions<Question> {
   kind: ReviewDeckKind | undefined
-  deck: Pick<ReviewDeck<Question>, "items" | "count" | "storageError">
+  deck: Pick<ReviewDeck<Question>, "items" | "count" | "savedCount" | "missedCount" | "storageError">
   session: UsePracticeReviewDeckSession<Question>
   resetDismissal: () => void
   onDismissStorageError: () => void
@@ -125,6 +125,8 @@ export function usePracticeReviewDeck<Question>({
 
   const bannerProps: ReviewDeckBannerProps = {
     count: deck.count,
+    savedCount: deck.savedCount,
+    missedCount: deck.missedCount,
     reviewing: session.reviewing && session.reviewSource === "deck" && !session.sessionComplete,
     reviewSource: session.reviewItemSource,
     inProgress,

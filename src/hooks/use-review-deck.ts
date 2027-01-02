@@ -29,6 +29,8 @@ interface DeckSnapshot<Kind extends ReviewDeckKind = ReviewDeckKind> {
   items: readonly ReviewDeckItem<Kind>[]
   keys: ReadonlySet<string>
   questions: readonly ReviewDeckQuestionByKind[Kind][]
+  savedCount: number
+  missedCount: number
   storageError: ReviewDeckStorageError | null
 }
 
@@ -39,6 +41,8 @@ const EMPTY_WORDS_SNAPSHOT: DeckSnapshot<"words"> = {
   items: [],
   keys: EMPTY_KEYS,
   questions: [],
+  savedCount: 0,
+  missedCount: 0,
   storageError: null,
 }
 
@@ -47,6 +51,8 @@ const EMPTY_KANJI_SNAPSHOT: DeckSnapshot<"kanji"> = {
   items: [],
   keys: EMPTY_KEYS,
   questions: [],
+  savedCount: 0,
+  missedCount: 0,
   storageError: null,
 }
 
@@ -83,7 +89,13 @@ function buildStoreSnapshot<Kind extends ReviewDeckKind>(
 ): DeckSnapshot<Kind> {
   const keys = new Set(items.map((item) => item.key))
   const questions = items.map((item) => item.question)
-  return { raw, items, keys, questions, storageError: null }
+  let savedCount = 0
+  let missedCount = 0
+  for (const item of items) {
+    if (item.source === "saved") savedCount += 1
+    else if (item.source === "missed") missedCount += 1
+  }
+  return { raw, items, keys, questions, savedCount, missedCount, storageError: null }
 }
 
 function isStoreSnapshotFresh<Kind extends ReviewDeckKind>(store: DeckStore<Kind>): boolean {
@@ -245,6 +257,8 @@ export interface ReviewDeck<Question> {
   items: readonly ReviewDeckEntry<Question>[]
   questions: readonly Question[]
   count: number
+  savedCount: number
+  missedCount: number
   storageError: ReviewDeckStorageError | null
   clearStorageError: () => void
   keyOf: (question: Question) => string
@@ -352,6 +366,8 @@ export function useReviewDeck(kind: ReviewDeckKind | undefined): ReviewDeck<Deck
     items: snapshot.items,
     questions: snapshot.questions,
     count: snapshot.items.length,
+    savedCount: snapshot.savedCount,
+    missedCount: snapshot.missedCount,
     storageError: snapshot.storageError,
     clearStorageError,
     keyOf,
@@ -378,6 +394,8 @@ export function useReviewDeckCounts() {
     wordsCount: words.count,
     kanjiCount: kanji.count,
     totalCount: words.count + kanji.count,
+    savedCount: words.savedCount + kanji.savedCount,
+    missedCount: words.missedCount + kanji.missedCount,
     storageError: words.storageError ?? kanji.storageError,
     clearStorageError,
   }
