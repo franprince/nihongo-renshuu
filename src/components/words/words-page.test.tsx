@@ -843,7 +843,7 @@ describe("Words review deck source filtering", () => {
             ))
 
             expect((await screen.findByTestId("question-display")).textContent).toBe("あいう")
-            expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+            expect(screen.queryByText("Reviewing deck items")).toBeNull()
             expect(replaceCalls).toContain("/words")
         } finally {
             unmount?.()
@@ -1186,7 +1186,7 @@ describe("Words review deck source filtering", () => {
 
             // Active reviewing indicators are hidden in banner and progress bar
             const banner = screen.getByTestId("review-deck-banner")
-            expect(within(banner).queryByText("Reviewing saved & missed items")).toBeNull()
+            expect(within(banner).queryByText("Reviewing deck items")).toBeNull()
             expect(within(banner).queryByRole("button", { name: "Back to practice" })).toBeNull()
             expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
 

@@ -422,7 +422,7 @@ test.describe('Review deck keyboard focus handoffs', () => {
 
         const banner = page.getByTestId('review-deck-banner')
         await expect(banner).toBeVisible()
-        const startReviewBtn = banner.getByRole('button', { name: 'Review saved & missed', exact: true })
+        const startReviewBtn = banner.getByRole('button', { name: 'Start review', exact: true })
         await startReviewBtn.focus()
         await page.keyboard.press('Enter')
 
@@ -471,7 +471,7 @@ test.describe('Review deck keyboard focus handoffs', () => {
 
         const banner = page.getByTestId('review-deck-banner')
         await expect(banner).toBeVisible()
-        const startReviewBtn = banner.getByRole('button', { name: 'Review saved & missed', exact: true })
+        const startReviewBtn = banner.getByRole('button', { name: 'Start review', exact: true })
         await startReviewBtn.focus()
         await page.keyboard.press('Enter')
 
@@ -547,7 +547,7 @@ test.describe('Review deck keyboard focus handoffs', () => {
         await page.keyboard.press('Enter')
         await expect(confirmBtn).toBeVisible()
         await page.keyboard.press('Enter')
-        await expect(banner.getByRole('button', { name: 'Review saved & missed', exact: true })).toBeVisible()
+        await expect(banner.getByRole('button', { name: 'Start review', exact: true })).toBeVisible()
     })
 
     test('/kanji confirms before exiting an in-progress review, restores focus on Cancel, and exits on End review', async ({ page }) => {
@@ -588,7 +588,7 @@ test.describe('Review deck keyboard focus handoffs', () => {
         await page.keyboard.press('Enter')
         await expect(confirmBtn).toBeVisible()
         await page.keyboard.press('Enter')
-        await expect(banner.getByRole('button', { name: 'Review saved & missed', exact: true })).toBeVisible()
+        await expect(banner.getByRole('button', { name: 'Start review', exact: true })).toBeVisible()
     })
 })
 

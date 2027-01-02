@@ -7,9 +7,12 @@ import { useAnnounce } from "@/components/ui/live-region"
 import { useI18n } from "@/lib/i18n"
 import { getReviewingBannerKey, type ReviewDeckStorageError, type ReviewItemSource } from "@/lib/review-deck"
 import { ReviewDeckErrorNotice } from "./review-deck-error-notice"
+import { ReviewDeckSourceBadges } from "./review-deck-source-badges"
 
 export interface ReviewDeckBannerProps {
   count: number
+  savedCount?: number
+  missedCount?: number
   reviewing: boolean
   reviewSource?: ReviewItemSource
   /** Starting or exiting a review would discard answers in the current session, so it asks first. */
@@ -24,6 +27,8 @@ export interface ReviewDeckBannerProps {
 
 export const ReviewDeckBanner = memo(function ReviewDeckBanner({
   count,
+  savedCount = 0,
+  missedCount = 0,
   reviewing,
   reviewSource,
   inProgress,
@@ -102,7 +107,7 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
     >
       {showDeckRow && (
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 text-xs sm:text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
             <Bookmark
               aria-hidden="true"
               className="size-4 shrink-0 text-primary fill-primary/15"
@@ -112,6 +117,9 @@ export const ReviewDeckBanner = memo(function ReviewDeckBanner({
                 ? t(getReviewingBannerKey(reviewSource))
                 : t(count === 1 ? "reviewDeck.bannerCountOne" : "reviewDeck.bannerCount", { count })}
             </span>
+            {!reviewing && (
+              <ReviewDeckSourceBadges savedCount={savedCount} missedCount={missedCount} />
+            )}
           </div>
           {reviewing ? (
             <div className="flex flex-wrap items-center gap-2">

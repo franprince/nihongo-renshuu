@@ -255,7 +255,7 @@ describe("Mobile 44px touch targets", () => {
       )
 
       const idleManage = screen.getByRole("button", { name: "Manage" })
-      const startReview = screen.getByRole("button", { name: "Review saved & missed" })
+      const startReview = screen.getByRole("button", { name: "Start review" })
       expectMobileTouchTarget(idleManage, { desktopClasses: ["sm:min-h-9"] })
       expectMobileTouchTarget(startReview, { desktopClasses: ["sm:min-h-9"] })
 

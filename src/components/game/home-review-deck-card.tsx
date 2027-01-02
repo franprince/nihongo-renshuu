@@ -7,6 +7,7 @@ import {
   LazyReviewDeckManagerDialog,
   preloadReviewDeckManagerDialog,
 } from "@/components/game/lazy-review-deck-manager"
+import { ReviewDeckSourceBadges } from "@/components/game/review-deck-source-badges"
 import { Button } from "@/components/ui/button"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useReviewDeckCounts } from "@/hooks/use-review-deck"
@@ -16,7 +17,7 @@ import type { ReviewDeckKind, ReviewItemSource } from "@/lib/review-deck"
 export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: ReviewDeckKind, source?: ReviewItemSource) => void }) {
   const { t } = useI18n()
   const hydrated = useHydrated()
-  const { wordsCount, kanjiCount, totalCount } = useReviewDeckCounts()
+  const { wordsCount, kanjiCount, totalCount, savedCount, missedCount } = useReviewDeckCounts()
   const [managerOpen, setManagerOpen] = useState(false)
 
   if (!hydrated || (totalCount === 0 && !managerOpen)) return null
@@ -43,9 +44,12 @@ export function HomeReviewDeckCard({ onStartReview }: { onStartReview?: (kind: R
               >
                 {t("reviewDeck.homeTitle")}
               </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                {t(totalCount === 1 ? "reviewDeck.homeSubtitleOne" : "reviewDeck.homeSubtitle", { count: totalCount })}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="text-xs text-muted-foreground sm:text-sm">
+                  {t(totalCount === 1 ? "reviewDeck.homeSubtitleOne" : "reviewDeck.homeSubtitle", { count: totalCount })}
+                </p>
+                <ReviewDeckSourceBadges savedCount={savedCount} missedCount={missedCount} />
+              </div>
             </div>
           </div>
 

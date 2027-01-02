@@ -105,7 +105,7 @@ describe("PracticePageShell review deck", () => {
 
     await act(async () => { renderKanjiShell() })
 
-    expect(screen.getByText("Reviewing saved & missed items")).toBeTruthy()
+    expect(screen.getByText("Reviewing deck items")).toBeTruthy()
     expect(screen.getByTestId("review-size").textContent).toBe("2")
     expect(screen.getByText("2 rounds left")).toBeTruthy()
     expect(window.location.search).toBe("")
@@ -121,7 +121,7 @@ describe("PracticePageShell review deck", () => {
     await act(async () => { renderKanjiShell() })
 
     fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
-    const start = screen.getByRole("button", { name: "Review saved & missed" })
+    const start = screen.getByRole("button", { name: "Start review" })
     fireEvent.click(start)
 
     expect(screen.getByTestId("review-size").textContent).toBe("0")
@@ -136,7 +136,7 @@ describe("PracticePageShell review deck", () => {
     await act(async () => { renderKanjiShell() })
 
     fireEvent.click(screen.getByRole("button", { name: "Answer once" }))
-    const start = screen.getByRole("button", { name: "Review saved & missed" })
+    const start = screen.getByRole("button", { name: "Start review" })
     start.focus()
     fireEvent.click(start)
 
@@ -145,7 +145,7 @@ describe("PracticePageShell review deck", () => {
     fireEvent.click(cancel)
 
     await waitFor(() => {
-      expect(document.activeElement === screen.getByRole("button", { name: "Review saved & missed" })).toBe(true)
+      expect(document.activeElement === screen.getByRole("button", { name: "Start review" })).toBe(true)
     })
   })
 
@@ -217,7 +217,7 @@ describe("PracticePageShell review deck", () => {
     expect(within(banner).queryByText("This ends your current review.")).toBeNull()
     expect(within(banner).queryByRole("button", { name: "Cancel" })).toBeNull()
     expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
-    expect(within(banner).getByRole("button", { name: "Review saved & missed" })).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Start review" })).toBeTruthy()
 
     // Opening the summary and clicking Back to practice exits immediately in one click
     fireEvent.click(screen.getByRole("button", { name: "View Summary" }))
@@ -232,15 +232,19 @@ describe("PracticePageShell review deck", () => {
     expect(readReviewDeck("kanji").map(item => [item.key, item.source])).toEqual([["月", "missed"]])
   })
 
-  it("shows singular banner count in English and Spanish, offers Manage, and labels deck review in SessionProgress", async () => {
+  it("shows singular banner count with source badges in English and Spanish, offers Manage, and labels deck review in SessionProgress", async () => {
     saveReviewItem("kanji", entry("日"), "saved", 1)
     await act(async () => { renderKanjiShell() })
 
-    expect(screen.getByText("1 saved or missed item ready to review")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Manage" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Review saved & missed" })).toBeTruthy()
+    const banner = screen.getByTestId("review-deck-banner")
+    expect(within(banner).getByText("1 item ready to review")).toBeTruthy()
+    expect(within(banner).getByTestId("review-deck-saved-badge").textContent).toBe("1 saved")
+    expect(within(banner).queryByTestId("review-deck-missed-badge")).toBeNull()
+    expect(within(banner).getByRole("button", { name: "Manage" })).toBeTruthy()
+    expect(within(banner).getByRole("button", { name: "Start review" })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    fireEvent.click(within(banner).getByRole("button", { name: "Start review" }))
+    expect(within(banner).queryByTestId("review-deck-saved-badge")).toBeNull()
     const progress = screen.getByTestId("session-progress")
     expect(progress.textContent).toContain("Reviewing deck")
     expect(progress.textContent).not.toContain("Reviewing missed items")
@@ -265,8 +269,30 @@ describe("PracticePageShell review deck", () => {
       )
     })
 
-    expect(screen.getByText("1 elemento guardado o fallado para repasar")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Gestionar" })).toBeTruthy()
+    const esBanner = screen.getByTestId("review-deck-banner")
+    expect(within(esBanner).getByText("1 elemento para repasar")).toBeTruthy()
+    expect(within(esBanner).getByTestId("review-deck-saved-badge").textContent).toBe("1 guardado")
+    expect(within(esBanner).queryByTestId("review-deck-missed-badge")).toBeNull()
+    expect(within(esBanner).getByRole("button", { name: "Gestionar" })).toBeTruthy()
+  })
+
+  it("renders only missed badge for missed-only decks and both badges for mixed decks on idle ReviewDeckBanner", async () => {
+    saveReviewItem("kanji", entry("月"), "missed", 1)
+    await act(async () => { renderKanjiShell() })
+
+    let banner = screen.getByTestId("review-deck-banner")
+    expect(within(banner).getByText("1 item ready to review")).toBeTruthy()
+    expect(within(banner).getByTestId("review-deck-missed-badge").textContent).toBe("1 missed")
+    expect(within(banner).queryByTestId("review-deck-saved-badge")).toBeNull()
+
+    await act(async () => {
+      saveReviewItem("kanji", entry("日"), "saved", 2)
+    })
+
+    banner = screen.getByTestId("review-deck-banner")
+    expect(within(banner).getByText("2 items ready to review")).toBeTruthy()
+    expect(within(banner).getByTestId("review-deck-saved-badge").textContent).toBe("1 saved")
+    expect(within(banner).getByTestId("review-deck-missed-badge").textContent).toBe("1 missed")
   })
 
   it("shows a single non-intrusive inline warning when background missed-item saves fail and stays dismissed for subsequent misses", async () => {
@@ -409,7 +435,7 @@ describe("PracticePageShell review deck", () => {
     await act(async () => { renderKanjiShell() })
 
     expect(screen.getByTestId("review-size").textContent).toBe("0")
-    expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(screen.queryByText("Reviewing deck items")).toBeNull()
     expect(window.location.search).toBe("")
   })
 
@@ -524,7 +550,7 @@ describe("PracticePageShell review deck", () => {
 
     await act(async () => { renderKanjiShell() })
 
-    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }))
     expect(screen.getByTestId("review-size").textContent).toBe("2")
     expect(screen.getByTestId("review-chars").textContent).toBe("水,日")
 
@@ -554,7 +580,7 @@ describe("PracticePageShell review deck", () => {
 
     await act(async () => { renderKanjiShell() })
 
-    fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }))
     expect(screen.getByTestId("review-size").textContent).toBe("2")
     expect(screen.getByText("2 rounds left")).toBeTruthy()
 
@@ -586,10 +612,10 @@ describe("PracticePageShell review deck", () => {
 
     await act(async () => { renderKanjiShell() })
 
-    expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing saved & missed items")).toBeTruthy()
+    expect(within(screen.getByTestId("review-deck-banner")).getByText("Reviewing deck items")).toBeTruthy()
     expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing deck")
     expect(screen.getByText("Review Deck · Kanji")).toBeTruthy()
-    expect(screen.getByText("Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.")).toBeTruthy()
+    expect(screen.getByText("Review Deck: Choose the matching reading (1, 2, or 3) for your review deck kanji, and press Enter to continue.")).toBeTruthy()
 
     // Complete the 1-item saved review deck and open summary
     fireEvent.click(screen.getByRole("button", { name: "Master first" }))
@@ -602,13 +628,14 @@ describe("PracticePageShell review deck", () => {
     expect(screen.getByText("easy")).toBeTruthy()
     expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
     expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
-    expect(screen.queryByText("Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.")).toBeNull()
+    expect(screen.queryByText("Review Deck: Choose the matching reading (1, 2, or 3) for your review deck kanji, and press Enter to continue.")).toBeNull()
 
     // Top banner hides active reviewing status text and its Back to practice button while saved item remains
     const banner = screen.getByTestId("review-deck-banner")
-    expect(within(banner).queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(within(banner).queryByText("Reviewing deck items")).toBeNull()
     expect(within(banner).queryByRole("button", { name: "Back to practice" })).toBeNull()
-    expect(within(banner).getByText("1 saved or missed item ready to review")).toBeTruthy()
+    expect(within(banner).getByText("1 item ready to review")).toBeTruthy()
+    expect(within(banner).getByTestId("review-deck-saved-badge").textContent).toBe("1 saved")
 
     // Progress bar hides active reviewing badge
     expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
@@ -639,7 +666,7 @@ describe("PracticePageShell review deck", () => {
 
     expect(screen.getByRole("heading", { level: 2, name: "Session complete" })).toBeTruthy()
     expect(screen.getByTestId("session-progress").textContent).not.toContain("Reviewing")
-    expect(within(screen.getByTestId("review-deck-banner")).queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(within(screen.getByTestId("review-deck-banner")).queryByText("Reviewing deck items")).toBeNull()
     expect(within(screen.getByTestId("review-deck-banner")).queryByRole("button", { name: "Back to practice" })).toBeNull()
     expect(screen.getByText("easy")).toBeTruthy()
     expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
@@ -654,7 +681,7 @@ describe("PracticePageShell review deck", () => {
     // Clicking Practice missed items starts a mistake review for only the missed question
     fireEvent.click(screen.getByRole("button", { name: "Practice missed items" }))
     expect(screen.getByTestId("review-chars").textContent).toBe("月")
-    expect(within(screen.getByTestId("review-deck-banner")).queryByText("Reviewing saved & missed items")).toBeNull()
+    expect(within(screen.getByTestId("review-deck-banner")).queryByText("Reviewing deck items")).toBeNull()
     expect(within(screen.getByTestId("review-deck-banner")).queryByRole("button", { name: "Back to practice" })).toBeNull()
     expect(screen.getByTestId("session-progress").textContent).toContain("Reviewing missed items")
 
@@ -763,13 +790,13 @@ describe("PracticePageShell review deck", () => {
       expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
 
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+        fireEvent.click(screen.getByRole("button", { name: "Start review" }))
       })
 
       expect(screen.getByText("Review Deck · Kanji")).toBeTruthy()
       expect(
         screen.getByText(
-          "Review Deck: Choose the matching reading (1, 2, or 3) for your saved and missed kanji, and press Enter to continue.",
+          "Review Deck: Choose the matching reading (1, 2, or 3) for your review deck kanji, and press Enter to continue.",
         ),
       ).toBeTruthy()
       expect(screen.queryByText("Easy · N5")).toBeNull()
@@ -789,12 +816,12 @@ describe("PracticePageShell review deck", () => {
           lang: "es" as const,
           config: "Mazo de repaso · Kanji",
           subtitle:
-            "Mazo de repaso: Elige la lectura correcta (1, 2 o 3) para tus kanji guardados y fallados y presiona Enter para continuar.",
+            "Mazo de repaso: Elige la lectura correcta (1, 2 o 3) para los kanji de tu mazo y presiona Enter para continuar.",
         },
         {
           lang: "ja" as const,
           config: "復習デッキ · 漢字",
-          subtitle: "復習デッキ: 保存・間違えた漢字の読み方を1・2・3キーで選び、Enterキーで次へ進みます。",
+          subtitle: "復習デッキ: デッキの漢字の読み方を1・2・3キーで選び、Enterキーで次へ進みます。",
         },
       ]
 
@@ -862,7 +889,7 @@ describe("PracticePageShell review deck", () => {
       })
 
       expect(screen.queryByTestId("review-deck-banner")).toBeNull()
-      expect(screen.queryByText("Reviewing saved & missed items")).toBeNull()
+      expect(screen.queryByText("Reviewing deck items")).toBeNull()
       expect(screen.queryByText("Review Deck · Kanji")).toBeNull()
       expect(screen.getByText("Easy · N5")).toBeTruthy()
       expect(screen.getByText("Match the kanji with its reading")).toBeTruthy()
@@ -897,7 +924,7 @@ describe("PracticePageShell review deck", () => {
       })
 
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Review saved & missed" }))
+        fireEvent.click(screen.getByRole("button", { name: "Start review" }))
       })
       expect(screen.getByText("2 rounds left")).toBeTruthy()
 

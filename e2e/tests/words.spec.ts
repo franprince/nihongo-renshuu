@@ -60,7 +60,9 @@ test('mobile auto-loads the starter wordset in Words mode without a modal and pe
     await page.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(input).toHaveClass(/border-destructive/)
     await expect(page.getByTestId('review-deck-banner')).toBeVisible()
-    await expect(page.getByTestId('review-deck-banner')).toContainText('1 saved or missed item ready to review')
+    await expect(page.getByTestId('review-deck-banner')).toContainText('1 item ready to review')
+    await expect(page.getByTestId('review-deck-missed-badge')).toHaveText('1 missed')
+    await expect(page.getByTestId('review-deck-saved-badge')).toBeHidden()
 })
 
 test('mobile asks before downloading when Save-Data is enabled and shows accurate size copy', async ({ page }) => {

@@ -236,7 +236,7 @@ describe("ReviewDeckBanner error notice dismiss focus handoff", () => {
 
     expect(screen.queryByTestId("review-deck-storage-error")).toBeNull()
     await waitFor(() => {
-      expect(document.activeElement === screen.getByRole("button", { name: "Review saved & missed" })).toBe(true)
+      expect(document.activeElement === screen.getByRole("button", { name: "Start review" })).toBe(true)
     })
   })
 

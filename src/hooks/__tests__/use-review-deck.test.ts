@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test"
 import { act, renderHook } from "@testing-library/react"
-import { useReviewDeck } from "../use-review-deck"
+import { useReviewDeck, useReviewDeckCounts } from "../use-review-deck"
 import { MAX_REVIEW_DECK_ITEMS, parseReviewDeck, readReviewDeck, REVIEW_DECK_EVENT, reviewDeckKey, type ReviewDeckChangeDetail } from "@/lib/review-deck"
 import type { WordQuestion } from "@/lib/japanese/words"
 import type { KanjiEntry } from "@/types/japanese"
@@ -679,5 +679,52 @@ describe("useReviewDeck", () => {
     } finally {
       window.removeEventListener(REVIEW_DECK_EVENT, onEarlyDeckChange)
     }
+  })
+
+  it("tracks savedCount and missedCount on useReviewDeck and aggregates them in useReviewDeckCounts", () => {
+    const { result: wordsDeck } = renderHook(() => useReviewDeck("words"))
+    const { result: kanjiDeck } = renderHook(() => useReviewDeck("kanji"))
+    const { result: counts } = renderHook(() => useReviewDeckCounts())
+
+    expect(wordsDeck.current.savedCount).toBe(0)
+    expect(wordsDeck.current.missedCount).toBe(0)
+    expect(counts.current.savedCount).toBe(0)
+    expect(counts.current.missedCount).toBe(0)
+
+    const w1 = wordQuestion("れんしゅう", "renshuu", "practice")
+    const w2 = wordQuestion("ぎゅう", "gyuu", "cow")
+    const k1: KanjiEntry = { char: "水", reading: "みず", meaning_en: "water", jlpt: "jlpt-n5" }
+
+    act(() => {
+      wordsDeck.current.save(w1, "saved")
+      wordsDeck.current.save(w2, "missed")
+      kanjiDeck.current.save(k1, "missed")
+    })
+
+    expect(wordsDeck.current.savedCount).toBe(1)
+    expect(wordsDeck.current.missedCount).toBe(1)
+    expect(kanjiDeck.current.savedCount).toBe(0)
+    expect(kanjiDeck.current.missedCount).toBe(1)
+    expect(counts.current.totalCount).toBe(3)
+    expect(counts.current.savedCount).toBe(1)
+    expect(counts.current.missedCount).toBe(2)
+
+    act(() => {
+      wordsDeck.current.remove(w2)
+    })
+
+    expect(wordsDeck.current.savedCount).toBe(1)
+    expect(wordsDeck.current.missedCount).toBe(0)
+    expect(counts.current.savedCount).toBe(1)
+    expect(counts.current.missedCount).toBe(1)
+
+    act(() => {
+      wordsDeck.current.clear()
+      kanjiDeck.current.clear()
+    })
+
+    expect(counts.current.totalCount).toBe(0)
+    expect(counts.current.savedCount).toBe(0)
+    expect(counts.current.missedCount).toBe(0)
   })
 })
