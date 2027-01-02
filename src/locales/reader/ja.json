@@ -73,6 +73,7 @@
   "reader.word.dictionaryForm": "辞書形",
   "reader.word.otherMatchOne": "他{count}件の辞書候補",
   "reader.word.otherMatchMany": "他{count}件の辞書候補",
+  "reader.word.showingMatchesCount": "{total}件中{shown}件の候補を表示中",
   "reader.kanjiHint.wide": "漢字をクリックするとパネルに表示されます",
   "reader.kanjiHint.narrow": "漢字をタップすると詳細が表示されます",
   "reader.kanji.label": "漢字「{char}」",
